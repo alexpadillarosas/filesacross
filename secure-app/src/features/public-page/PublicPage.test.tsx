@@ -11,7 +11,7 @@ import './PublicPage';
 const PAGE = '0190c1a0-0000-7000-8000-0000000000a1';
 const SAYS = {
   ...{ page: PAGE, name: 'Red Gum Clinic', phone: '(02) 5550 1234', colour: OUR_COLOUR },
-  ...{ visit: '0190c1a0-0000-7000-8000-0000000000b1', mostOldPractices: 10 },
+  ...{ visit: '0190c1a0-0000-7000-8000-0000000000b1', mostOldPractices: 10, codesPerHour: 3 },
   ...{ secondsLeft: 600, secondsUntilWarning: 540, canStay: true },
 };
 const OPEN = 'POST public-pages/open';

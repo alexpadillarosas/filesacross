@@ -178,7 +178,23 @@ public enum Template {
    * To the practice, once it has files. It says only for which request. What is in them, from whom
    * they are and how many there are is only behind the sign-in.
    */
-  RECORD_ARRIVED(Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE));
+  RECORD_ARRIVED(Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE)),
+  /**
+   * To whoever fills in the form on a public page, to confirm the address. It comes from us, and
+   * anybody can have it sent to anybody, so it holds nothing that was typed.
+   */
+  PAGE_CODE(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_CODE,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.MINUTES, Field.CODE)),
+  /**
+   * To the same, from the practice, once that form is signed. It has no Reference, because nobody
+   * has looked at the form. The module that sends it brings the words.
+   */
+  PAGE_FORM_SIGNED(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_FORM_SIGNED,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE));
 
   private final Audience audience;
   private final Action action;
@@ -229,7 +245,8 @@ public enum Template {
           CHECK_DELAYED,
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
-          FORM_TO_SIGN ->
+          FORM_TO_SIGN,
+          PAGE_FORM_SIGNED ->
           true;
       default -> false;
     };

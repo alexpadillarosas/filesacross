@@ -113,7 +113,11 @@ export const SITUATIONS = {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     lastEmail,
   },
-  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  fromWebsite: {
+    ...{ status: 'NEW_FROM_WEBSITE', stop: undefined },
+    oldPractice: { id: 'typed', name: 'Old Wharf Clinic', suburb: 'Geelong' },
+    signedForm: { ...signedForm, device: 'PUBLIC_PAGE' },
+  },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
   notChecked: {
     ...{ status: 'READY_TO_SEND', canCheckPatient: true },
@@ -230,7 +234,7 @@ export const requestIn = (situation: Situation, more: object = {}) => ({
 
 /** What the Map says about it. A finished one isn't there. */
 export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
-  const { id, reference, patient, status, oldPractice } = shown;
+  const { id, pack, reference, patient, status, oldPractice } = shown;
   const {
     sending: now,
     sent: gone,
@@ -243,7 +247,8 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
-      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+      suburb: oldPractice.suburb,
+      ...('state' in oldPractice ? { state: oldPractice.state } : { typedIn: pack }),
     },
     ...more,
   };

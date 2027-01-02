@@ -8,7 +8,7 @@ type Schemas = components['schemas'];
 export type FormProgress = Schemas['FormProgress'];
 export type SigningDevice = Schemas['SigningDevice'];
 /** Those that a code is shown for. */
-export type CodeDevice = Exclude<SigningDevice, 'EMAIL'>;
+export type CodeDevice = Exclude<SigningDevice, 'EMAIL' | 'PUBLIC_PAGE'>;
 /** The last email with a link to the form. */
 export type EmailedForm = Schemas['EmailedForm'];
 

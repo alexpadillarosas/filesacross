@@ -163,6 +163,8 @@ public final class EndpointRegistry {
           "decision",
           "onePlace",
           "until",
+          // Everything typed on a public page. The ID of the form in it is made up there.
+          "details",
           "shownUntil",
           "extendTo");
 
@@ -291,6 +293,11 @@ public final class EndpointRegistry {
                   List.of(
                       new Id("page", Practice::publicPage), new Id("form", _ -> UUID.randomUUID())),
                   404)),
+          // Nor does the ID of the form name anything of somebody else there: see PageCodeTest and
+          // PageSigningTest.
+          ofConfirming("codes"),
+          ofConfirming("codes/enter"),
+          ofConfirming("signature"),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),
@@ -757,6 +764,19 @@ public final class EndpointRegistry {
         "/api/staff/set-up/passkeys/first-use" + path,
         SignIn.NONE,
         new Names(List.of(new Id("passkey", Practice::id)), 403));
+  }
+
+  /** What confirms the address on the form of a public page. */
+  private static Entry ofConfirming(String what) {
+    return new Entry(
+        "POST",
+        "/api/visitor/public-pages/{page}/" + what,
+        SignIn.PAGE_VISITOR,
+        List.of(),
+        Work.NEW_FROM_VISITORS,
+        new Names(
+            List.of(new Id("page", Practice::publicPage), new Id("form", _ -> UUID.randomUUID())),
+            404));
   }
 
   private static Entry checkOfPractice(String path, Id... more) {

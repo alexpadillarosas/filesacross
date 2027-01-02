@@ -87,7 +87,8 @@ class WordsCheckTest {
         "FORM_TO_SIGN",
         "SENDING_RECEIPT",
         "SENDING_RECEIPT_INCOMPLETE",
-        "RECORD_ARRIVED"
+        "RECORD_ARRIVED",
+        "PAGE_FORM_SIGNED"
       })
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
@@ -351,7 +352,8 @@ class WordsCheckTest {
         "FORM_TO_SIGN",
         "SENDING_RECEIPT",
         "SENDING_RECEIPT_INCOMPLETE",
-        "RECORD_ARRIVED"
+        "RECORD_ARRIVED",
+        "PAGE_FORM_SIGNED"
       })
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);

@@ -20,6 +20,16 @@ public record EmailAddress(String value) {
   private static final Pattern NAME =
       Pattern.compile("(?=.{1,64}$)[a-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*");
 
+  /**
+   * Without what stands between a "+" and the @, because at many providers that is the same
+   * mailbox. Only to count how much one mailbox gets, and never to send something there.
+   */
+  public String mailbox() {
+    var plus = value.indexOf('+');
+    var at = value.indexOf('@');
+    return plus > 0 && plus < at ? value.substring(0, plus) + value.substring(at) : value;
+  }
+
   /** Nothing when it isn't an address. */
   public static Optional<EmailAddress> of(String typed) {
     if (typed == null || typed.length() > LONGEST) {

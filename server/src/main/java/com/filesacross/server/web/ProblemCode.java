@@ -320,6 +320,19 @@ public enum ProblemCode {
   ADDRESS_OPENS_PAGE(409, "address-opens-page"),
   /** Too many addresses were refused for this practice. The answer says when again. */
   ADDRESS_LIMIT(429, "address-limit"),
+  /**
+   * There were too many codes for public pages within an hour: for this browser, this internet
+   * connection, this page or all of them. The answer doesn't say which. Nothing was sent.
+   */
+  PAGE_CODES_LIMIT(429, "page-codes-limit"),
+  /** Too many wrong codes from this browser or this internet connection. Nothing was compared. */
+  PAGE_CODE_BLOCKED(429, "page-code-blocked"),
+  /** The email address on the form isn't confirmed for it. Nothing was signed. */
+  PAGE_CODE_NEEDED(409, "page-code-needed"),
+  /** The form of a public page says something else now. The answer has it. Nothing was signed. */
+  PUBLIC_FORM_CHANGED(409, "public-form-changed"),
+  /** It was signed before, and said something else then. */
+  PUBLIC_FORM_SIGNED_BEFORE(409, "public-form-signed-before"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

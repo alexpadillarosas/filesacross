@@ -220,8 +220,9 @@ final class RequestRows {
         EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
         %s, r.named_as, %s,
         CASE WHEN r.status IN ('SENT', 'OPENED') THEN r.paused_until END, %s,
-        %s
+        %s, t.id, t.name, t.suburb, r.pack_id
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+        LEFT JOIN transfers.typed_recipient t ON (t.pack_id, t.id) = (r.pack_id, r.typed_id)
       """
           .formatted(
               EMAIL_STATE,
@@ -374,11 +375,14 @@ final class RequestRows {
   }
 
   /**
+   * @param entry or null, when its Patient only wrote which Old Practice it is
+   * @param typed that one, or null
    * @param namedAs the entry that its form names, when that is another one, or null
    * @param make with both, which are read apart
    */
   private record Row(
       UUID entry,
+      DirectoryEntry typed,
       UUID namedAs,
       Place place,
       BiFunction<DirectoryEntry, DirectoryEntry, ListedRequest> make) {}
@@ -413,10 +417,12 @@ final class RequestRows {
         var pausedUntil = answer.getObject(19, LocalDate.class);
         var askedOn = answer.getObject(20, LocalDate.class);
         var linkEnd = momentOf(answer.getObject(21, OffsetDateTime.class));
+        var pack = answer.getObject(25, UUID.class);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
                 answer.getObject(4, UUID.class),
+                PackRows.typed(answer, 22),
                 answer.getObject(17, UUID.class),
                 new Place(
                     day,
@@ -426,6 +432,7 @@ final class RequestRows {
                 (oldPractice, namedAs) ->
                     new ListedRequest(
                         id,
+                        pack,
                         reference,
                         patient,
                         oldPractice,
@@ -490,7 +497,11 @@ final class RequestRows {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
     return rows.stream()
-        .map(row -> row.make().apply(entries.get(row.entry()), entries.get(row.namedAs())))
+        .map(row ->
+            row.make()
+                .apply(
+                    row.entry() == null ? row.typed() : entries.get(row.entry()),
+                    entries.get(row.namedAs())))
         .toList();
   }
 
@@ -512,29 +523,55 @@ final class RequestRows {
     }
   }
 
+  /** Whether the practice must still check one of this pack that came from its public page. */
+  static boolean isAnyFromWebsite(Connection connection, UUID pack) throws SQLException {
+    return isFromWebsite(connection, "pack_id", pack);
+  }
+
+  /** The same for one Request. Nothing of it can be sent before that. */
+  static boolean isFromWebsite(Connection connection, UUID request) throws SQLException {
+    return isFromWebsite(connection, "id", request);
+  }
+
+  private static boolean isFromWebsite(Connection connection, String column, UUID id)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT FROM transfers.request WHERE %s = ? AND status = 'NEW_FROM_WEBSITE' LIMIT 1"
+                .formatted(column))) {
+      question.setObject(1, id);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   /**
    * As above, but it isn't for ever: {@link RequestLifecycle#moveTo} can give it another one. That
    * holds the practice, so it stays the same for whoever does so too, and it never moves once it
-   * was sent.
+   * was sent. Nothing for one whose Patient only wrote which Old Practice it is, which is never
+   * sent.
    */
   static Optional<UUID> entryOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT entry_id FROM transfers.request WHERE id = ?")) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
-        return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
+        return answer.next()
+            ? Optional.ofNullable(answer.getObject(1, UUID.class))
+            : Optional.empty();
       }
     }
   }
 
   /**
    * The entry that its Signed Form names. It is another one than above when that was merged after
-   * the signature.
+   * the signature, and that of the written words when its Patient didn't choose one.
    *
    * @param request one of this practice
    */
   static UUID entryOnForm(Connection connection, UUID request) throws SQLException {
-    return UUID.fromString(textOf(connection, request, "coalesce(named_as, entry_id)"));
+    return UUID.fromString(textOf(connection, request, "coalesce(named_as, typed_id, entry_id)"));
   }
 
   /**

@@ -75,7 +75,8 @@ class SignedFormReaderTest {
         // With Old Practices that somebody typed.
         "3-patient-as-typed",
         "3-helper-as-typed",
-        "3-parent-as-typed");
+        "3-parent-as-typed",
+        "3-patient-on-public-page");
   }
 
   /** Whoever adds a version adds its forms, also those that nobody signs with later. */
@@ -97,6 +98,7 @@ class SignedFormReaderTest {
     for (var who : List.of("patient", "helper", "parent")) {
       assertThat(form("3-%s-as-typed".formatted(who))).contains("in Dubbo for a copy");
     }
+    assertThat(form("3-patient-on-public-page")).contains("practice's public page");
     // Each way to sign that one version has, the next one has too.
     assertThat(forms().filter(name -> name.startsWith("3-")).map(name -> name.substring(2)))
         .containsAll(

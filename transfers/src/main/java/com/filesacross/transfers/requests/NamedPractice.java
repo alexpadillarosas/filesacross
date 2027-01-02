@@ -16,6 +16,11 @@ import java.util.UUID;
  */
 public record NamedPractice(UUID id, String name, String suburb, AustralianState state) {
 
+  /** Whether there are only words. */
+  boolean isTyped() {
+    return state == null;
+  }
+
   static NamedPractice of(DirectoryEntry entry) {
     return new NamedPractice(entry.id(), entry.name(), entry.suburb(), entry.state());
   }

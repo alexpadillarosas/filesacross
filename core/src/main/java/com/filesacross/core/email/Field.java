@@ -8,9 +8,13 @@ public enum Field {
   ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
   PRACTICE_NAME(
-      Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER, Audience.SIGNER),
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Audience.SUPER_ADMIN,
+      Audience.OUTSIDER,
+      Audience.SIGNER,
+      Audience.PAGE_VISITOR),
   /** Of the practice, the last checked one, and never a newer one. */
-  PHONE(Audience.OUTSIDER, Audience.SIGNER),
+  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR),
   /** Of the other business itself, as it stands in the shared list. */
   BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
@@ -28,7 +32,7 @@ public enum Field {
   /** How long the link works, when that is a day or so. */
   HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */
-  MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
+  MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
   /** How many files wait too long and for what, in sentences of ours. */
@@ -46,7 +50,7 @@ public enum Field {
   /** As above, but it is nowhere at all while the email waits: it is made again from its grant. */
   UPLOAD_LINK(Audience.OUTSIDER),
   /** Like a link: whoever has it can use it. */
-  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
+  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** Never stored readable, as {@link #LINK}. */
   FORM_LINK(Audience.SIGNER);
 

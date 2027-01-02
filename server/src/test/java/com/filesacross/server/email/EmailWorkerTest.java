@@ -501,7 +501,8 @@ class EmailWorkerTest {
           CHANGE_WAITS_FOR_SUPER_ADMIN,
           ADDRESS_REPLACED,
           CHECK_DELAYED_FOR_PRACTICE,
-          RECORD_ARRIVED ->
+          RECORD_ARRIVED,
+          PAGE_CODE ->
           columns.put("about_id", "gen_random_uuid()");
       case REQUEST, REQUEST_REMINDER, FORM_TO_SIGN -> {
         columns.put("about_id", "gen_random_uuid()");
@@ -516,7 +517,8 @@ class EmailWorkerTest {
           FILES_GONE,
           CHECK_DELAYED,
           SENDING_RECEIPT,
-          SENDING_RECEIPT_INCOMPLETE -> {
+          SENDING_RECEIPT_INCOMPLETE,
+          PAGE_FORM_SIGNED -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");

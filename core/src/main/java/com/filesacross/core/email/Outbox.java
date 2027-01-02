@@ -61,7 +61,9 @@ public class Outbox {
       REPLACED_ADDRESS(Template.ADDRESS_REPLACED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id"),
       FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id"),
-      ARRIVED_FILES(Template.RECORD_ARRIVED, "about_id");
+      ARRIVED_FILES(Template.RECORD_ARRIVED, "about_id"),
+      PAGE_CODE(Template.PAGE_CODE, "about_id"),
+      PAGE_FORM_SIGNED(Template.PAGE_FORM_SIGNED, "about_id");
 
       private final Template template;
       private final String column;
@@ -198,6 +200,16 @@ public class Outbox {
     /** What somebody signs with one form, whichever of its links the email brings. */
     public static Subject formToSign(UUID id) {
       return new Subject(Kind.FORM_TO_SIGN, id);
+    }
+
+    /** A code for the form on a public page, which this email brings. */
+    public static Subject pageCode(UUID id) {
+      return new Subject(Kind.PAGE_CODE, id);
+    }
+
+    /** What somebody signed on a public page. */
+    public static Subject pageFormSigned(UUID id) {
+      return new Subject(Kind.PAGE_FORM_SIGNED, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -679,6 +691,18 @@ public class Outbox {
                 .formatted(subject.kind().column))) {
       change.setObject(1, subject.id());
       change.setString(2, subject.kind().template.name());
+      change.executeUpdate();
+    }
+  }
+
+  /** The same for many codes of public pages at once. */
+  public static void removePageCodes(Connection connection, Collection<UUID> codes)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE about_id = ANY (?) AND template = ?")) {
+      change.setArray(1, connection.createArrayOf("uuid", codes.toArray()));
+      change.setString(2, Template.PAGE_CODE.name());
       change.executeUpdate();
     }
   }

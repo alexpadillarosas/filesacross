@@ -10,6 +10,7 @@ import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
@@ -139,10 +140,14 @@ public class RequestResource {
   @Schema(requiredProperties = {"list"})
   public record RequestListQuestion(OpenOrFinished list, PlaceInList after) {}
 
-  /** The Old Practice in a list, or as a form names it. */
+  /**
+   * The Old Practice in a list, or as a form names it.
+   *
+   * @param state left out when its Patient only wrote which one it is
+   */
   @Schema(
       name = "ListedOldPractice",
-      requiredProperties = {"name", "suburb", "state"})
+      requiredProperties = {"name", "suburb"})
   public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {
 
     static ListedOldPracticeAnswer of(DirectoryEntry entry) {
@@ -269,11 +274,22 @@ public class RequestResource {
    * The Old Practice of an open Request.
    *
    * @param id of its entry, because two can have the same name
+   * @param state left out when its Patient only wrote which one it is
+   * @param typedIn only then: the form on which they wrote it. The ID is only known there, so
+   *     another one on another form can have the same
    */
   @Schema(
       name = "OpenRequestPlace",
-      requiredProperties = {"id", "name", "suburb", "state"})
-  public record OpenPlaceAnswer(UUID id, String name, String suburb, AustralianState state) {}
+      requiredProperties = {"id", "name", "suburb"})
+  public record OpenPlaceAnswer(
+      UUID id, String name, String suburb, AustralianState state, UUID typedIn) {
+
+    static OpenPlaceAnswer of(ListedRequest one) {
+      var old = one.oldPractice();
+      return new OpenPlaceAnswer(
+          old.id(), old.name(), old.suburb(), old.state(), old.state() == null ? one.pack() : null);
+    }
+  }
 
   /**
    * One open Request, with only what the Map shows.
@@ -304,12 +320,11 @@ public class RequestResource {
       boolean onHold) {
 
     static OpenRequestAnswer of(ListedRequest one) {
-      var old = one.oldPractice();
       return new OpenRequestAnswer(
           one.id(),
           one.reference(),
           one.patient(),
-          new OpenPlaceAnswer(old.id(), old.name(), old.suburb(), old.state()),
+          OpenPlaceAnswer.of(one),
           one.status(),
           one.isAboutToLeave(),
           one.isLocked(),
@@ -1237,7 +1252,7 @@ public class RequestResource {
       LinkTimeAnswer linkTime,
       Instant since,
       long days,
-      OldPracticeAnswer oldPractice,
+      AskedOldPracticeAnswer oldPractice,
       ListedOldPracticeAnswer namedAs,
       OldPracticeAnswer staying,
       SigningPack.Twice twice,
@@ -1296,7 +1311,7 @@ public class RequestResource {
           LinkTimeAnswer.of(opened.linkTime()),
           opened.since(),
           opened.days(),
-          OldPracticeAnswer.of(request.oldPractice()),
+          AskedOldPracticeAnswer.of(request.oldPractice()),
           request.namedAs() == null ? null : ListedOldPracticeAnswer.of(request.namedAs()),
           request.staying() == null || request.isFinished()
               ? null

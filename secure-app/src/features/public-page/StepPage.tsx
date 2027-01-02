@@ -12,11 +12,18 @@ interface StepPageProps {
   title: string;
   /** Left out where something else leads on. */
   onNext?: () => void;
+  /** What that button says, when it does more than to lead on. */
+  next?: string;
+  /** What must be read before anything else. */
+  news?: string | undefined;
+  /** Why it led no further, when nothing typed here is the reason. */
+  trouble?: string | undefined;
   children: ReactNode;
 }
 
 /** One group of questions. The title says what it is about, and never whose form it is. */
-export function StepPage({ form, title, onNext, children }: StepPageProps) {
+export function StepPage(props: StepPageProps) {
+  const { form, title, onNext, next, news, trouble, children } = props;
   const { t } = useTranslation();
   const { isBusy, isCorrecting, failed, wrong, typed } = form.state;
   const place = useFirstWrong(wrong);
@@ -32,24 +39,22 @@ export function StepPage({ form, title, onNext, children }: StepPageProps) {
   // The first field that is wrong takes the focus then, and not the title. Only when the step
   // opens: later, whoever sends it stays where they are.
   const [startsAtField] = useState(hasField);
+  const leadsOn = next ?? t(isCorrecting ? 'form.save' : 'form.next');
   return (
-    <Page title={title} startsAtNotice={startsAtField}>
+    <Page title={title} startsAtNotice={startsAtField || news !== undefined}>
+      {news !== undefined && <Notice text={news} takesFocus />}
       <form ref={place} onSubmit={send} noValidate className="grid gap-5">
         {children}
         <Notice
           text={
-            failed &&
-            (failed.wait === undefined
-              ? t('form.not-sent')
-              : t('form.too-busy', { count: failed.wait }))
+            trouble ??
+            (failed &&
+              (failed.wait === undefined
+                ? t('form.not-sent')
+                : t('form.too-busy', { count: failed.wait })))
           }
         />
-        {onNext && (
-          <MainButton
-            label={t(isBusy ? 'form.busy' : isCorrecting ? 'form.save' : 'form.next')}
-            busy={isBusy}
-          />
-        )}
+        {onNext && <MainButton label={isBusy ? t('form.busy') : leadsOn} busy={isBusy} />}
       </form>
       <TextButton label={t('form.back')} onClick={form.back} />
       <ClearButton form={form} />

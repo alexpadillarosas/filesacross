@@ -45,7 +45,11 @@ class SuspendedActionsTest {
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,
           SEARCH_FROM_PUBLIC_PAGE,
-          CHECK_PUBLIC_FORM ->
+          CHECK_PUBLIC_FORM,
+          ASK_FOR_PAGE_CODE,
+          ENTER_PAGE_CODE,
+          SIGN_ON_PUBLIC_PAGE,
+          SEND_PAGE_CODE ->
           Stopped.BY_BOTH;
       case SEE_OWN_PRACTICE,
           SEE_PRACTICE_DETAILS,
@@ -120,7 +124,8 @@ class SuspendedActionsTest {
           RELEASE_RECORDS,
           EMAIL_SENDING_RECEIPT,
           DOWNLOAD_RECORD,
-          EMAIL_RECORD_ARRIVED ->
+          EMAIL_RECORD_ARRIVED,
+          SEND_PAGE_FORM_SIGNED ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,
@@ -230,6 +235,7 @@ class SuspendedActionsTest {
                 new Caller.Person(id, Role.PRACTICE_ADMIN, practice),
                 new Caller.Person(id, Role.STAFF, practice),
                 new Caller.PageVisitor(id, practice),
+                new Caller.PageVisitor(id, practice, true),
                 new Caller.Unfinished(id, Role.STAFF, Step.NEW_APP),
                 new Caller.Unfinished(id, Role.STAFF, Step.SAVE_CODES)),
             Stream.of(GrantPurpose.values())
@@ -251,7 +257,10 @@ class SuspendedActionsTest {
         stopped != Stopped.BY_BOTH
             ? ALLOWED
             // Who has a public page open never learns why it stopped.
-            : action.who() == Action.Who.PAGE_VISITOR ? NOT_POSSIBLE_NOW : PRODUCT_OFF;
+            : action.who() == Action.Who.PAGE_VISITOR
+                    || action.who() == Action.Who.CONFIRMED_PAGE_VISITOR
+                ? NOT_POSSIBLE_NOW
+                : PRODUCT_OFF;
     var usual = callersOf(practice(false, true));
     var asked = 0;
     for (var index = 0; index < usual.size(); index++) {

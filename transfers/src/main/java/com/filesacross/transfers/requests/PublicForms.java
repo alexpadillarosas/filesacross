@@ -89,8 +89,11 @@ public class PublicForms {
     /**
      * @param isUnder18 whether the Patient is, on this day at the practice
      * @param takenAs for each Old Practice, in the same order
+     * @param facts that the text says. They are the only thing that is ever stored of it, and only
+     *     with a signature
      */
-    record Ready(FormText text, boolean isUnder18, List<TakenAs> takenAs) implements Answer {}
+    record Ready(FormText text, boolean isUnder18, List<TakenAs> takenAs, FormFacts facts)
+        implements Answer {}
 
     /**
      * @param wrong everything, in the order of the page
@@ -115,7 +118,7 @@ public class PublicForms {
    * Comparing an Old Practice says whether the Directory has it, so each one counts as a search.
    * Whoever had too many of those doesn't lose the form: all of them are then taken as typed.
    */
-  private boolean canCompare(
+  boolean canCompare(
       PublicPages.Visit visit, List<TypedPractice> oldPractices, InetAddress network) {
     var chosen = oldPractices.stream().filter(one -> one.state() != null).count();
     // More never fit on a form, so they are refused before anything is compared.
@@ -124,7 +127,26 @@ public class PublicForms {
         && searches.count(visit.id(), network, (int) chosen);
   }
 
-  private Answer check(Connection connection, Typed typed, boolean canCompare) throws SQLException {
+  /**
+   * The name of whoever signs, without asking the Directory. Nothing when something is wrong in
+   * what the form says about people.
+   */
+  Optional<String> signer(Connection connection, Typed typed) throws SQLException {
+    var wrong = new ArrayList<WrongPublicForm>();
+    var patient = patient(connection, typed, TimeZones.today(connection, clock.instant()), wrong);
+    var who = who(connection, typed.who(), wrong);
+    if (!wrong.isEmpty() || patient == null || who == null) {
+      return Optional.empty();
+    }
+    return Optional.of(who instanceof WhoSigns.SomeoneElse other ? other.name() : patient.name());
+  }
+
+  /**
+   * In the transaction of whoever needs it, with the page open there.
+   *
+   * @param canCompare from {@link #canCompare}, which was asked before
+   */
+  Answer check(Connection connection, Typed typed, boolean canCompare) throws SQLException {
     var today = TimeZones.today(connection, clock.instant());
     var wrong = new ArrayList<WrongPublicForm>();
     var patient = patient(connection, typed, today, wrong);
@@ -147,9 +169,8 @@ public class PublicForms {
     return new Answer.Ready(
         words.with(facts),
         isUnder18,
-        oldPractices.stream()
-            .map(one -> one.state() == null ? TakenAs.TYPED : TakenAs.LISTED)
-            .toList());
+        oldPractices.stream().map(one -> one.isTyped() ? TakenAs.TYPED : TakenAs.LISTED).toList(),
+        facts);
   }
 
   /** Or null when something is wrong. */

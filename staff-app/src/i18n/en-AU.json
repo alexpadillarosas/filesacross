@@ -903,7 +903,8 @@
       "SENDING": "Sending",
       "LINKS": "Opening a Request with its link or Reference",
       "OLD_PRACTICES": "Old Practices and files",
-      "UPLOADS": "Files that Old Practices upload"
+      "UPLOADS": "Files that Old Practices upload",
+      "PUBLIC_PAGES": "Forms on the public pages of practices"
     },
     "now": "Value now",
     "from": "Where it comes from",
@@ -1135,7 +1136,19 @@
       "SEARCHED_LETTERS": "How many letters on a page are searched for the patient",
       "PAGE_SEARCHES_PER_BROWSER": "Searches for an Old Practice on a public page by one browser within an hour",
       "PAGE_SEARCHES_PER_NETWORK": "Searches for an Old Practice on public pages from one internet connection within an hour",
-      "PAGE_SEARCHES_PER_WIDE_NETWORK": "Searches for an Old Practice on public pages from neighbouring internet connections within an hour"
+      "PAGE_SEARCHES_PER_WIDE_NETWORK": "Searches for an Old Practice on public pages from neighbouring internet connections within an hour",
+      "PAGE_CODE": "How long a code for a form on a public page works",
+      "PAGE_CODES_PER_BROWSER": "Codes for forms on public pages that one browser can ask for within an hour",
+      "PAGE_CODES_PER_NETWORK": "Codes for forms on public pages from one internet connection within an hour",
+      "PAGE_CODES_PER_WIDE_NETWORK": "Codes for forms on public pages from neighbouring internet connections within an hour",
+      "PAGE_CODES_PER_PAGE": "Codes for forms on the public page of one practice within an hour",
+      "PAGE_CODES_OF_ALL": "Codes for forms on all public pages within an hour",
+      "PAGE_CODES_PER_ADDRESS": "Codes from public pages to one email address within an hour",
+      "PAGE_CODES_PER_ADDRESS_PER_DAY": "Codes from public pages to one email address within 24 hours",
+      "WRONG_PAGE_CODES": "Wrong codes on public pages from one browser",
+      "WRONG_PAGE_CODES_BY_NETWORK": "Wrong codes on public pages from one internet connection",
+      "WRONG_PAGE_CODES_BY_WIDE_NETWORK": "Wrong codes on public pages from neighbouring internet connections",
+      "PAGE_CODE_BLOCK": "How long somebody is blocked after wrong codes on a public page"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1232,7 +1245,19 @@
       "SEARCHED_LETTERS": "The search of a PDF ends at a page with more letters. What was found before still counts. Otherwise the Old Practice must check whose file it is.",
       "PAGE_SEARCHES_PER_BROWSER": "So that no program copies the list of Old Practices. After that, people can still type the name of their Old Practice.",
       "PAGE_SEARCHES_PER_NETWORK": "As above, for all public pages together. Several people can share one connection, such as in a library.",
-      "PAGE_SEARCHES_PER_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike. One customer of an internet company can have thousands of them."
+      "PAGE_SEARCHES_PER_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike. One customer of an internet company can have thousands of them.",
+      "PAGE_CODE": "Patients confirm their email address with it before they sign. It works once, for one form, in the browser that asked for it. A shorter time also counts for codes that were sent already.",
+      "PAGE_CODES_PER_BROWSER": "After that, the page says that no code can be sent at the moment, and shows the phone number of the practice.",
+      "PAGE_CODES_PER_NETWORK": "As above, for all public pages together. Many patients can share one connection, such as in a hospital or on a mobile network.",
+      "PAGE_CODES_PER_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike. One customer can have very many of them.",
+      "PAGE_CODES_PER_PAGE": "So that nobody can use the page of one practice to send emails to many people. The pages of other practices go on.",
+      "PAGE_CODES_OF_ALL": "After that, nobody gets a code on any public page for a while. Codes for practices and Old Practices aren't affected.",
+      "PAGE_CODES_PER_ADDRESS": "So that nobody can flood somebody else with codes. It counts for all public pages together. The page doesn't say when there were too many, but it always says how many codes one address can get.",
+      "PAGE_CODES_PER_ADDRESS_PER_DAY": "As above, for a longer time.",
+      "WRONG_PAGE_CODES": "After that, this browser must wait before it can enter a code again. Everybody else can go on.",
+      "WRONG_PAGE_CODES_BY_NETWORK": "As above, for everybody on this connection and for all public pages together.",
+      "WRONG_PAGE_CODES_BY_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike.",
+      "PAGE_CODE_BLOCK": "It starts with the last wrong code."
     }
   },
   "emailWords": {
@@ -1282,7 +1307,9 @@
       "CHANGE_WAITS_FOR_SUPER_ADMIN": "A new address of an Old Practice waits, for the Super Admin",
       "ADDRESS_REPLACED": "The address was replaced, for the old address",
       "REQUEST_REMINDER": "Reminder of a Request, for the Old Practice",
-      "FORM_TO_SIGN": "A form to sign at home"
+      "FORM_TO_SIGN": "A form to sign at home",
+      "PAGE_CODE": "Code for a form on the public page",
+      "PAGE_FORM_SIGNED": "A form was signed on the public page"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
@@ -1290,7 +1317,8 @@
       "SUPER_ADMIN": "The Super Admin",
       "REPLY_INBOX": "The Reply Inbox of a practice that was checked last",
       "OUTSIDER": "An Old Practice",
-      "SIGNER": "Whoever signs a form at home"
+      "SIGNER": "Whoever signs a form at home",
+      "PAGE_VISITOR": "Whoever fills in the form on the public page of a practice"
     },
     "subject": "Subject",
     "body": "Text",
@@ -1395,6 +1423,8 @@
     "failed": "The search didn't work, because the server didn't answer.",
     "again": "Try again",
     "place": "{{name}}, {{suburb}}, {{state}}",
+    "typed": "{{name}}, {{suburb}}",
+    "asWritten": "As the patient wrote it. Not in the Directory yet.",
     "add": "Add a practice that isn't listed",
     "entryTitle": "Old Practice",
     "added": "{{name}} is in the list now.",
@@ -2080,7 +2110,8 @@
     "namedAs": "Name on the signed form",
     "onForm": "On the form: {{name}}",
     "entryRejected": "FilesAcross couldn't accept this clinic's entry.",
-    "entryTwice": "The form names this clinic twice, under two names."
+    "entryTwice": "The form names this clinic twice, under two names.",
+    "fromWebsite": "This must be checked first. That isn't possible yet."
   },
   "signing": {
     "title": "Signature",
@@ -2092,6 +2123,7 @@
       "TABLET": "the tablet",
       "PHONE": "a personal phone",
       "EMAIL": "a device, from a link that was emailed",
+      "PUBLIC_PAGE": "the practice's public page",
       "OTHER": "another device"
     },
     "busy": "Please wait",

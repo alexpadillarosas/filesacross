@@ -49,6 +49,7 @@ public class PublicPageVisitResource {
    * @param colour that the practice chose. Nobody checked whether it can be read. Left out without
    *     one
    * @param mostOldPractices that one form can name
+   * @param codesPerHour how many codes one email address can get, to confirm it
    * @param secondsLeft until the page begins again in this browser
    * @param secondsUntilWarning until the page must say so
    * @param canStay whether it gets longer when the visitor does something. Otherwise this is the
@@ -62,6 +63,7 @@ public class PublicPageVisitResource {
         "name",
         "phone",
         "mostOldPractices",
+        "codesPerHour",
         "secondsLeft",
         "secondsUntilWarning",
         "canStay"
@@ -73,6 +75,7 @@ public class PublicPageVisitResource {
       String phone,
       String colour,
       int mostOldPractices,
+      int codesPerHour,
       long secondsLeft,
       long secondsUntilWarning,
       boolean canStay) {
@@ -86,6 +89,7 @@ public class PublicPageVisitResource {
           shown.phone(),
           shown.colour(),
           shown.mostRecipients(),
+          shown.codesPerHour(),
           time.untilEnd().toSeconds(),
           time.untilWarning().toSeconds(),
           time.canStay());

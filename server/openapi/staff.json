@@ -108,9 +108,45 @@
           }
         }
       },
+      "AskedOldPractice" : {
+        "required" : [ "id", "name", "suburb", "emailState" ],
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "suburb" : {
+            "type" : "string"
+          },
+          "state" : {
+            "$ref" : "#/components/schemas/AustralianState"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "listing" : {
+            "type" : "string"
+          },
+          "emailState" : {
+            "$ref" : "#/components/schemas/OldPracticeEmail"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "sameAs" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "rejected" : {
+            "type" : "boolean"
+          }
+        }
+      },
       "Audience" : {
         "type" : "string",
-        "enum" : [ "PEOPLE_OF_A_PRACTICE", "ACCOUNT_HOLDER", "SUPER_ADMIN", "REPLY_INBOX", "OUTSIDER", "SIGNER" ]
+        "enum" : [ "PEOPLE_OF_A_PRACTICE", "ACCOUNT_HOLDER", "SUPER_ADMIN", "REPLY_INBOX", "OUTSIDER", "SIGNER", "PAGE_VISITOR" ]
       },
       "AustralianState" : {
         "type" : "string",
@@ -985,7 +1021,7 @@
             "type" : "string"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
           },
           "preparedAt" : {
             "$ref" : "#/components/schemas/Instant"
@@ -1419,7 +1455,7 @@
       },
       "ListedOldPractice" : {
         "type" : "object",
-        "required" : [ "name", "suburb", "state" ],
+        "required" : [ "name", "suburb" ],
         "properties" : {
           "name" : {
             "type" : "string"
@@ -2206,7 +2242,7 @@
         }
       },
       "OpenRequestPlace" : {
-        "required" : [ "id", "name", "suburb", "state" ],
+        "required" : [ "id", "name", "suburb" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2220,6 +2256,9 @@
           },
           "state" : {
             "$ref" : "#/components/schemas/AustralianState"
+          },
+          "typedIn" : {
+            "$ref" : "#/components/schemas/UUID"
           }
         }
       },
@@ -2405,7 +2444,7 @@
             "format" : "int64"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
           },
           "namedAs" : {
             "$ref" : "#/components/schemas/ListedOldPractice"
@@ -3325,7 +3364,7 @@
             "$ref" : "#/components/schemas/ClosedReason"
           },
           "oldPractice" : {
-            "$ref" : "#/components/schemas/OldPractice"
+            "$ref" : "#/components/schemas/AskedOldPractice"
           },
           "closing" : {
             "$ref" : "#/components/schemas/RequestToClose"
@@ -4442,7 +4481,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY", "PAGE_CODE", "PAGE_CODES_PER_BROWSER", "PAGE_CODES_PER_NETWORK", "PAGE_CODES_PER_WIDE_NETWORK", "PAGE_CODES_PER_PAGE", "PAGE_CODES_OF_ALL", "PAGE_CODES_PER_ADDRESS", "PAGE_CODES_PER_ADDRESS_PER_DAY", "WRONG_PAGE_CODES", "WRONG_PAGE_CODES_BY_NETWORK", "WRONG_PAGE_CODES_BY_WIDE_NETWORK", "PAGE_CODE_BLOCK" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -4512,7 +4551,7 @@
       },
       "SettingGroup" : {
         "type" : "string",
-        "enum" : [ "SIGNING_IN", "ACCOUNTS", "EMAILED_CODES", "SIGNING", "REQUESTS", "SENDING", "LINKS", "OLD_PRACTICES", "UPLOADS" ]
+        "enum" : [ "SIGNING_IN", "ACCOUNTS", "EMAILED_CODES", "SIGNING", "REQUESTS", "SENDING", "LINKS", "OLD_PRACTICES", "UPLOADS", "PUBLIC_PAGES" ]
       },
       "SettingHistory" : {
         "required" : [ "changes", "more" ],
@@ -4827,7 +4866,7 @@
       },
       "SigningDevice" : {
         "type" : "string",
-        "enum" : [ "TABLET", "PHONE", "EMAIL" ]
+        "enum" : [ "TABLET", "PHONE", "EMAIL", "PUBLIC_PAGE" ]
       },
       "SigningMethod" : {
         "type" : "string",
@@ -5077,7 +5116,7 @@
       },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "LINK_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "FILES_GONE", "CHECK_DELAYED", "SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN", "RECORD_ARRIVED" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "LINK_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "FILES_GONE", "CHECK_DELAYED", "SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN", "RECORD_ARRIVED", "PAGE_CODE", "PAGE_FORM_SIGNED" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],

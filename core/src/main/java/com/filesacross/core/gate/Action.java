@@ -374,7 +374,16 @@ public enum Action implements Gate.Rule {
    */
   DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** That files are here. It waits for the end of a suspension until it is too old. */
-  EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN);
+  EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN),
+  /** By email, to confirm the address that stands on that form. */
+  ASK_FOR_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  ENTER_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** That form. Everything that it makes waits for the practice, and nothing is sent. */
+  SIGN_ON_PUBLIC_PAGE(Who.CONFIRMED_PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** Without a page that can be used, nobody can type it any more, so it ends. */
+  SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
+  /** That the practice has the form. It waits for the end of a suspension. */
+  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */
@@ -410,6 +419,8 @@ public enum Action implements Gate.Rule {
     CONFIRMED_LINK_HOLDER,
     /** A visitor with the public page of a practice open, and nothing else. */
     PAGE_VISITOR,
+    /** That one, after the right code for the address on the form that it is about. */
+    CONFIRMED_PAGE_VISITOR,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER

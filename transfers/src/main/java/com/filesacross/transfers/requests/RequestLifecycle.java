@@ -118,6 +118,29 @@ public class RequestLifecycle {
   public void start(
       Connection connection, Actor actor, UUID pack, Collection<UUID> entries, Status first)
       throws SQLException {
+    start(connection, actor, pack, entries, List.of(), first);
+  }
+
+  /**
+   * The same for what somebody signed on the public page. Staff must check each before anything can
+   * be sent.
+   *
+   * @param typed those that they only wrote, which the pack has already
+   */
+  void startFromWebsite(
+      Connection connection, UUID pack, Collection<UUID> entries, Collection<UUID> typed)
+      throws SQLException {
+    start(connection, Actor.VISITOR, pack, entries, typed, Status.NEW_FROM_WEBSITE);
+  }
+
+  private void start(
+      Connection connection,
+      Actor actor,
+      UUID pack,
+      Collection<UUID> entries,
+      Collection<UUID> typed,
+      Status first)
+      throws SQLException {
     if (!StatusTable.allows(null, first, null)) {
       throw new StatusRefusedException(null, first);
     }
@@ -127,18 +150,32 @@ public class RequestLifecycle {
       throw new StatusRefusedException(null, first);
     }
     for (var entry : entries) {
-      var id = Ids.next(clock.instant());
-      insert(connection, id, pack, entry, first);
-      history.record(
-          connection,
-          HistoryEvent.REQUEST_STATUS_CHANGED,
-          actor,
-          id,
-          Detail.changed(Detail.Name.STATUS, null, first));
+      begin(connection, actor, pack, entry, null, first);
+    }
+    for (var one : typed) {
+      begin(connection, actor, pack, null, one, first);
     }
   }
 
-  private void insert(Connection connection, UUID id, UUID pack, UUID entry, Status first)
+  private void begin(
+      Connection connection, Actor actor, UUID pack, UUID entry, UUID typed, Status first)
+      throws SQLException {
+    var id = Ids.next(clock.instant());
+    insert(connection, id, pack, entry, typed, first);
+    history.record(
+        connection,
+        HistoryEvent.REQUEST_STATUS_CHANGED,
+        actor,
+        id,
+        Detail.changed(Detail.Name.STATUS, null, first));
+  }
+
+  /**
+   * @param entry or null, when there is only what the Patient wrote
+   * @param typed that, or null
+   */
+  private void insert(
+      Connection connection, UUID id, UUID pack, UUID entry, UUID typed, Status first)
       throws SQLException {
     var start = clock.instant();
     var now = start.atOffset(ZoneOffset.UTC);
@@ -148,8 +185,8 @@ public class RequestLifecycle {
         connection.prepareStatement(
             """
             INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-              created_at, sign_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
+              created_at, sign_by, typed_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
             """)) {
       change.setObject(1, id);
       change.setObject(2, pack);
@@ -158,6 +195,7 @@ public class RequestLifecycle {
       change.setObject(6, now);
       change.setObject(7, now);
       change.setObject(8, signBy, Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(9, typed);
       for (var tries = 0; tries < MOST_TRIES; tries++) {
         change.setString(4, references.next());
         if (change.executeUpdate() == 1) {

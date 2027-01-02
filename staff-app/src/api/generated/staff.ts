@@ -2265,8 +2265,20 @@ export interface components {
             page: string;
             appointment?: string;
         };
+        AskedOldPractice: {
+            id: components["schemas"]["UUID"];
+            name: string;
+            suburb: string;
+            state?: components["schemas"]["AustralianState"];
+            phone?: string;
+            listing?: string;
+            emailState: components["schemas"]["OldPracticeEmail"];
+            email?: string;
+            sameAs?: components["schemas"]["UUID"];
+            rejected?: boolean;
+        };
         /** @enum {string} */
-        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER";
+        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER" | "PAGE_VISITOR";
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         /** @enum {string} */
@@ -2564,7 +2576,7 @@ export interface components {
             id: components["schemas"]["UUID"];
             pack: components["schemas"]["UUID"];
             reference: string;
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
@@ -2721,7 +2733,7 @@ export interface components {
         ListedOldPractice: {
             name: string;
             suburb: string;
-            state: components["schemas"]["AustralianState"];
+            state?: components["schemas"]["AustralianState"];
         };
         ListedRequest: {
             id: components["schemas"]["UUID"];
@@ -2988,7 +3000,8 @@ export interface components {
             id: components["schemas"]["UUID"];
             name: string;
             suburb: string;
-            state: components["schemas"]["AustralianState"];
+            state?: components["schemas"]["AustralianState"];
+            typedIn?: components["schemas"]["UUID"];
         };
         OpenRequests: {
             requests: components["schemas"]["RequestOnMap"][];
@@ -3047,7 +3060,7 @@ export interface components {
             since: components["schemas"]["Instant"];
             /** Format: int64 */
             days: number;
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
             namedAs?: components["schemas"]["ListedOldPractice"];
             staying?: components["schemas"]["OldPractice"];
             twice?: components["schemas"]["Twice"];
@@ -3352,7 +3365,7 @@ export interface components {
             reference: string;
             status?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
             closing?: components["schemas"]["RequestToClose"];
         };
         Problem: {
@@ -3738,7 +3751,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -3766,7 +3779,7 @@ export interface components {
             highest: number;
         };
         /** @enum {string} */
-        SettingGroup: "SIGNING_IN" | "ACCOUNTS" | "EMAILED_CODES" | "SIGNING" | "REQUESTS" | "SENDING" | "LINKS" | "OLD_PRACTICES" | "UPLOADS";
+        SettingGroup: "SIGNING_IN" | "ACCOUNTS" | "EMAILED_CODES" | "SIGNING" | "REQUESTS" | "SENDING" | "LINKS" | "OLD_PRACTICES" | "UPLOADS" | "PUBLIC_PAGES";
         SettingHistory: {
             changes: components["schemas"]["SettingChange"][];
             more: boolean;
@@ -3881,7 +3894,7 @@ export interface components {
             seen: string;
         };
         /** @enum {string} */
-        SigningDevice: "TABLET" | "PHONE" | "EMAIL";
+        SigningDevice: "TABLET" | "PHONE" | "EMAIL" | "PUBLIC_PAGE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
         SigningPack: {
@@ -3970,7 +3983,7 @@ export interface components {
         /** @enum {string} */
         Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER" | "PHONE_NOT_TOLD";
         /** @enum {string} */
-        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED";
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "PAGE_CODE" | "PAGE_FORM_SIGNED";
         ThisComputer: {
             remembered: boolean;
             possible: boolean;

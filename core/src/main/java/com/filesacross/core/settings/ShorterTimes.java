@@ -157,6 +157,19 @@ final class ShorterTimes {
           WHERE p.ends_at > greatest(p.started_at + v.length, v.now) FOR UPDATE OF p SKIP LOCKED)
          UPDATE core.page_visit p SET ends_at = greatest(p.started_at + v.length, v.now)
         FROM held, v WHERE p.id = held.id\
+        """),
+    /**
+     * One that somebody uses at this moment ends with that, so no practice waits for a stranger.
+     */
+    CODES_OF_PUBLIC_PAGES(
+        Setting.PAGE_CODE,
+        Of.PRACTICE,
+        """
+        , held AS (SELECT c.id FROM core.page_code c, v
+          WHERE c.ended_at IS NULL AND c.ends_at > c.made_at + v.length
+          FOR UPDATE OF c SKIP LOCKED)
+         UPDATE core.page_code c SET ends_at = c.made_at + v.length FROM held, v
+        WHERE c.id = held.id\
         """);
 
     private final Setting setting;

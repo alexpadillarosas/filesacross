@@ -7,8 +7,8 @@ import {
   type SyntheticEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MainButton } from '../../shared/Buttons';
-import { Notice } from '../../shared/Notice';
+import { MainButton } from './Buttons';
+import { Notice } from './Notice';
 
 interface CodeFormProps {
   /** What the code is, above the box. */
@@ -23,12 +23,15 @@ interface CodeFormProps {
   /** Another one each time that a code opened nothing, also for the same reason. */
   news: object | undefined;
   onEnter: (code: string, remember: boolean) => void;
+  /** What the code opens, on the button. */
+  button?: string;
 }
 
 /** The box for the code from the email, whether somebody came with a link or a Reference. */
 export function CodeForm(props: CodeFormProps) {
   const { children, rememberDays, busy, problem, isRefused, news, onEnter } = props;
   const { t } = useTranslation();
+  const { button = t('link.code.open') } = props;
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
@@ -90,7 +93,7 @@ export function CodeForm(props: CodeFormProps) {
             </p>
           </div>
         )}
-        <MainButton label={t(busy ? 'link.code.busy' : 'link.code.open')} busy={busy} />
+        <MainButton label={busy ? t('link.code.busy') : button} busy={busy} />
       </form>
     </>
   );

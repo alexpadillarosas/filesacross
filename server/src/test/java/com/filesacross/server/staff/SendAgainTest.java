@@ -712,6 +712,8 @@ class SendAgainTest {
         switch (status) {
           case WAITING_FOR_SIGNATURE, READY_TO_SEND -> "request-changed";
           case COMPLETE, CLOSED -> "request-ended";
+          // Nobody has checked it yet.
+          case NEW_FROM_WEBSITE -> "request-not-ready";
           default -> "request-sent";
         };
     assertRefused(sendAgain(one, NEW), 409, code);

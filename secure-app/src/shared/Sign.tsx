@@ -1,35 +1,39 @@
-import { useId, useState, type SyntheticEvent } from 'react';
+import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Signature, SignerForm, WrongSignature } from '../../api/forms';
-import { Page } from '../../layout/Page';
-import { MainButton, TextButton } from '../../shared/Buttons';
-import { Notice } from '../../shared/Notice';
-import type { Strokes } from '../../shared/strokes';
+import type { Signature, SignerForm, WrongSignature } from '../api/forms';
+import { Page } from '../layout/Page';
+import { MainButton, TextButton } from './Buttons';
+import { Notice } from './Notice';
+import type { Strokes } from './strokes';
 import { SignaturePad } from './SignaturePad';
-import type { Visit } from './visit';
 
 const METHODS = ['DRAWN', 'TYPED'] as const;
 
 interface SignProps {
-  visit: Visit;
-  says: SignerForm;
-  /** Whether it isn't the Patient. */
-  isForSomeoneElse: boolean;
+  says: Pick<SignerForm, 'agreement' | 'ownSignature'>;
+  busy: boolean;
+  /** What the server missed. */
+  missing: readonly WrongSignature[];
+  /** What to do when the typed name is another one. */
+  otherName: string;
+  /** Why it wasn't signed, for any other reason. */
+  problem: string | undefined;
   status: string | undefined;
   onSign: (signature: Signature) => void;
   onBack: () => void;
+  /** What stands below. */
+  children?: ReactNode;
 }
 
 /** Drawn or typed. The server says what is missing, and all of it at once. */
-export function Sign({ visit, says, isForSomeoneElse, status, onSign, onBack }: SignProps) {
+export function Sign(props: SignProps) {
+  const { says, busy, missing, otherName, problem, status, onSign, onBack, children } = props;
   const { t } = useTranslation();
   const id = useId();
   const [method, setMethod] = useState<Signature['method']>('DRAWN');
   const [strokes, setStrokes] = useState<Strokes>([]);
   const [typedName, setTypedName] = useState('');
   const [ticked, setTicked] = useState(false);
-  const { busy, notSigned, device } = visit;
-  const missing = Array.isArray(notSigned) ? (notSigned as readonly WrongSignature[]) : [];
   // Whoever chooses the other way of signing isn't asked for this one any more.
   const isAbout = (one: WrongSignature) =>
     one === 'NOT_CONFIRMED' || (one === 'NOT_DRAWN') === (method === 'DRAWN');
@@ -45,15 +49,11 @@ export function Sign({ visit, says, isForSomeoneElse, status, onSign, onBack }: 
     }
   };
   const texts =
-    typeof notSigned === 'string'
-      ? [notSigned === 'too-often' ? t(`sign.too-often.${device}`) : t(`sign.${notSigned}`)]
-      : missing
+    problem === undefined
+      ? missing
           .filter(isAbout)
-          .map((one) =>
-            one === 'OTHER_NAME' && isForSomeoneElse
-              ? t('sign.wrong.OTHER_SIGNER')
-              : t(`sign.wrong.${one}`),
-          );
+          .map((one) => (one === 'OTHER_NAME' ? otherName : t(`sign.wrong.${one}`)))
+      : [problem];
   return (
     <Page title={t('sign.title')} status={status}>
       <p>{says.agreement}</p>
@@ -125,6 +125,7 @@ export function Sign({ visit, says, isForSomeoneElse, status, onSign, onBack }: 
         <MainButton label={t(busy ? 'sign.busy' : 'sign.send')} busy={busy} />
       </form>
       <TextButton label={t('sign.back')} busy={busy} onClick={onBack} />
+      {children}
     </Page>
   );
 }
