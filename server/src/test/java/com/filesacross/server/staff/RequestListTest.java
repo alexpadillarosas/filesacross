@@ -88,6 +88,7 @@ class RequestListTest {
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
   }
@@ -1257,6 +1258,7 @@ class RequestListTest {
               + " transfers.request_note, transfers.request_note_deletion,"
               + " transfers.call_again, transfers.patient_call,"
               + " transfers.files_asked,"
+              + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);

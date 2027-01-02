@@ -259,7 +259,10 @@ final class PracticeTables {
           "transfers.signer_check",
           "transfers.signing_pack",
           "transfers.typed_recipient",
-          "transfers.files_asked");
+          "transfers.files_asked",
+          "transfers.paper_print",
+          "transfers.paper_form",
+          "transfers.paper_signer_check");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";

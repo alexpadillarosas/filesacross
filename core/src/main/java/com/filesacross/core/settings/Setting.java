@@ -407,6 +407,11 @@ public enum Setting {
   /** As above, for the number of files that were begun. */
   UPLOADS_PER_DAY(
       "upload.files-per-day", Type.COUNT, 300, 50, 1000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For the scan of a form that somebody signed on paper. */
+  PAPER_SIZE("paper-form.size", Type.MEGABYTES, 20, 5, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For one Request within 24 hours. A scan that was removed or not accepted still counts. */
+  PAPER_SCANS_PER_DAY(
+      "paper-form.scans-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
    * How long a file stays that nobody sends to the practice. The clock starts for each file with
    * its upload.

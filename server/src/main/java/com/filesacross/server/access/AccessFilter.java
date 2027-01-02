@@ -47,6 +47,8 @@ public class AccessFilter {
           Action.SEE_WHO_OPENED_REQUEST,
           Action.SHOW_SIGNING_CODE,
           Action.EMAIL_FORM,
+          Action.PRINT_FORM,
+          Action.ATTACH_PAPER_FORM,
           Action.SEND_REQUEST,
           Action.SEND_REQUEST_AGAIN,
           Action.UNDO_SENDING,

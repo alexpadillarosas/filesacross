@@ -56,7 +56,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** What the check of a file accepts and refuses (Story 4.3: DISGUISED, TRAPS). */
 class FileCheckTest {
 
-  private static final Limits LIMITS = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class));
+  private static final long DOTS = 1_000_000_000L;
+  private static final Limits LIMITS =
+      new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), DOTS);
 
   private static final String GOOD = "<export><name>Invented</name></export>";
 
@@ -159,7 +161,7 @@ class FileCheckTest {
   @MethodSource("goodFiles")
   void aGoodFilePassesInsideAnotherOne(String file, Kind kind) throws IOException {
     var content = InventedFiles.KINDS.get(file).file();
-    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class));
+    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class), DOTS);
     assertThat(check(Kind.ZIP, zip("a/b/" + file, content), more)).isEqualTo("PASSED");
     assertThat(check(Kind.PDF, pdfWith(file, content), more)).isEqualTo("PASSED");
     assertThat(check(Kind.XML, InventedFiles.xmlExport(ZEBEDEE, content), more).split(" ")[0])
@@ -274,7 +276,7 @@ class FileCheckTest {
 
   @Test
   void aKindThatIsSwitchedOffIsRefusedInside() throws IOException {
-    var limits = new Limits(64L << 20, 100, 3, EnumSet.complementOf(EnumSet.of(Kind.PNG)));
+    var limits = new Limits(64L << 20, 100, 3, EnumSet.complementOf(EnumSet.of(Kind.PNG)), DOTS);
     var png = InventedFiles.image(ZEBEDEE, "png");
     assertThat(check(Kind.ZIP, zip("photo.png", png), limits))
         .isEqualTo(refused(Why.NOT_ACCEPTED, "photo.png"));
@@ -325,7 +327,7 @@ class FileCheckTest {
   @Test
   void anAttachedZipExcusesNoOther() throws IOException {
     var attached = zip("letter.pdf", InventedFiles.textPdf(ZEBEDEE));
-    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class));
+    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class), DOTS);
     var pdf = pdfWith("letters.zip", attached);
     assertThat(new String(pdf, ISO_8859_1)).contains(new String(attached, ISO_8859_1));
     assertThat(check(Kind.PDF, pdf, more)).isEqualTo("PASSED");
@@ -1070,7 +1072,7 @@ class FileCheckTest {
   // Limits, over everything together
 
   private static Limits limits(long bytes, int files, int levels) {
-    return new Limits(bytes, files, levels, EnumSet.allOf(Kind.class));
+    return new Limits(bytes, files, levels, EnumSet.allOf(Kind.class), DOTS);
   }
 
   @ParameterizedTest
@@ -1139,6 +1141,22 @@ class FileCheckTest {
     assertThat(check(Kind.PNG, png(50_000, 20_001))).isEqualTo(refused(Why.TOO_MUCH));
     assertThat(check(Kind.PNG, png(-1, -1))).isEqualTo(refused(Why.TOO_MUCH));
     assertThat(check(Kind.PNG, png(0, 5))).isEqualTo(refused(Why.DAMAGED));
+  }
+
+  /** The scan of a form on paper has fewer than other pictures, because a page draws it. */
+  @Test
+  void howManyDotsAPictureCanHaveComesWithTheQuestion() throws IOException {
+    var limits = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), 150_000_000);
+    // A3 at 600 dots an inch.
+    assertThat(check(Kind.PNG, png(7016, 9921), limits)).isEqualTo("PASSED");
+    assertThat(check(Kind.PNG, png(15_000, 10_000), limits)).isEqualTo("PASSED");
+    assertThat(check(Kind.PNG, png(15_000, 10_001), limits)).isEqualTo(refused(Why.TOO_MUCH));
+    for (var other : Map.of(Kind.JPG, "jpg", Kind.TIFF, "tiff").entrySet()) {
+      var picture = InventedFiles.image(ZEBEDEE, other.getValue());
+      assertThat(check(other.getKey(), picture, limits)).isEqualTo("PASSED");
+      var few = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), 1000);
+      assertThat(check(other.getKey(), picture, few)).isEqualTo(refused(Why.TOO_MUCH));
+    }
   }
 
   @Test
@@ -1313,29 +1331,31 @@ class FileCheckTest {
   @ValueSource(
       strings = {
         "",
-        "../../etc/passwd PDF PDF 1 1 1 1 1 1 - - -",
-        "0197E000-0000-7000-8000-0000000000AA PDF PDF 1 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa EXE PDF 1 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF  1 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 0 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 4294967297 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 10001 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 6 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 601 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 0 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 20001 1 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 50001 - - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - - 1984-03-09",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - WmViZWRlZQ== -",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - 1984-02-30",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 WmViZWRlZQ== - 9/3/1984",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 Zebedee! - 1984-03-09",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 /w== - 1984-03-09",
-        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1"
+        "../../etc/passwd PDF PDF 1 1 1 1 1 1 1 - - -",
+        "0197E000-0000-7000-8000-0000000000AA PDF PDF 1 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa EXE PDF 1 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF  1 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 0 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 4294967297 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 10001 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 6 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 601 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 0 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 20001 1 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 50001 1 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 - - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 WmViZWRlZQ== - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 - WmViZWRlZQ== -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 WmViZWRlZQ== - 1984-02-30",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 WmViZWRlZQ== - 9/3/1984",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 Zebedee! - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 /w== - 1984-03-09",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 0 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1000000001 - - -",
+        "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1"
       })
   void onlyARightQuestionIsAnswered(String line) {
     assertThatThrownBy(() -> Question.of(line))
@@ -1345,7 +1365,7 @@ class FileCheckTest {
 
   @Test
   void aNameInAQuestionIsNotEndless() {
-    var line = "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 %s - 1984-03-09";
+    var line = "0197e000-0000-7000-8000-0000000000aa PDF PDF 1 1 1 1 1 1 1 %s - 1984-03-09";
     var longest = Base64.getEncoder().encodeToString("\u00e4".repeat(200).getBytes(UTF_8));
     assertThat(Question.of(line.formatted(longest)).wanted()).isNotNull();
     var more = Base64.getEncoder().encodeToString("\u00e4".repeat(201).getBytes(UTF_8));

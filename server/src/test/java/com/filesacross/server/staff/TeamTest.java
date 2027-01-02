@@ -823,6 +823,10 @@ class TeamTest {
     EMAIL_FORM,
     DOWNLOAD_FILE,
     ASK_FOR_MORE_FILES,
+    PRINT_PAPER_FORM,
+    ATTACH_PAPER_FORM,
+    CONFIRM_PAPER_FORM,
+    CHECK_PAPER_SIGNER,
     // Staff may not do these.
     SWITCH_PUBLIC_PAGE_ON,
     SWITCH_PUBLIC_PAGE_OFF,
@@ -841,7 +845,8 @@ class TeamTest {
     FORM,
     VIEWED_BY,
     FORM_PROGRESS,
-    SIGNED_FORM
+    SIGNED_FORM,
+    PAPER_FORM
   }
 
   private Callable<Response> shows(Showing what) {
@@ -877,6 +882,7 @@ class TeamTest {
           case VIEWED_BY -> getIn(session, request + "/viewed-by");
           case FORM_PROGRESS ->
               getIn(session, own + "/signing-packs/%s/form".formatted(both.one().signingPack()));
+          case PAPER_FORM -> getIn(session, request + "/paper-form");
           case SIGNED_FORM ->
               postIn(
                   session,
@@ -1266,6 +1272,50 @@ class TeamTest {
                       "records@listing.example",
                       "message",
                       "Invented page two"));
+          case PRINT_PAPER_FORM ->
+              postIn(
+                  session,
+                  own + "/requests/%s/paper-form/print".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email()));
+          case ATTACH_PAPER_FORM ->
+              postIn(
+                  session,
+                  own + "/requests/%s/paper-form/files/add".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "press",
+                      UUID.randomUUID(),
+                      "name",
+                      "scan.pdf",
+                      "size",
+                      3,
+                      "modified",
+                      0));
+          case CONFIRM_PAPER_FORM ->
+              postIn(
+                  session,
+                  own + "/requests/%s/paper-form/confirm".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "file",
+                      UUID.randomUUID(),
+                      "version",
+                      1,
+                      "signedOn",
+                      "4/1/2027",
+                      "readable",
+                      true,
+                      "signed",
+                      true,
+                      "rightForm",
+                      true));
+          case CHECK_PAPER_SIGNER ->
+              postIn(
+                  session,
+                  own + "/requests/%s/paper-form/signer-check".formatted(both.one().request()),
+                  Map.of("typedBy", admin.email(), "version", 0, "seen", "Another licence"));
           case UNLOCK_LINK ->
               postIn(
                   session,
@@ -1432,7 +1482,11 @@ class TeamTest {
         "END_CALL_TO_PERSON",
         "EMAIL_FORM",
         "DOWNLOAD_FILE",
-        "ASK_FOR_MORE_FILES"
+        "ASK_FOR_MORE_FILES",
+        "PRINT_PAPER_FORM",
+        "ATTACH_PAPER_FORM",
+        "CONFIRM_PAPER_FORM",
+        "CHECK_PAPER_SIGNER"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
@@ -1504,6 +1558,11 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.outside_entry t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
+              || coalesce((SELECT string_agg(t::text, ' ') FROM transfers.paper_print t), '')
+              || coalesce((SELECT string_agg(t::text, ' ') FROM transfers.paper_form t), '')
+              || coalesce((SELECT string_agg(t::text, ' ') FROM transfers.paper_signer_check t), '')
+              || coalesce((SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.incoming_file t), '')
+              || coalesce((SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.upload_start t), '')
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.public_page t)

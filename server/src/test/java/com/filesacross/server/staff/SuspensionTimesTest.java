@@ -22,6 +22,7 @@ import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestClock;
@@ -54,6 +55,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What a suspension does with what runs: whatever happens at that moment, and which times are
@@ -74,6 +76,7 @@ class SuspensionTimesTest {
   @Inject CleanUp cleanUp;
   @Inject EmailWorker emails;
   @Inject OpenedRequests requests;
+  @Inject SignedPapers papers;
 
   private AuthenticatorApp app;
   private String superAdmin;
@@ -326,6 +329,59 @@ class SuspensionTimesTest {
 
   private static Map<String, Object> ended(String from, String to, int count, String signed) {
     return Map.of("from", from, "to", to, "count", count, "signedUntil", signed);
+  }
+
+  /**
+   * The same for forms on paper, whose day counts from its beginning. In a form that was signed
+   * both ways, the last signature is the one that the line names.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theTimeToSendOfAPaperIsNotLongerEither(boolean isAlsoOnScreen) {
+    papers.clear();
+    var onPaper = requestOf(both.one());
+    // Nobody is added to a form that somebody signed.
+    if (isAlsoOnScreen) {
+      inPractice(
+          both.one(),
+          connection ->
+              lifecycle.start(
+                  connection,
+                  Actor.person(both.one().practiceAdmin()),
+                  both.one().signingPack(),
+                  List.of(both.other().directoryEntry()),
+                  Status.WAITING_FOR_SIGNATURE));
+    }
+    papers.sign(papers.desk(both.one(), onPaper, staff));
+    var start = clock.instant();
+    // 24 December 2036 in Sydney.
+    var signed = "2036-12-23T13:00:00Z";
+    if (isAlsoOnScreen) {
+      inPractice(
+          both.one(),
+          connection ->
+              lifecycle.change(
+                  connection,
+                  Actor.VISITOR,
+                  UUID.fromString(
+                      one(
+                          "SELECT id FROM transfers.request WHERE status = 'WAITING_FOR_SIGNATURE'"
+                              + " AND practice_id = '"
+                              + both.one().id()
+                              + "'")),
+                  Status.READY_TO_SEND,
+                  null));
+      signed = start.toString();
+    }
+    clock.forward(Duration.ofDays(170));
+    superAdmin = signedInNow();
+    var from = clock.instant().toString();
+    suspendedFor(Duration.ofDays(20));
+    var to = clock.instant().toString();
+    for (var which : List.of("OPEN", "FINISHED")) {
+      assertThat(list(which).getList("endedMeanwhile"))
+          .isEqualTo(List.of(ended(from, to, isAlsoOnScreen ? 2 : 1, signed)));
+    }
   }
 
   /** Two suspensions soon after each other, and each has let one run out. */

@@ -14,6 +14,7 @@ import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.NeedsYouResource.NeedAnswer;
+import com.filesacross.server.staff.PaperFormResource.PaperFormAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
@@ -587,6 +588,7 @@ public class RequestResource {
    *     in them, or null
    * @param callTo whom somebody put off phoning, or null. The day is the one afterwards
    * @param told what somebody told the Patient, or whoever signed, on the phone, or null
+   * @param version that stands on the form on paper that it is about, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -628,7 +630,8 @@ public class RequestResource {
       ReceiptKind receipt,
       Integer blocked,
       CallAbout callTo,
-      PatientMessage told) {
+      PatientMessage told,
+      Integer version) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -674,7 +677,8 @@ public class RequestResource {
           entry.receipt(),
           entry.blocked(),
           entry.callTo(),
-          entry.told());
+          entry.told(),
+          entry.version());
     }
   }
 
@@ -1341,7 +1345,10 @@ public class RequestResource {
    *     practice doesn't believe that this person is the Patient
    * @param missing what must be done before anything of the pack can be sent, apart from the
    *     signature
-   * @param signedForm left out when nobody signed it here
+   * @param frozen whether a form of the pack is signed, so that nobody can change what it says
+   * @param othersWait whether another Request of the pack waits for a signature
+   * @param signedForm left out when nobody signed it here, and for one on paper
+   * @param paperForm left out unless it was signed on paper
    * @param lastEmail where the form was emailed to last. Left out when it never was, and when
    *     nothing waits for a signature
    * @param history the newest first
@@ -1366,6 +1373,8 @@ public class RequestResource {
         "canCheckPatient",
         "notBelieved",
         "missing",
+        "frozen",
+        "othersWait",
         "filesDeleted",
         "refusedToo",
         "perhapsWrong",
@@ -1428,7 +1437,10 @@ public class RequestResource {
       boolean canCheckPatient,
       boolean notBelieved,
       Set<MissingForSending> missing,
+      boolean frozen,
+      boolean othersWait,
       SignedFormAnswer signedForm,
+      PaperFormAnswer paperForm,
       LastEmailAnswer lastEmail,
       List<HistoryEntryAnswer> history,
       boolean moreHistory,
@@ -1493,8 +1505,11 @@ public class RequestResource {
           PatientCheckAnswer.of(opened.pack().patientCheck()),
           opened.pack().canCheckPatient(),
           opened.pack().isNotBelieved(),
-          opened.pack().missing(),
-          SignedFormAnswer.of(opened.pack()),
+          opened.pack().missing(request),
+          opened.pack().isFrozen(),
+          opened.pack().othersWait(request),
+          request.paper() == null ? SignedFormAnswer.of(opened.pack()) : null,
+          PaperFormAnswer.of(opened.pack(), request),
           LastEmailAnswer.of(opened.lastEmail()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore(),

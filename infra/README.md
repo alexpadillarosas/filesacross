@@ -545,7 +545,7 @@ Requests to old practices are sent from Story 3.3 on. Before the first real one:
 
 Until this is done, the page of a practice says "please phone" as before, and no file can be sent. **Don't do it before the scanner is built and tried**, because what a practice sends is only kept for some days and then deleted. Since Story 4.6, a file that passed is copied to a second store and released to the practice. Since Story 4.7, the practice can download it.
 
-Upload `records.yaml`, name the stack `filesacross-records`, and enter the same `VisitorHost` as for the server.
+Upload `records.yaml`, name the stack `filesacross-records`, and enter the same `StaffHost` and `VisitorHost` as for the server.
 
 - **Creates:** a private store for incoming files and another one for received files, a key that only these two use, and the rights of the server there. Also the virus scanner of AWS for this store (GuardDuty Malware Protection for S3), and a queue for its results. The server can take in a file, read it to check it, copy it to the store of received files, and delete it in both. It can read a received file, which it needs to give a practice an address for a download. No program on the server reads one itself. The key costs money each month from here on, and so do the files while they are there. The scanner costs money for each file and each GB that it scans.
 - **How long files stay:** the server deletes each at its own time. If it ever forgets one, the store removes it after 14 days, and an upload that nobody finished after 4 days. There are no older versions, so what is deleted is gone. No rule of the store of received files deletes anything by its age, because that could be a file that must stay. Only the server deletes there.
@@ -581,6 +581,13 @@ A server that was prepared before this was built also needs the new programs: ru
 
 1. Update the stack `filesacross-records` with the new `records.yaml`. It lets the server read received files, which an address for a download needs.
 2. Run `setup.sh configure` of the new commit. It brings `download-one` and its socket.
+
+**A server that already had these stores before Story 4.11** needs two things before the new release. Without them, no scan of a form on paper could be sent or opened:
+
+1. Update the stack `filesacross-records` with the new `records.yaml`, and enter `StaffHost`. It lets the page of Staff send a scan to the store of incoming files.
+2. Run `setup.sh configure` of the new commit. It brings `paper-one` and its socket.
+
+**Going back to a release from before Story 4.11** is possible only until the first form on paper is confirmed. Afterwards, the older release doesn't know what signed those requests. These three must give 0: `SELECT count(*) FROM transfers.paper_form`, `SELECT count(*) FROM core.incoming_file WHERE purpose = 'PAPER_FORM'` and `SELECT count(*) FROM core.stored_file WHERE purpose = 'PAPER_FORM'`. The older release doesn't know that purpose, so it fails on a scan that still waits and on a copy that wasn't finished. Both are gone by themselves after a time: a scan at the latest 24 hours after it was sent, or whatever the setting says, and a little later its file.
 
 **Going back to a release from before Story 4.9** is possible until somebody asks an old practice for more files for the first time. After that it isn't: the older release shows neither the practice nor the old practice what is missing, doesn't know the entry in the History, and would send the request again with the words of a first one. This must give 0 before you go back: `SELECT count(*) FROM transfers.files_asked`. And when somebody has changed the words of the email with the request (`REQUEST`) since then, put the standard words back first: the older release doesn't know `{SO_FAR}`. This was read from the code of the older release, and not tried.
 
@@ -619,7 +626,7 @@ A server that was prepared before this was built also needs the new programs: ru
 - **They passed every check, and aren't released after an hour.** Look at `journalctl -t record-one`. The server goes on trying. When that log has nothing, look for `couldn't begin` in `/var/log/filesacross/server.log`.
 - **They were copied and can't be released, and the copies aren't deleted after an hour.** Look at `journalctl -t record-one`, too. Nobody can open them.
 - **A file was another one than the scanned one when it was copied.** It is refused by itself, and nothing of it was released. This must never happen, so find out how somebody could write into the first store. The log of the server has the ID of the file.
-- **The scanner found a virus after the release.** The file is still at the practice. Phone the practice, which must not open it. Nobody can download it from then on, and the page of the request says why. Whoever downloaded it before can still have a copy on their computer. The page says that, too, and the History of the request shows who it was. `/var/log/filesacross/server.log` has the line `The file <ID> has a virus, and the practice <ID> has it already`. This says which practice that is, and its phone number: `sudo runuser -u postgres -- psql filesacross -c "SELECT name, phone FROM core.practice WHERE id = 'ID_OF_THE_PRACTICE'"`.
+- **The scanner found a virus after the release.** The file is still at the practice. When it is the scan of a form on paper that somebody has confirmed, the signed form stays, and both practices can open it: tell both. Phone the practice, which must not open it. Nobody can download it from then on, and the page of the request says why. Whoever downloaded it before can still have a copy on their computer. The page says that, too, and the History of the request shows who it was. `/var/log/filesacross/server.log` has the line `The file <ID> has a virus, and the practice <ID> has it already`. This says which practice that is, and its phone number: `sudo runuser -u postgres -- psql filesacross -c "SELECT name, phone FROM core.practice WHERE id = 'ID_OF_THE_PRACTICE'"`.
 - **A received file isn't in the second store any more.** The server copies it again by itself as long as the first store still has it, which is at most 14 days after it was sent. Look in `/var/log/filesacross/server.log` for `its copy isn't there`, and then find out what deleted it. The email comes again each day until the copy is there.
 
 **When what an old practice sent stops moving**, nobody gets an email about it. Each server looks at everything that was sent every 30 seconds, and decides whether to ask, to go on or to delete. When that fails for one of them, `/var/log/filesacross/server.log` says `The delivery <ID> couldn't be looked at`, with the kind of the problem, at most once an hour for each. The others go on.
@@ -635,6 +642,16 @@ A public page is where the patients of a practice start by themselves, at `/p/` 
 - **What closes it:** the line `export FILESACROSS_PUBLIC_PAGES=` in [`server/bin/run-java`](server/bin/run-java). With anything else there, the server doesn't start and says why in `/var/log/filesacross/server.log`. Don't try to open it there.
 - **When it opens:** in a later release, after its whole form and the privacy notice for it are finished.
 - **Addresses stay taken.** An address that a practice ever used is on posters and websites, so no other practice gets it, and none that differs only in its hyphens or in letters and digits that look alike. The database refuses to change or remove one. After you [restore the database](#restore-the-database) to an earlier time, it doesn't know the addresses that were chosen later: ask those practices before others can choose.
+
+### Forms on paper
+
+Staff can print the form of a request, let it be signed with a pen, and attach a scan of it. It is built, and **closed on every server**, until a lawyer has read the words on the paper.
+
+- **What closes it:** the line `export FILESACROSS_PAPER_FORM_ENABLED=` in [`server/bin/run-java`](server/bin/run-java). With anything else there, the server doesn't start and says why in `/var/log/filesacross/server.log`. Don't try to open it there.
+- **What it also needs:** [the stores of files](#before-practices-send-files). A scan goes the same way as the files of an old practice: to the store of incoming files, and then through the virus scanner and our own check.
+- **Where a scan stays:** when somebody has confirmed it, `paper-one` puts it where the signed forms are, with the same lock. The first one is deleted. One that nobody confirms within 24 hours is deleted, too (a setting).
+- **When a scan can't be opened or confirmed:** look at `journalctl -t paper-one`. It has only the name of the problem. Four scans go out at once, at most two of them for one practice and its links, and the next one waits for 5 seconds. A line of 1 Mbit/s is enough for every scan.
+- **When the server says that a scan isn't what was confirmed:** nobody gets it, and the Super Admin gets an email. Find out how somebody could write into the store of signed forms.
 
 ### Security updates
 
@@ -799,6 +816,7 @@ Tested on a developer's computer, by `./check.sh`:
 - Uploads through `filesacross-uploads.socket`: started, signed, listed, put together and deleted, with a small stand-in for S3 and for the address that gives out the server's keys. The program itself also against MinIO, which refuses a part with another length or content than was signed. That no address, signature or ID of an upload is in the log.
 - The release of files through `filesacross-records.socket`: copied, compared, deleted, exchanged, gone, slow and broken while the store says that all is well, with the same stand-in. The program itself also against MinIO. How long a copy takes was only measured with these.
 - The addresses for downloads through `filesacross-downloads.socket`, with the same stand-in, and the program itself also against MinIO: that nobody can begin a download after 60 seconds, that the answer says to save the file, and that the address can't be changed to another file, name or kind. Nothing of this was tried on AWS: see below.
+- Scans of paper forms through `filesacross-papers.socket`, with the same stand-in: 30 MB summed up, given and kept, a wrong sum, one that is there already, one that was changed later, and a store that refuses. The program itself also against MinIO.
 - Results of the virus scanner through `filesacross-scans.socket`, with the real AWS command and stand-ins for SQS and GuardDuty, and the check of files through `filesacross-fetch.socket` and `filesacross-check.socket`: that it has no network and no settings, and sees no socket of another program. That nothing is left on the disk after an answer, after a kill while a file is fetched and while a ZIP is unpacked, after its memory ran out, on a full disk, and after the server died. That a file waits when there is no room, that a check which outlives its answer is ended before the next file, and that the server answers while a ZIP that wants to fill the disk is unpacked.
 - That the server, Caddy and the database can't reach the address which gives out the server's AWS access.
 - Backups with the real pgBackRest and PostgreSQL: restoring on a new server and to one moment, a wrong passphrase, deleted backups, a store that can't be reached, switching off and on, and the search of the Directory after a restore. MinIO takes the place of S3 there, and applies the server's rights from `backup.yaml`.
@@ -811,6 +829,7 @@ Tested on a developer's computer, by `./check.sh`:
 - **The public website:** its stack, its certificate, its real headers and the page for an unknown address. **The old domain:** everything, also whether Cloudflare accepts each record.
 - **The store of incoming files:** everything in the real S3: whether it accepts the rights, the key and the sums of the parts, whether a browser may send a part from our page, whether deleting is certain while a part still arrives, and the rules that remove what was forgotten. **The store of received files:** also everything: whether S3 copies with these rights and this key, whether it compares the tag of a file that came in parts, and how long it takes for a large file. The server waits 5 minutes for each.
 - **Downloads of received files:** everything in the real S3: whether AWS accepts the addresses of `download-one` with this key in KMS, whether it refuses them after 60 seconds, whether the two rules of `records.yaml` about the kind and the age of an address let these through and stop every other way to read, and whether it sends the three fixed headers.
+- **Scans of paper forms:** everything in the real S3: whether a browser may send one from the page of Staff, and whether the store of signed forms takes one with this size, sum and key. Also a real printer, scanner and phone, and Safari.
 - **The virus scanner:** everything in the real GuardDuty: whether the plan accepts its role, whether that role can also be limited to our account with `aws:SourceAccount` (AWS doesn't document it for this role, so it isn't there), how the tag of a file looks in a result, whether a new scan gives the same kind of result, and how long scans take.
 - Creating the nine stacks, the report of the set-up to CloudFormation, and whether AWS accepts the access rights as written.
 - Connecting, formatting and mounting the real database disk, making it larger, connecting a kept one, and rebuilding the server.
@@ -828,7 +847,7 @@ Tested on a developer's computer, by `./check.sh`:
 - **The log of changes:** everything in the real S3: that AWS accepts the right and the rules as written, that the server can add and nothing else, that the same entry is refused in the form that `log-one` expects, that entries are gone after their time, and what it costs.
 - Session Manager, the logs in CloudWatch, and the extra memory (zram).
 - A real weekly update with its restart.
-- Whether 2 GB is enough under load.
+- Whether 2 GB is enough under load. The limits of everything that can run at once are more than that, and hardly anything ever needs its whole limit. The six programs for scans of paper forms have a limit of 240 MB together, and need about 20 MB each.
 
 Certificates and their keys are stored on the server's encrypted system disk, because Caddy needs them there. Database passwords are not: they are read from Parameter Store at each start and stay in memory.
 

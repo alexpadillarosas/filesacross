@@ -113,10 +113,13 @@ for (const mode of MODES) {
 
     // As the signature will do.
     inDatabase(
-      "UPDATE transfers.request SET status = 'READY_TO_SEND'" +
+      `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack}';` +
+        ' INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)' +
+        ' SELECT pack_id, entry_id, practice_id FROM transfers.request' +
+        ` WHERE pack_id = '${pack}' AND status = 'WAITING_FOR_SIGNATURE';` +
+        " UPDATE transfers.request SET status = 'READY_TO_SEND'" +
         ` WHERE pack_id = '${pack}' AND status = 'WAITING_FOR_SIGNATURE'`,
     );
-    inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack}'`);
     await page.goto(address);
     await expect(page.getByText('The form is signed, so these')).toBeVisible();
     await expect(page.getByText('Ready to send')).toBeVisible();

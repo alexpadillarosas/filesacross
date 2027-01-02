@@ -20,7 +20,12 @@ import {
 import { TooManyCalls } from '../../api/calls';
 import { wereFilesReleased, type Released } from '../../api/releases';
 import { chooseReminder, type ChosenReminder, type WrongReminderDay } from '../../api/reminders';
-import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
+import {
+  downloadSignedForm,
+  openPaperForm,
+  seeSentRequest,
+  type SentRequest,
+} from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { saveFile } from '../../shared/saveFile';
 import { missingOf, receivedOf, recordOf, type Missing, type SentRecord } from './upload/record';
@@ -82,6 +87,8 @@ export interface LinkView {
   /** What became of asking for the form once more, while everything else stays on the page. */
   formAgain: 'coming' | RequestFailure | undefined;
   copy: Copy | undefined;
+  /** The picture of a form on paper that somebody here opened. Only ever in memory, as above. */
+  picture: Blob | undefined;
   /** The files that somebody sends. Only while the link is open and files can be sent on the page. */
   uploads: UploadStore | undefined;
   /** What became of answering. Each one is new, also with the same reason. */
@@ -136,6 +143,7 @@ const START: LinkView = {
   request: 'loading',
   formAgain: undefined,
   copy: undefined,
+  picture: undefined,
   uploads: undefined,
   answered: undefined,
   reminded: undefined,
@@ -165,6 +173,9 @@ function remindedWith(request: SentRequest, reminder: ChosenReminder | undefined
   delete now.reminder;
   return reminder ? { ...now, reminder } : now;
 }
+
+/** What the page draws. So that a browser takes it for nothing else. */
+const PICTURES: Partial<Record<string, string>> = { PNG: 'image/png', JPG: 'image/jpeg' };
 
 const PAUSE = 15_000;
 /** Between two questions about the same that nobody answers. */
@@ -325,6 +336,7 @@ export function createLink() {
             request: 'loading',
             formAgain: undefined,
             copy: undefined,
+            picture: undefined,
             answered: undefined,
             reminded: undefined,
           },
@@ -405,7 +417,8 @@ export function createLink() {
     giveBack?.();
     giveBack = undefined;
     set({ copy: { is: 'coming' } });
-    const answer = await downloadSignedForm(link).catch((e: unknown) => ({
+    const { paper } = request;
+    const answer = await (paper ? openPaperForm : downloadSignedForm)(link).catch((e: unknown) => ({
       result: e instanceof TooManyCalls ? ('too-busy' as const) : ('not-saved' as const),
     }));
     // Whoever closed it meanwhile doesn't want it any more.
@@ -414,8 +427,16 @@ export function createLink() {
     }
     switch (answer.result) {
       case 'done':
-        giveBack = saveFile(answer.pdf, `signed-form-${request.reference}.pdf`);
-        set({ copy: { is: 'given' } });
+        if (paper && PICTURES[paper.kind]) {
+          const picture = new Blob([answer.content], { type: PICTURES[paper.kind] ?? '' });
+          set({ copy: undefined, picture });
+        } else {
+          const name = paper
+            ? `${request.reference}-form.pdf`
+            : `signed-form-${request.reference}.pdf`;
+          giveBack = saveFile(answer.content, name);
+          set({ copy: { is: 'given' } });
+        }
         break;
       case 'closed':
       case 'changed':
@@ -1026,6 +1047,16 @@ export function createLink() {
     },
     download: () => {
       void download();
+    },
+    /** The picture that the page shows. It was recorded when it came. */
+    savePicture: () => {
+      const { request, picture } = view;
+      if (picture && typeof request !== 'string') {
+        giveBack?.();
+        const ending = picture.type === 'image/png' ? 'png' : 'jpg';
+        giveBack = saveFile(picture, `${request.reference}-form.${ending}`);
+        set({ copy: { is: 'given' } });
+      }
     },
     answer: (given: Answer) => {
       void answer(given);

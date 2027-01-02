@@ -57,13 +57,14 @@ record SendingConditions(
   static SendingConditions of(Connection connection, SigningPack pack, UUID request, Instant now)
       throws SQLException {
     var missing = EnumSet.noneOf(MissingForSending.class);
-    missing.addAll(pack.missing());
+    missing.addAll(pack.missing(pack.request(request)));
     try (var question =
         connection.prepareStatement(
             """
             SELECT r.entry_id, r.send_by, r.status = 'READY_TO_SEND', EXISTS (
               SELECT FROM transfers.signed_recipient n
-              WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id))), %s
+              WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
+              OR EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id), %s
             FROM transfers.request r WHERE r.id = ?\
             """
                 .formatted(IS_TWICE))) {

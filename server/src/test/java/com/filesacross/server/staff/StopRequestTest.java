@@ -582,7 +582,9 @@ class StopRequestTest {
 
   /** The rows of the status table aren't what this is about. */
   private void isNow(String request, Status status) {
-    helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+    helper.asAdministrator(
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_status,"
+            + " DISABLE TRIGGER check_signed_request");
     try {
       helper.asAdministrator(
           """
@@ -591,7 +593,9 @@ class StopRequestTest {
           """
               .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", request));
     } finally {
-      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+      helper.asAdministrator(
+          "ALTER TABLE transfers.request ENABLE TRIGGER check_status,"
+              + " ENABLE TRIGGER check_signed_request");
     }
   }
 

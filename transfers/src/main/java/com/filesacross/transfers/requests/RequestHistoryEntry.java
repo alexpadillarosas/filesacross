@@ -53,6 +53,7 @@ import java.util.UUID;
  *     in them, or null
  * @param callTo whom somebody put off phoning, or null
  * @param told what somebody told the Patient, or whoever signed, on the phone, or null
+ * @param version that stands on the form on paper that it is about, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -91,7 +92,8 @@ public record RequestHistoryEntry(
     ReceiptKind receipt,
     Integer blocked,
     CallAbout callTo,
-    PatientMessage told) {
+    PatientMessage told,
+    Integer version) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -147,6 +149,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.FILES_RECEIVED
                 || event == RequestEvent.FILE_DOWNLOADED
                 || isEndOfFiles(event)
+                || isAboutAVersion(event)
             ? null
             : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
@@ -161,7 +164,8 @@ public record RequestHistoryEntry(
         event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
         isEndOfFiles(event) ? entry.number() : null,
         event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
-        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
+        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null,
+        isAboutAVersion(event) ? entry.number() : null);
   }
 
   private static boolean isEndOfFiles(RequestEvent event) {
@@ -174,6 +178,10 @@ public record RequestHistoryEntry(
     return entry.choice() == null
         ? ReceiptKind.SENDING
         : Known.of(ReceiptKind.class, entry.choice());
+  }
+
+  private static boolean isAboutAVersion(RequestEvent event) {
+    return event == RequestEvent.FORM_PRINTED || event == RequestEvent.PAPER_FORM_CONFIRMED;
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

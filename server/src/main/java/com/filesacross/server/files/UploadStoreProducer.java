@@ -2,13 +2,17 @@ package com.filesacross.server.files;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.files.FileCheck;
+import com.filesacross.core.files.FileStore;
 import com.filesacross.core.files.RecordStore;
 import com.filesacross.core.files.ScanResults;
+import com.filesacross.core.files.ScanStore;
 import com.filesacross.core.files.UploadStore;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.server.aws.CheckHelper;
+import com.filesacross.server.aws.PaperHelper;
 import com.filesacross.server.aws.RecordHelper;
 import com.filesacross.server.aws.S3RecordStore;
+import com.filesacross.server.aws.S3ScanStore;
 import com.filesacross.server.aws.S3UploadStore;
 import com.filesacross.server.aws.ScanHelper;
 import com.filesacross.server.aws.UploadHelper;
@@ -83,6 +87,22 @@ class UploadStoreProducer {
           new S3RecordStore(S3RecordStore.SOCKET, S3RecordStore.DOWNLOADS);
       case LOCAL -> new LocalRecordStore(LocalRecordStore.HELPER, uploads);
       case OFF -> new RecordHelper(NO_STORE, NO_STORE, NO_STORE, Duration.ofSeconds(1));
+    };
+  }
+
+  /** What is kept of them lies with the Signed Forms: {@link FileStoreProducer}. */
+  @Produces
+  @ApplicationScoped
+  ScanStore scanStore(FileStore files) {
+    return switch (kind) {
+      case AWS, OFF_IN_PRODUCTION -> new S3ScanStore(S3ScanStore.SOCKET);
+      case LOCAL -> new LocalScanStore(LocalScanStore.HELPER, uploads, files);
+      case OFF ->
+          new PaperHelper(
+              NO_STORE,
+              (_, _, _) -> {
+                throw new TemporarilyUnavailableException("There is no upload store");
+              });
     };
   }
 

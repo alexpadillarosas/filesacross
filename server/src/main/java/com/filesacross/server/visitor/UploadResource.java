@@ -2,6 +2,7 @@ package com.filesacross.server.visitor;
 
 import com.filesacross.core.files.AddedFile;
 import com.filesacross.core.files.Compared;
+import com.filesacross.core.files.IncomingFiles;
 import com.filesacross.core.files.IncomingFiles.NewUpload;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
@@ -249,7 +250,13 @@ public class UploadResource {
       name = "UploadLimits",
       requiredProperties = {"size", "files", "endings", "partSize", "unsentHours"})
   public record LimitsAnswer(
-      long size, int files, List<String> endings, int partSize, int unsentHours) {}
+      long size, int files, List<String> endings, int partSize, int unsentHours) {
+
+    public static LimitsAnswer of(IncomingFiles.Limits limits) {
+      return new LimitsAnswer(
+          limits.size(), limits.files(), limits.endings(), limits.partSize(), limits.unsentHours());
+    }
+  }
 
   @Schema(
       name = "SentRecords",
@@ -293,7 +300,6 @@ public class UploadResource {
 
     private static FilesAnswer of(ShownDelivery delivery) {
       var sent = delivery.sent();
-      var limits = delivery.limits();
       return new FilesAnswer(
           delivery.isOpen(),
           delivery.isFinishing(),
@@ -305,12 +311,7 @@ public class UploadResource {
           delivery.returned(),
           delivery.answerBy(),
           delivery.keptUntil(),
-          new LimitsAnswer(
-              limits.size(),
-              limits.files(),
-              limits.endings(),
-              limits.partSize(),
-              limits.unsentHours()));
+          LimitsAnswer.of(delivery.limits()));
     }
   }
 
@@ -977,7 +978,7 @@ public class UploadResource {
     return new Visitor(visitor.visit(), visitor.token());
   }
 
-  private static Map<Integer, byte[]> checksums(List<PartRequest> parts) {
+  public static Map<Integer, byte[]> checksums(List<PartRequest> parts) {
     if (parts.size() > MOST_PARTS) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);
     }
@@ -989,7 +990,7 @@ public class UploadResource {
     return found;
   }
 
-  private static byte[] checksum(String typed) {
+  public static byte[] checksum(String typed) {
     var text = ProblemException.unlessPresent(typed);
     if (text.length() == 2 * CHECKSUM_LENGTH) {
       try {
@@ -1001,7 +1002,8 @@ public class UploadResource {
     throw new ProblemException(ProblemCode.BAD_REQUEST);
   }
 
-  private static Response answer(UploadResult result) {
+  /** Also for what Staff send. */
+  public static Response answer(UploadResult result) {
     return switch (result) {
       case UploadResult.Shown(var delivery) -> Response.ok(FilesAnswer.of(delivery)).build();
       case UploadResult.Added(var file) -> Response.ok(new AddedAnswer(file)).build();

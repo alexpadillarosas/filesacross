@@ -128,6 +128,9 @@ public enum ProblemCode {
   ENTRY_REJECTED(409, "entry-rejected"),
   /** A form names one Old Practice under two names, so nobody can sign it like this. */
   ENTRY_TWICE(409, "entry-twice"),
+  /** As the two before, but a part of the form is signed, so Staff can't change it any more. */
+  ENTRY_REJECTED_SIGNED(409, "entry-rejected-signed"),
+  ENTRY_TWICE_SIGNED(409, "entry-twice-signed"),
   /** For the Super Admin: the entry was decided in another way. The answer says how. */
   ENTRY_DECIDED(409, "entry-decided"),
   /** For the Super Admin: the entry that should stay waits itself. */
@@ -152,6 +155,12 @@ public enum ProblemCode {
   PACK_CHANGED(409, "pack-changed"),
   /** What was signed can't be changed. */
   PACK_SIGNED(409, "pack-signed"),
+  /** Somebody signed on a screen meanwhile, so the scan of a paper isn't needed any more. */
+  FORM_SIGNED(409, "form-signed"),
+  /** The paper doesn't say what the form says now. The answer says which version does. */
+  PAPER_VERSION(409, "paper-version"),
+  /** What was typed from the paper. The answer names everything that must be corrected. */
+  PAPER_WRONG(422, "paper-wrong"),
   /** The Request has another status than the page showed. */
   REQUEST_CHANGED(409, "request-changed"),
   /** For this reason nobody can open it again, or it is too late. The answer says why. */

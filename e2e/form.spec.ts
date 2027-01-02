@@ -1883,6 +1883,8 @@ for (const mode of MODES) {
       await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
       inDatabase(
         `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
+          ' INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id) SELECT pack_id,' +
+          ` entry_id, practice_id FROM transfers.request WHERE pack_id = '${pack.id}';` +
           ` UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE pack_id = '${pack.id}'`,
       );
       await button(staff, 'Close this Request').press('Enter');

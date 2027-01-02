@@ -363,7 +363,7 @@ for (const mode of MODES) {
       await signInAs(clinic.context, staff);
       await clinic.page.goto(`${STAFF}/requests/${sent.request}`);
       await expect(
-        clinic.page.getByText('The PDF of the signed form was given to the old practice.'),
+        clinic.page.getByText('The signed form was given to the old practice.'),
       ).toBeVisible();
       expect(clinic.mistakes).toEqual([]);
       await clinic.context.close();

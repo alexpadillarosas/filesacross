@@ -105,7 +105,8 @@ public class PublicFormEmails implements ModuleEmails {
     }
     var pack = PackRows.read(connection, email.subject());
     if (pack.isPresent()) {
-      var signer = pack.get().signer();
+      var form = pack.get().signedForm();
+      var signer = form == null ? null : new SignedWith.Screen(form).signer();
       var address = signer == null ? pack.get().patient().email() : signer.email();
       if (address != null) {
         FormEmailRows.refuse(connection, keys.hashesOfAddress(address).getFirst(), clock.instant());

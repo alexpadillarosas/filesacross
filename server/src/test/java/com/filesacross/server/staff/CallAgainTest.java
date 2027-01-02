@@ -578,7 +578,8 @@ class CallAgainTest {
         SET LOCAL session_replication_role = replica;
         DELETE FROM transfers.signer WHERE pack_id = '%1$s';
         UPDATE transfers.signing_pack SET someone_else_signs = true,
-          signed_at = coalesce(signed_at, prepared_at), patient_phone = '0491570157'
+          signed_at = coalesce(signed_at, prepared_at),
+          frozen_at = coalesce(frozen_at, prepared_at), patient_phone = '0491570157'
         WHERE id = '%1$s'\
         """
             .formatted(all.one().signingPack()));

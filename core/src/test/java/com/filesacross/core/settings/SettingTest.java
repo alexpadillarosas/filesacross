@@ -120,6 +120,8 @@ class SettingTest {
     assertRange(Setting.SCAN_LATE, 30, 10, 240);
     assertRange(Setting.SCAN_TRIES, 5, 1, 10);
     assertRange(Setting.UNPACKED_SIZE, 2048, 256, 4096);
+    assertRange(Setting.PAPER_SIZE, 20, 5, 30);
+    assertRange(Setting.PAPER_SCANS_PER_DAY, 20, 5, 100);
     assertRange(Setting.UNPACKED_FILES, 5000, 100, 10_000);
     assertRange(Setting.UNPACKED_LEVELS, 3, 1, 5);
     assertRange(Setting.CHECK_TIME, 5, 1, 10);

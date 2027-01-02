@@ -284,7 +284,7 @@ final class FormEmailRows {
       case SIGNED -> FormLinkState.SIGNED;
       case WRONG_ANSWERS -> FormLinkState.LOCKED;
       case RETURNED -> FormLinkState.RETURNED;
-      case CHANGED -> FormLinkState.CHANGED;
+      case CHANGED, SIGNED_ON_PAPER -> FormLinkState.CHANGED;
       case ACCESS_ENDED -> FormLinkState.ACCESS_ENDED;
       case UNUSED, REPLACED, TIMED_OUT, LEFT, OTHER_CODE, NOT_POSSIBLE -> FormLinkState.ENDED;
     };

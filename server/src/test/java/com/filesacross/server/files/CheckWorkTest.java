@@ -224,45 +224,34 @@ class CheckWorkTest {
       work.runDue();
       clock.forward(Duration.ofMinutes(10));
     }
-    assertThat(said.get().split(" ")).hasSize(12).endsWith("1984-03-09");
+    assertThat(said.get().split(" ")).hasSize(13).endsWith("1984-03-09");
     assertThat(said.get().split(" ")[7]).isEqualTo("0");
     assertThat(files.whyOf(file)).isEqualTo("OTHER_PERSON");
   }
 
-  /** V41: nobody is there that it must be about. No such file exists yet. */
+  /**
+   * V41 and V53: nobody is there that the scan of a form on paper must be about, and this stand-in
+   * would name somebody for its Request.
+   */
   @Test
   void whatIsNoRecordGoesOnWithoutAQuestion() {
-    var check = "incoming_file_purpose_check";
-    var before =
-        helper
-            .asAdministrator(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = '%s'"
-                    .formatted(check))
-            .getFirst();
-    helper.asAdministrator("ALTER TABLE core.incoming_file DROP CONSTRAINT " + check);
-    try {
-      var file = files.add(practice.id(), "SCANNING");
-      helper.asAdministrator(
-          "UPDATE core.incoming_file SET purpose = 'INVENTED' WHERE id = '" + file + "'");
-      helper.asAdministrator(
-          "UPDATE core.incoming_file SET state = 'CHECKING', checking_since = '%1$s', next_check = '%1$s' WHERE id = '%2$s'"
-              .formatted(clock.instant(), file));
-      work.runDue();
-      assertThat(checks.asked()).singleElement().matches(question -> question.wanted() == null);
-      assertThat(files.of(file, "state, compared IS NULL")).isEqualTo("CLEARED t");
-      // And nobody can be asked about it afterwards, as about one that somebody confirmed.
-      assertThatThrownBy(() ->
-              helper.asAdministrator(
-                  "UPDATE core.incoming_file SET state = 'NEEDS_CONFIRMATION', asked_at = now()"
-                      + " WHERE id = '"
-                      + file
-                      + "'"))
-          .hasMessageContaining("A file goes from one check to the next");
-    } finally {
-      helper.asAdministrator("TRUNCATE core.incoming_file, core.incoming_part");
-      helper.asAdministrator(
-          "ALTER TABLE core.incoming_file ADD CONSTRAINT " + check + " " + before);
-    }
+    var file = files.add(practice.id(), "SCANNING");
+    helper.asAdministrator(
+        "UPDATE core.incoming_file SET purpose = 'PAPER_FORM' WHERE id = '" + file + "'");
+    helper.asAdministrator(
+        "UPDATE core.incoming_file SET state = 'CHECKING', checking_since = '%1$s', next_check = '%1$s' WHERE id = '%2$s'"
+            .formatted(clock.instant(), file));
+    work.runDue();
+    assertThat(checks.asked()).singleElement().matches(question -> question.wanted() == null);
+    assertThat(files.of(file, "state, compared IS NULL")).isEqualTo("CLEARED t");
+    // And nobody can be asked about it afterwards, as about one that somebody confirmed.
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                "UPDATE core.incoming_file SET state = 'NEEDS_CONFIRMATION', asked_at = now()"
+                    + " WHERE id = '"
+                    + file
+                    + "'"))
+        .hasMessageContaining("A file goes from one check to the next");
   }
 
   /** A program that should compare and says nothing about it clears nothing. */
@@ -578,8 +567,7 @@ class CheckWorkTest {
         .singleElement()
         .asString()
         .contains(
-            "3 files that Old Practices uploaded wait for our own check of their contents, which"
-                + " gives no answer.")
+            "3 uploaded files wait for our own check of their contents, which gives no answer.")
         .doesNotContain("Invented record");
   }
 
