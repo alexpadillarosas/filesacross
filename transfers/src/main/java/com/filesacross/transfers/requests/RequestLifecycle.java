@@ -503,7 +503,6 @@ public class RequestLifecycle {
     }
     if (route != null) {
       // Otherwise a restored database has its link again, and reminds the Old Practice.
-      log.add(connection, OutsideEntry.Kind.REQUEST_ARRIVED, request);
     }
   }
 
