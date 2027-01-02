@@ -441,7 +441,6 @@ public class RequestLifecycle {
     }
     if (wasWaiting && !stays) {
       // Nobody can confirm it any more. What was confirmed is another file.
-      scans.end(connection, request);
     }
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
@@ -1557,6 +1556,7 @@ public class RequestLifecycle {
     // A form that is open names it.
     PackRows.raiseVersion(connection, pack);
     grants.endFor(connection, pack, Grants.EndReason.SIGNED_ON_PAPER, actor);
+    outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
   }
 
   private static boolean isFrozen(Connection connection, UUID pack) throws SQLException {
