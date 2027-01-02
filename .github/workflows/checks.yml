@@ -50,6 +50,6 @@ jobs:
           (while :; do ./check.sh java-format api website > /dev/null 2>&1; done) &
           bad=0
           for n in $(seq 1 25); do
-            node --test --test-name-pattern 'in chromium' infra/tests/upload-test.check.mjs > one.log 2>&1 || { bad=$((bad+1)); echo "=== FAILED $n"; grep -E 'DIAG|Error|✖' one.log; }
+            node --test --test-name-pattern 'in chromium' infra/tests/upload-test.check.mjs > one.log 2>&1 || { bad=$((bad+1)); echo "=== FAILED $n"; grep -E 'DIAG|Error|✖' one.log; }; grep NET one.log | tr '\n' ' '; echo
           done
           echo "FAILED $bad of 25"; [ $bad = 0 ]

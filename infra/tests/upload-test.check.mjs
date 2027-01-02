@@ -3,6 +3,7 @@
  * place of S3. Run with: node --test infra/tests/upload-test.check.mjs
  */
 import assert from 'node:assert/strict';
+import { networkInterfaces } from 'node:os';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import AxeBuilder from '@axe-core/playwright';
@@ -24,6 +25,23 @@ let server;
 /** @type {Parameters<typeof prepare>[0]} */
 let place;
 
+/**
+ * Waits until the network of this computer hasn't changed for some seconds. A container that starts
+ * brings an address of its own a moment later, and Chromium then cuts off everything it asked for.
+ */
+async function quietNetwork() {
+  const t0 = Date.now(); let seen = JSON.stringify(networkInterfaces());
+  setInterval(() => { const x = JSON.stringify(networkInterfaces()); if (x !== seen) { seen = x; console.log('NET changed at', Date.now() - t0); } }, 50).unref();
+  const now = () => JSON.stringify(networkInterfaces());
+  let before = now();
+  for (let quiet = 0, tries = 0; quiet < 15 && tries < 150; tries++) {
+    await pause(200);
+    const found = now();
+    quiet = found === before ? quiet + 1 : 0;
+    before = found;
+  }
+}
+
 before(async () => {
   standIn = await startStandIn(`filesacross-upload-check-${process.pid}`, ['uploads', 'pages']);
   origin = standIn.origin;
@@ -36,6 +54,7 @@ before(async () => {
     until: new Date(Date.now() + 3_600_000),
   };
   await publish(place);
+  await quietNetwork(); console.log('NET quiet');
 });
 
 after(() => {
@@ -128,18 +147,7 @@ describe('the page', () => {
           last.address = `${place.page}/hangs`;
         });
 
-        const began = Date.now();
-        const say = (/** @type {string} */ what) => console.log('DIAG', Date.now() - began, what.replace(/\?.*/, ''));
-        page.on('console', (m) => say('console ' + m.text()));
-        page.on('pageerror', (e) => say('pageerror ' + e.message));
-        page.on('request', (r) => say('request ' + r.method() + ' ' + r.url()));
-        page.on('response', (r) => say('response ' + r.status() + ' ' + r.url()));
-        page.on('requestfailed', (r) => say('requestfailed ' + r.failure()?.errorText + ' ' + r.url()));
-        page.on('framenavigated', (f) => say('navigated ' + f.url()));
-        const look = setInterval(() => void page.evaluate(() => document.body.innerText + ' | ' + document.readyState + ' | hash ' + location.hash.length).then((x) => say('text ' + x.replace(/\s+/g, ' ')), (e) => say('text failed ' + e)), 5000);
-        look.unref();
         await page.goto(address);
-        say('goto done');
         const small = page.locator('section').filter({ hasText: '1 MB' }).first();
         const large = page.locator('section').filter({ hasText: '10 MB' });
         await press(small, 'Start the 1 MB file');
