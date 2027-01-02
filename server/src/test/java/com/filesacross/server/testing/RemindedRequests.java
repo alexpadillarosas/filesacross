@@ -64,6 +64,7 @@ public class RemindedRequests {
   private final ReminderPlans plans;
   private final ReminderEmails reminderEmails;
   private final EmailWorker emails;
+  private final PersonEmails people;
   private final Sendings sendings;
   private final UploadLinks links;
   private final Gate gate;
@@ -84,6 +85,7 @@ public class RemindedRequests {
       ReminderPlans plans,
       ReminderEmails reminderEmails,
       EmailWorker emails,
+      PersonEmails people,
       Sendings sendings,
       UploadLinks links,
       Gate gate,
@@ -98,6 +100,7 @@ public class RemindedRequests {
     this.plans = plans;
     this.reminderEmails = reminderEmails;
     this.emails = emails;
+    this.people = people;
     this.sendings = sendings;
     this.links = links;
     this.gate = gate;
@@ -175,6 +178,29 @@ public class RemindedRequests {
 
   /** Its address is confirmed. */
   public Sent send(Practice practice, UUID entry) {
+    var ready = ready(practice, entry);
+    press(practice, ready.request(), "send", ready.address()).then().statusCode(204);
+    return leavesAgain(ready);
+  }
+
+  /** The seconds to undo it pass, and it leaves with a new link. */
+  public Sent leavesAgain(Sent which) {
+    return new Sent(
+        which.practice(),
+        which.entry(),
+        which.request(),
+        which.address(),
+        leaves(which.request(), which.link().asked().reference(), which.entry()));
+  }
+
+  /** The usual one, which nobody has sent yet. Its link is none. */
+  public Sent ready() {
+    var entry = entry("NSW");
+    practices.confirmAddress(one, entry, MAILBOX);
+    return ready(one, entry);
+  }
+
+  private Sent ready(Practice practice, UUID entry) {
     number++;
     var reference = new StringBuilder();
     Integer.toString(512 + number, 8)
@@ -197,20 +223,19 @@ public class RemindedRequests {
         ask(
             "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
                 .formatted(entry));
-    press(practice, request, "send", address).then().statusCode(204);
+    var asked = new Asked(entry, "Middle Clinic", "Dubbo", "0255501010", reference.toString());
     return new Sent(
-        practice, entry, request, address, leaves(request, reference.toString(), entry));
+        practice,
+        entry,
+        request,
+        address,
+        new Opened(asked, request, null, null, new LinkedHashMap<>()));
   }
 
   /** Staff press "Send again", and it leaves with a new link. */
   public Sent sendAgain(Sent which) {
     press(which.practice(), which.request(), "send-again", which.address()).then().statusCode(204);
-    return new Sent(
-        which.practice(),
-        which.entry(),
-        which.request(),
-        which.address(),
-        leaves(which.request(), which.link().asked().reference(), which.entry()));
+    return leavesAgain(which);
   }
 
   /** Somebody can still undo it. */
@@ -236,8 +261,8 @@ public class RemindedRequests {
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
     SentEmails.clear();
-    emails.sendDue();
-    var token = remember(SentEmails.tokenIn(SentEmails.all().getFirst()));
+    people.sendOthers();
+    var token = remember(SentEmails.tokenIn(people.others().getFirst()));
     var link =
         ask(
             """
@@ -373,6 +398,20 @@ public class RemindedRequests {
     return answer.jsonPath();
   }
 
+  /** What the list says about it. */
+  public String listed(Sent which, String name) {
+    var staff = practices.person(which.practice(), "STAFF");
+    var answer =
+        postIn(
+            practices.sessionOf(staff),
+            "/api/staff/practices/%s/requests/list".formatted(which.practice().id()),
+            Map.of("list", "OPEN"));
+    answer.then().statusCode(200);
+    return answer
+        .jsonPath()
+        .getString("requests.find { it.id == '%s' }.%s".formatted(which.request(), name));
+  }
+
   /** These parts of what the page says about reminders, with a line for each that is left out. */
   public String shown(Sent which, String... names) {
     var page = page(which);
@@ -390,7 +429,7 @@ public class RemindedRequests {
         SELECT concat_ws(' ', type, actor_kind, details) FROM core.history
         WHERE subject_id = '%s' AND (type LIKE '%%REMINDER%%' OR type LIKE '%%PAUSE%%'
           OR type IN ('ANSWER_TIME_OVER', 'LINK_EXTENDED'))
-        ORDER BY happened_at, ctid\
+        ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(which.request()));
   }
@@ -421,6 +460,28 @@ public class RemindedRequests {
           CROSS JOIN LATERAL core.end_with_stops(made_at, expires_at, '%s', basis) AS e (real_end)\
         """
             .formatted(which.practice().id(), which.link().link(), clock.instant()));
+  }
+
+  /** When the time of its link is over, with what was added for a suspension or a hold. */
+  public Instant endOf(Sent which) {
+    return Instant.parse(
+        ask(
+            """
+            SELECT to_char(real_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+            FROM (SELECT set_config('filesacross.practice', '%s', true) AS practice OFFSET 0) p
+              CROSS JOIN LATERAL (SELECT g.* FROM core.access_grant g
+                WHERE g.practice_id = p.practice::uuid AND g.id = '%s' OFFSET 0) g
+              CROSS JOIN LATERAL core.end_with_stops(made_at, expires_at, '%s', basis)
+                AS e (real_end)\
+            """
+                .formatted(which.practice().id(), which.link().link(), clock.instant())));
+  }
+
+  /** And why it is closed. */
+  public String statusOf(Sent which) {
+    return ask(
+        "SELECT concat_ws(' ', status, closed_reason) FROM transfers.request WHERE id = '%s'"
+            .formatted(which.request()));
   }
 
   /** The day of a pause, its reason and the day that was chosen, as they are stored. */
@@ -493,6 +554,67 @@ public class RemindedRequests {
   public void pause(Sent which, String until) {
     var answer = pause(which, until, null, null, null);
     assertThat(answer.statusCode()).as(answer.asString()).isEqualTo(204);
+  }
+
+  /** Staff give its link more time, from a page with these. */
+  public Response extend(Sent which, int moves, String until) {
+    return toExtend(which, moves, until).get();
+  }
+
+  /** The same press for later, by somebody who is signed in already. */
+  public Supplier<Response> toExtend(Sent which, int moves, String until) {
+    var staff = practices.person(which.practice(), "STAFF");
+    var session = practices.sessionOf(staff);
+    return () ->
+        postIn(
+            session,
+            path(which, "extend"),
+            Map.of("pressedBy", staff.email(), "moves", moves, "until", until));
+  }
+
+  /** Staff end it from a page that is right about everything. */
+  public void close(Sent which) {
+    var page = page(which);
+    var staff = practices.person(which.practice(), "STAFF");
+    var body = new HashMap<String, Object>();
+    body.put("pressedBy", staff.email());
+    body.put("status", page.getString("status"));
+    body.put("since", page.getString("since"));
+    body.put("telling", page.getString("stop.telling"));
+    body.put("choice", "NOT_REACHED");
+    var answer = postIn(practices.sessionOf(staff), path(which, "close"), body);
+    assertThat(answer.statusCode()).as(answer.asString()).isEqualTo(204);
+  }
+
+  /** Staff open it again, from a page that is right about its end. */
+  public Response reopen(Sent which) {
+    return toReopen(which, "STAFF").get();
+  }
+
+  /** The same press for later, by somebody who is signed in already. */
+  public Supplier<Response> toReopen(Sent which, String role) {
+    var person = practices.person(which.practice(), role);
+    var session = practices.sessionOf(person);
+    var since = page(which).getString("since");
+    return () ->
+        postIn(session, path(which, "reopen"), Map.of("pressedBy", person.email(), "since", since));
+  }
+
+  /** It is ready to be sent, and was sent before. This one leaves with a new link. */
+  public Sent sendReopened(Sent which) {
+    press(which.practice(), which.request(), "send", addressOf(which)).then().statusCode(204);
+    return new Sent(
+        which.practice(),
+        which.entry(),
+        which.request(),
+        addressOf(which),
+        leaves(which.request(), which.link().asked().reference(), which.entry()));
+  }
+
+  private String addressOf(Sent which) {
+    return ask(
+        "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
+            .formatted(which.entry()));
   }
 
   public Response endPause(Sent which, String shown) {

@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { checkCompletely, newOldPractice, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
 import { expectHeading, secret, STAFF } from './steps';
+import { test } from './test';
 
 const SEARCH = 'Name, suburb or phone number';
 const PAGE = 'Web page where you found this number';

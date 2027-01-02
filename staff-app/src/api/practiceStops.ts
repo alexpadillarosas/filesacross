@@ -49,6 +49,29 @@ export async function findStops(
   throw new Error('No useful answer');
 }
 
+export type ArrivalCount = Schemas['ArrivalCount'];
+
+/** How many Records arrived another way, for each route. Rejects when the server didn't answer. */
+export async function findArrivals(
+  practice: string,
+  signal: AbortSignal,
+): Promise<ArrivalCount[] | 'not-found' | 'session-changed'> {
+  const { data, error } = await api.GET('/api/staff/practices/{practice}/arrivals', {
+    params: { path: { practice } },
+    signal,
+  });
+  if (Array.isArray(data)) {
+    return data;
+  }
+  if (sessionChanged(error)) {
+    return 'session-changed';
+  }
+  if (error?.code === 'not-found') {
+    return 'not-found';
+  }
+  throw new Error('No useful answer');
+}
+
 function send(practice: string, step: StopStep) {
   const about = { params: { path: { practice } }, signal: AbortSignal.timeout(20_000) };
   switch (step.kind) {

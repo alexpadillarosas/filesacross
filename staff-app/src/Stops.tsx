@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 import { findStops, type PracticeStops, type StopKind } from './api/practiceStops';
+import { ArrivalNumbers } from './features/practice-stops/ArrivalNumbers';
 import { openStop, StopFacts } from './features/practice-stops/StopFacts';
 import { StopStepForm } from './features/practice-stops/StopStepForm';
 import { Page } from './layout/Page';
@@ -113,13 +114,16 @@ function StopsOf({ practice, status, onSessionChanged }: StopsProps & { practice
   return (
     <Page key="stops" title={t('stops.title')} {...(status.status ? status : news)}>
       {found ? (
-        <StopFacts
-          practice={found}
-          onAsk={(kind) => {
-            setNews({});
-            setAsked({ kind, about: found });
-          }}
-        />
+        <>
+          <StopFacts
+            practice={found}
+            onAsk={(kind) => {
+              setNews({});
+              setAsked({ kind, about: found });
+            }}
+          />
+          <ArrivalNumbers practice={practice} onSessionChanged={onSessionChanged} />
+        </>
       ) : (
         <>
           <p aria-live="polite">{!problem && t('stops.loading')}</p>

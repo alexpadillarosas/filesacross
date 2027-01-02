@@ -12,8 +12,11 @@ import java.sql.Types;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,21 +45,36 @@ public class Outbox {
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       LATE_FILES(Template.SCANS_LATE, "about_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
+      ENDING_LINK(Template.LINK_ENDS_SOON, "about_id"),
       ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
       REMINDER(Template.REQUEST_REMINDER, "about_id"),
       ENDED_REQUEST(Template.REQUEST_ENDED, "about_id"),
+      ARRIVED_REQUEST(Template.REQUEST_ARRIVED, "about_id"),
       FILES_TO_ANSWER(Template.FILES_NEED_ANSWER, "about_id"),
       REFUSED_FILES(Template.FILES_NOT_ACCEPTED, "about_id"),
       DELETED_FILES(Template.FILES_DELETED, "about_id"),
+      GONE_FILES(Template.FILES_GONE, "about_id"),
       DELAYED_CHECK(Template.CHECK_DELAYED, "about_id"),
       DELAYED_CHECK_FOR_PRACTICE(Template.CHECK_DELAYED_FOR_PRACTICE, "about_id"),
+      SENT_FILES(Template.SENDING_RECEIPT, "about_id"),
+      SENT_FILES_INCOMPLETE(Template.SENDING_RECEIPT_INCOMPLETE, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
       CHANGE_FOR_SUPER_ADMIN(Template.CHANGE_WAITS_FOR_SUPER_ADMIN, "about_id"),
       REPLACED_ADDRESS(Template.ADDRESS_REPLACED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id"),
-      FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id");
+      FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id"),
+      ARRIVED_FILES(Template.RECORD_ARRIVED, "about_id"),
+      PAGE_CODE(Template.PAGE_CODE, "about_id"),
+      PAGE_FORM_SIGNED(Template.PAGE_FORM_SIGNED, "about_id"),
+      CONFIRMED_FILES(Template.DELIVERY_RECEIPT, "about_id"),
+      CONFIRMED_FILES_FOR_PRACTICE(Template.DELIVERY_RECEIPT_COPY, "about_id"),
+      ENDING_FILES(Template.FILES_DELETED_SOON, "about_id"),
+      PERSON_SENT(Template.PERSON_SENT, "about_id"),
+      PERSON_ARRIVED(Template.PERSON_ARRIVED, "about_id"),
+      PERSON_PROBLEM(Template.PERSON_PROBLEM, "about_id"),
+      PERSON_WITHDRAWN(Template.PERSON_WITHDRAWN, "about_id");
 
       private final Template template;
       private final String column;
@@ -95,6 +113,11 @@ public class Outbox {
       return new Subject(Kind.ENDING_REQUEST, id);
     }
 
+    /** A request whose link works only for some more days. */
+    public static Subject endingLink(UUID id) {
+      return new Subject(Kind.ENDING_LINK, id);
+    }
+
     /** An answer to a request, and not the request itself: each answer has its own email. */
     public static Subject answer(UUID id) {
       return new Subject(Kind.ANSWER, id);
@@ -115,6 +138,11 @@ public class Outbox {
       return new Subject(Kind.ENDED_REQUEST, id);
     }
 
+    /** A request to another business, when what it asked for arrived without us. */
+    public static Subject arrivedRequest(UUID id) {
+      return new Subject(Kind.ARRIVED_REQUEST, id);
+    }
+
     /** A request whose sender must answer something about its files. */
     public static Subject filesToAnswer(UUID id) {
       return new Subject(Kind.FILES_TO_ANSWER, id);
@@ -130,6 +158,11 @@ public class Outbox {
       return new Subject(Kind.DELETED_FILES, id);
     }
 
+    /** The same, when its sender can't send them again. */
+    public static Subject goneFiles(UUID id) {
+      return new Subject(Kind.GONE_FILES, id);
+    }
+
     /** A request whose files are checked for long, for their sender. */
     public static Subject delayedCheck(UUID id) {
       return new Subject(Kind.DELAYED_CHECK, id);
@@ -138,6 +171,56 @@ public class Outbox {
     /** The same for the practice. */
     public static Subject delayedCheckForPractice(UUID id) {
       return new Subject(Kind.DELAYED_CHECK_FOR_PRACTICE, id);
+    }
+
+    /**
+     * Files that somebody sent for a request at one time, and that the practice has now. Not the
+     * request itself: each time has its own email.
+     *
+     * @param isComplete whether nothing was left out
+     */
+    public static Subject sentFiles(UUID id, boolean isComplete) {
+      return new Subject(isComplete ? Kind.SENT_FILES : Kind.SENT_FILES_INCOMPLETE, id);
+    }
+
+    /** The same files, for the practice that has them now. */
+    public static Subject arrivedFiles(UUID id) {
+      return new Subject(Kind.ARRIVED_FILES, id);
+    }
+
+    /** The same files, once the practice confirmed them, for whoever sent them. */
+    public static Subject confirmedFiles(UUID id) {
+      return new Subject(Kind.CONFIRMED_FILES, id);
+    }
+
+    /** The same for the practice. */
+    public static Subject confirmedFilesForPractice(UUID id) {
+      return new Subject(Kind.CONFIRMED_FILES_FOR_PRACTICE, id);
+    }
+
+    /** The same files, when nobody confirmed them and they are deleted soon. */
+    public static Subject endingFiles(UUID id) {
+      return new Subject(Kind.ENDING_FILES, id);
+    }
+
+    /** A request that has left, for whoever it is about or who signed for that person. */
+    public static Subject personSent(UUID id) {
+      return new Subject(Kind.PERSON_SENT, id);
+    }
+
+    /** A request for which everything has arrived, for the same. */
+    public static Subject personArrived(UUID id) {
+      return new Subject(Kind.PERSON_ARRIVED, id);
+    }
+
+    /** A request with which there is a problem, for the same. */
+    public static Subject personProblem(UUID id) {
+      return new Subject(Kind.PERSON_PROBLEM, id);
+    }
+
+    /** A request that was withdrawn, for the same. */
+    public static Subject personWithdrawn(UUID id) {
+      return new Subject(Kind.PERSON_WITHDRAWN, id);
     }
 
     /** One time that a practice was suspended. */
@@ -168,6 +251,16 @@ public class Outbox {
     /** What somebody signs with one form, whichever of its links the email brings. */
     public static Subject formToSign(UUID id) {
       return new Subject(Kind.FORM_TO_SIGN, id);
+    }
+
+    /** A code for the form on a public page, which this email brings. */
+    public static Subject pageCode(UUID id) {
+      return new Subject(Kind.PAGE_CODE, id);
+    }
+
+    /** What somebody signed on a public page. */
+    public static Subject pageFormSigned(UUID id) {
+      return new Subject(Kind.PAGE_FORM_SIGNED, id);
     }
 
     /** A stored file that isn't what it was. */
@@ -392,6 +485,118 @@ public class Outbox {
         null);
   }
 
+  /**
+   * To a private person, from a practice. Once it has left, nothing says any more where it went. So
+   * it remembers something that stands for that address, and is asked for by it.
+   *
+   * @param address what {@link com.filesacross.core.access.LinkKeys#hashesOfAddress} makes of the
+   *     recipient
+   * @param validUntil after it, the email isn't sent any more
+   */
+  public void addToPerson(
+      Connection connection,
+      Subject subject,
+      Letter letter,
+      String recipient,
+      byte[] address,
+      EmailSender.Sender sender,
+      Instant validUntil)
+      throws SQLException {
+    if (letter.template().audience() != Audience.PRIVATE_PERSON) {
+      throw new IllegalArgumentException(letter.template() + " is for somebody else");
+    }
+    var now = clock.instant();
+    insert(
+        connection,
+        Ids.next(now),
+        subject.kind().column,
+        subject.id(),
+        null,
+        letter,
+        recipient,
+        null,
+        validUntil,
+        now,
+        new FromPractice(sender, null),
+        address);
+  }
+
+  /**
+   * What is known of one to a private person, also after it left.
+   *
+   * @param address stands for where it went
+   * @param canHaveArrived although it isn't known to have left
+   * @param at when it left, or else when it was made
+   */
+  public record ToPerson(
+      UUID id,
+      UUID about,
+      Template template,
+      byte[] address,
+      EmailState state,
+      boolean canHaveArrived,
+      Instant at) {}
+
+  /** All about these, the oldest first. One that was removed isn't among them. */
+  public static List<ToPerson> toPersons(Connection connection, Collection<UUID> about)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT e.id, e.about_id, e.template, e.address_hash, %s, %s, e.due_at FROM core.email e
+            WHERE e.about_id = ANY (?) AND e.address_hash IS NOT NULL ORDER BY e.id\
+            """
+                .formatted(EmailState.SQL, IS_UNCLEAR))) {
+      question.setArray(1, connection.createArrayOf("uuid", about.toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<ToPerson>();
+        while (answer.next()) {
+          var id = answer.getObject(1, UUID.class);
+          var state = EmailState.valueOf(answer.getString(5));
+          var hasLeft =
+              state != EmailState.NOT_SENT
+                  && state != EmailState.TRYING_AGAIN
+                  && state != EmailState.FAILED;
+          found.add(
+              new ToPerson(
+                  id,
+                  answer.getObject(2, UUID.class),
+                  Template.valueOf(answer.getString(3)),
+                  answer.getBytes(4),
+                  state,
+                  answer.getBoolean(6),
+                  // The try that sent it was the last one to move this on, by so much.
+                  hasLeft
+                      ? answer
+                          .getObject(7, OffsetDateTime.class)
+                          .toInstant()
+                          .minus(EmailWorker.CLAIM)
+                      : Ids.madeAt(id)));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
+   * How many of them went, or are to go, to this address. One that was removed is none.
+   *
+   * @param address with each key
+   */
+  public static int countToPerson(Connection connection, List<byte[]> address, Instant since)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT count(*) FROM core.email WHERE address_hash = ANY (?) AND id >= ?")) {
+      question.setArray(1, connection.createArrayOf("bytea", address.toArray(new byte[0][])));
+      question.setObject(2, Ids.first(since));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
   private static void insert(
       Connection connection,
       UUID id,
@@ -405,12 +610,45 @@ public class Outbox {
       Instant now,
       FromPractice from)
       throws SQLException {
+    insert(
+        connection,
+        id,
+        column,
+        about,
+        reader,
+        letter,
+        recipient,
+        closed,
+        validUntil,
+        now,
+        from,
+        null);
+  }
+
+  /**
+   * @param address stands for where it goes, or null for every kind that doesn't remember it
+   */
+  private static void insert(
+      Connection connection,
+      UUID id,
+      String column,
+      UUID about,
+      UUID reader,
+      Letter letter,
+      String recipient,
+      byte[] closed,
+      Instant validUntil,
+      Instant now,
+      FromPractice from,
+      byte[] address)
+      throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO core.email (id, template, %s, recipient, subject, body,
-              closed_link, valid_until, due_at, reader_id, sender_name, reply_to, grant_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
+              closed_link, valid_until, due_at, reader_id, sender_name, reply_to, grant_id,
+              address_hash)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\
             """
                 .formatted(column))) {
       change.setObject(1, id);
@@ -426,6 +664,7 @@ public class Outbox {
       change.setString(11, from == null ? null : from.sender().name());
       change.setString(12, from == null ? null : from.sender().replyTo());
       change.setObject(13, from == null ? null : from.grant(), Types.OTHER);
+      change.setBytes(14, address);
       change.executeUpdate();
     }
   }
@@ -473,6 +712,30 @@ public class Outbox {
       try (var answer = question.executeQuery()) {
         return answer.next()
             ? Optional.of(EmailState.valueOf(answer.getString(1)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /** An email and what became of it. A later one has a later ID. */
+  public record Made(UUID id, EmailState state) {}
+
+  /** The newest one, or nothing when there is none any more. */
+  public static Optional<Made> newestOf(Connection connection, Subject subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT e.id, %s FROM core.email e WHERE e.%s = ? AND e.template = ?
+            ORDER BY e.id DESC LIMIT 1\
+            """
+                .formatted(EmailState.SQL, subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Made(answer.getObject(1, UUID.class), EmailState.valueOf(answer.getString(2))))
             : Optional.empty();
       }
     }
@@ -549,19 +812,33 @@ public class Outbox {
    */
   public Departure departureOf(Connection connection, UUID subject, UUID grant)
       throws SQLException {
+    return departureOf(connection, subject, grant, null);
+  }
+
+  /** The same for all the links, but only of the emails that were made after this one. */
+  public Departure departureAfter(Connection connection, UUID subject, UUID email)
+      throws SQLException {
+    return departureOf(connection, subject, null, email);
+  }
+
+  private Departure departureOf(Connection connection, UUID subject, UUID grant, UUID after)
+      throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT coalesce(bool_or(state = 'SENT'), false), coalesce(bool_or(%s), false),
               coalesce(bool_or(%s), false)
             FROM core.email WHERE grant_id IN (SELECT g.id FROM core.access_grant g
-              WHERE g.subject_id = ? AND (?::uuid IS NULL OR g.id = ?))\
+              WHERE g.subject_id = ? AND (?::uuid IS NULL OR g.id = ?))
+              AND (?::uuid IS NULL OR id > ?)\
             """
                 .formatted(IS_TAKEN, IS_UNCLEAR))) {
       setNow(question, 1);
       question.setObject(3, subject);
       question.setObject(4, grant, Types.OTHER);
       question.setObject(5, grant, Types.OTHER);
+      question.setObject(6, after, Types.OTHER);
+      question.setObject(7, after, Types.OTHER);
       return departureOf(question);
     }
   }
@@ -614,19 +891,58 @@ public class Outbox {
    *
    * <p>One to another business that was tried before stays too, without its address and its words,
    * because it can have arrived. {@link #departureOf} says so.
+   *
+   * @return whether one was deleted that still waited. False when there was none, or only one that
+   *     stays as said above: that has left, may be leaving now, or can have arrived
    */
-  public void removeWaiting(Connection connection, Subject subject) throws SQLException {
+  public boolean removeWaiting(Connection connection, Subject subject) throws SQLException {
+    endTried(connection, subject);
+    return deleteWaiting(connection, subject);
+  }
+
+  /** What became of one that waited, when it is no news any more. */
+  public enum Ended {
+    /** There was none, or only one that has left or may be leaving now. */
+    NOTHING,
+    NEVER_LEFT,
+    /** It was tried, and nobody knows whether it arrived. */
+    PERHAPS_LEFT
+  }
+
+  /** The same, for whoever must know what became of it. */
+  public Ended endWaiting(Connection connection, Subject subject) throws SQLException {
+    var tried = endTried(connection, subject);
+    return deleteWaiting(connection, subject) && tried == Ended.NOTHING ? Ended.NEVER_LEFT : tried;
+  }
+
+  private Ended endTried(Connection connection, Subject subject) throws SQLException {
     if (subject.kind().template.isFromPractice()) {
       try (var change =
           connection.prepareStatement(
-              "%s WHERE %s = ? AND template = ? AND state = 'WAITING' AND tries > 0 AND NOT %s"
+              """
+              %s WHERE %s = ? AND template = ? AND state = 'WAITING' AND tries > 0 AND NOT %s
+              RETURNING tries > refused_tries\
+              """
                   .formatted(EmailWorker.FINISH, subject.kind().column, IS_TAKEN))) {
         change.setObject(1, subject.id());
         change.setString(2, subject.kind().template.name());
         setNow(change, 3);
-        change.executeUpdate();
+        try (var answer = change.executeQuery()) {
+          var ended = Ended.NOTHING;
+          while (answer.next()) {
+            ended =
+                answer.getBoolean(1) || ended == Ended.PERHAPS_LEFT
+                    ? Ended.PERHAPS_LEFT
+                    : Ended.NEVER_LEFT;
+          }
+          return ended;
+        }
       }
     }
+    return Ended.NOTHING;
+  }
+
+  private boolean deleteWaiting(Connection connection, Subject subject) throws SQLException {
     try (var change =
         connection.prepareStatement(
             "DELETE FROM core.email WHERE %s = ? AND template = ? AND state = 'WAITING' AND NOT %s"
@@ -634,7 +950,7 @@ public class Outbox {
       change.setObject(1, subject.id());
       change.setString(2, subject.kind().template.name());
       setNow(change, 3);
-      change.executeUpdate();
+      return change.executeUpdate() > 0;
     }
   }
 
@@ -646,6 +962,18 @@ public class Outbox {
                 .formatted(subject.kind().column))) {
       change.setObject(1, subject.id());
       change.setString(2, subject.kind().template.name());
+      change.executeUpdate();
+    }
+  }
+
+  /** The same for many codes of public pages at once. */
+  public static void removePageCodes(Connection connection, Collection<UUID> codes)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE about_id = ANY (?) AND template = ?")) {
+      change.setArray(1, connection.createArrayOf("uuid", codes.toArray()));
+      change.setString(2, Template.PAGE_CODE.name());
       change.executeUpdate();
     }
   }

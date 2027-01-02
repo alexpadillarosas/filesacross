@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { ShownLink } from '../../api/links';
 import { Page } from '../../layout/Page';
 import { TextButton } from '../../shared/Buttons';
-import { CodeForm } from './CodeForm';
+import { CodeForm } from '../../shared/CodeForm';
 import { SendingProblem } from './SendingProblem';
 import type { LinkStore, LinkView } from './store';
 import { timeOf } from './time';

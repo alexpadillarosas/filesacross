@@ -4,7 +4,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { setting } from './apps';
 import { newUploadLink, sign, type Person, type Signer } from './people';
 import { button, field } from './screens';
-import { expectHeading, inDatabase, inEmailTo, secret } from './steps';
+import { expectHeading, inDatabase, inEmailTo, secret, openAfresh } from './steps';
 
 /** A Request that was sent, and how an Old Practice opens it. */
 export const VISITOR = setting('FILESACROSS_VISITOR_ORIGIN');
@@ -107,7 +107,7 @@ export async function newSent(
  * @param before the code of an earlier email to the same address
  */
 export async function enter(page: Page, sent: Sent, before?: string) {
-  await page.goto(sent.link);
+  await openAfresh(page, sent.link);
   await button(page, 'Send me a code').press('Enter');
   await expectHeading(page, TYPING);
   const code = await codeFor(sent, before);
@@ -116,12 +116,41 @@ export async function enter(page: Page, sent: Sent, before?: string) {
   return code;
 }
 
+/** As if so many days had gone by since it was sent, and its time was over from now on. */
+export function endTime({ grant }: Sent, days = 60) {
+  inDatabase(
+    // The database lets nobody end a link so early.
+    'SET session_replication_role = replica; UPDATE core.access_grant SET expires_at = now(),' +
+      ` made_at = now() - interval '${String(days)} days' WHERE id = '${grant}'`,
+  );
+}
+
 /** As if the email with the link had left, so that somebody has to hear of its end. */
 export function emailLeft(practice: string, { request, grant }: Sent) {
   inDatabase(
     'INSERT INTO core.email (id, practice_id, template, about_id, grant_id, state, message_id,' +
       ` valid_until, due_at) VALUES (gen_random_uuid(), '${practice}', 'REQUEST', '${request}',` +
       ` '${grant}', 'SENT', '${randomUUID()}', now(), now())`,
+  );
+}
+
+/**
+ * From now on the server doesn't release what was added so far, so that a test can still do something
+ * with it after it was sent. Otherwise that takes half a minute at most. It is as if another server
+ * copied the files at this moment.
+ */
+export function holdRelease(practice: string) {
+  inDatabase(
+    'UPDATE transfers.delivery SET copying_since = now(), copy_run = gen_random_uuid(),' +
+      ` copy_until = now() + interval '1 hour'` +
+      ` WHERE practice_id = '${practice}' AND released_at IS NULL`,
+  );
+}
+
+export function letRelease(practice: string) {
+  inDatabase(
+    'UPDATE transfers.delivery SET copying_since = NULL, copy_run = NULL, copy_until = NULL' +
+      ` WHERE practice_id = '${practice}' AND released_at IS NULL`,
   );
 }
 

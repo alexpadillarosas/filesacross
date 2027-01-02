@@ -327,13 +327,16 @@ public class TypedReferences {
                 UUID.randomUUID(),
                 found.request(),
                 true,
+                true,
                 Instant.EPOCH,
                 Duration.ZERO,
                 Instant.EPOCH,
                 null,
                 null,
                 0,
-                null));
+                null,
+                0,
+                false));
   }
 
   private <T> T run(PracticeScope scope, Transactions.Work<T> work) {

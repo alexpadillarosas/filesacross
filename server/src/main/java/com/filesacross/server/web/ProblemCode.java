@@ -128,6 +128,9 @@ public enum ProblemCode {
   ENTRY_REJECTED(409, "entry-rejected"),
   /** A form names one Old Practice under two names, so nobody can sign it like this. */
   ENTRY_TWICE(409, "entry-twice"),
+  /** As the two before, but a part of the form is signed, so Staff can't change it any more. */
+  ENTRY_REJECTED_SIGNED(409, "entry-rejected-signed"),
+  ENTRY_TWICE_SIGNED(409, "entry-twice-signed"),
   /** For the Super Admin: the entry was decided in another way. The answer says how. */
   ENTRY_DECIDED(409, "entry-decided"),
   /** For the Super Admin: the entry that should stay waits itself. */
@@ -152,14 +155,24 @@ public enum ProblemCode {
   PACK_CHANGED(409, "pack-changed"),
   /** What was signed can't be changed. */
   PACK_SIGNED(409, "pack-signed"),
+  /** Somebody signed on a screen meanwhile, so the scan of a paper isn't needed any more. */
+  FORM_SIGNED(409, "form-signed"),
+  /** The paper doesn't say what the form says now. The answer says which version does. */
+  PAPER_VERSION(409, "paper-version"),
+  /** What was typed from the paper. The answer names everything that must be corrected. */
+  PAPER_WRONG(422, "paper-wrong"),
   /** The Request has another status than the page showed. */
   REQUEST_CHANGED(409, "request-changed"),
+  /** For this reason nobody can open it again, or it is too late. The answer says why. */
+  CANNOT_REOPEN(409, "cannot-reopen"),
   /** It ended before, in another way or for another reason. */
   REQUEST_ENDED(409, "request-ended"),
   /** It was sent, so it can't be sent as one that wasn't. */
   REQUEST_SENT(409, "request-sent"),
   /** Its Record has arrived, so it can't be withdrawn or closed any more. */
   REQUEST_RECEIVED(409, "request-received"),
+  /** The practice has files from before that nobody has confirmed, so it can't be completed. */
+  FILES_HELD(409, "files-held"),
   /** The email address that was given on the phone was stopped already, for whichever entry. */
   ENTRY_EMAIL_STOPPED(409, "entry-email-stopped"),
   /** The entry has no address yet, so there is nothing to replace. */
@@ -186,6 +199,8 @@ public enum ProblemCode {
   NOTE_DELETED(409, "note-deleted"),
   /** The link of the Old Practice is over, so letting it go on would help nobody. */
   LINK_ENDED(409, "link-ended"),
+  /** That link works as long as any link can, so nobody can give it more time. */
+  LINK_LONGEST(409, "link-longest"),
   /** There is an answer already, which counts. The answer says which. */
   ALREADY_ANSWERED(409, "already-answered"),
   /** Every Request of it ended. */
@@ -277,6 +292,8 @@ public enum ProblemCode {
    * The form, or the practice, had too many emails for now. The answer says when the next can go.
    */
   FORM_EMAIL_LIMIT(429, "form-email-limit"),
+  /** The files of this Request were downloaded too often for now. The answer says when again. */
+  TOO_MANY_DOWNLOADS(429, "too-many-downloads"),
   /** No more notes on this Request for now. The answer says when the next one can be added. */
   NOTE_LIMIT(429, "note-limit"),
   /** Of a pause or of a reminder. The answer says why, and which days are possible. */
@@ -285,6 +302,61 @@ public enum ProblemCode {
   LINK_TOO_SHORT(409, "link-too-short"),
   /** Days for the reminders of this Request were changed too often. The answer says when again. */
   DATE_LIMIT(429, "date-limit"),
+  /**
+   * No public page can be used at this address, or it isn't open in this browser. The same for
+   * every reason and for an address that nobody has, so nobody learns more.
+   */
+  PAGE_NOT_AVAILABLE(404, "page-not-available"),
+  /**
+   * There were too many searches from this browser or this internet connection within an hour.
+   * Nothing was looked for.
+   */
+  PAGE_SEARCH_LIMIT(429, "page-search-limit"),
+  /** The form of a public page. The answer names everything that must be corrected. */
+  PUBLIC_FORM_WRONG(422, "public-form-wrong"),
+  /** This server has no public pages yet, so none can be switched on. */
+  PUBLIC_PAGES_CLOSED(409, "public-pages-closed"),
+  /** The page showed something else about the public page. Nothing was changed. */
+  PUBLIC_PAGE_CHANGED(409, "public-page-changed"),
+  /**
+   * It has characters that no address can have, or the wrong length. The answer proposes another.
+   */
+  ADDRESS_MISSHAPEN(422, "address-misshapen"),
+  /**
+   * It is taken, looks like a taken one, or is reserved. The answer doesn't say which, and proposes
+   * another.
+   */
+  ADDRESS_NOT_FREE(422, "address-not-free"),
+  /** One that the page has already looks the same, so it leads there. Nothing was changed. */
+  ADDRESS_OPENS_PAGE(409, "address-opens-page"),
+  /** Too many addresses were refused for this practice. The answer says when again. */
+  ADDRESS_LIMIT(429, "address-limit"),
+  /**
+   * There were too many codes for public pages within an hour: for this browser, this internet
+   * connection, this page or all of them. The answer doesn't say which. Nothing was sent.
+   */
+  PAGE_CODES_LIMIT(429, "page-codes-limit"),
+  /** Too many wrong codes from this browser or this internet connection. Nothing was compared. */
+  PAGE_CODE_BLOCKED(429, "page-code-blocked"),
+  /** The email address on the form isn't confirmed for it. Nothing was signed. */
+  PAGE_CODE_NEEDED(409, "page-code-needed"),
+  /** The form of a public page says something else now. The answer has it. Nothing was signed. */
+  PUBLIC_FORM_CHANGED(409, "public-form-changed"),
+  /** It was signed before, and said something else then. */
+  PUBLIC_FORM_SIGNED_BEFORE(409, "public-form-signed-before"),
+  /**
+   * Nobody downloaded some of the files, so nobody can say whose they are. The answer names them by
+   * their IDs.
+   */
+  FILES_NOT_DOWNLOADED(409, "files-not-downloaded"),
+  /**
+   * The Old Practice added missing files, which are being checked. What the person wants would
+   * delete them, and the page didn't say so.
+   */
+  ADDITIONS_RUNNING(409, "additions-running"),
+  /** Nobody wrote what is missing. */
+  MESSAGE_MISSING(422, "message-missing"),
+  MESSAGE_TOO_LONG(422, "message-too-long"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

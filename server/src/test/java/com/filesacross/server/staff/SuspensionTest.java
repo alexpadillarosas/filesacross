@@ -143,7 +143,7 @@ class SuspensionTest {
         """
         SELECT concat_ws(' ', type, actor_kind, details) FROM core.history
         WHERE type LIKE 'PRACTICE_SUSP%' OR type LIKE 'NEW_REQUESTS%'
-        ORDER BY happened_at, ctid\
+        ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 
@@ -285,7 +285,7 @@ class SuspensionTest {
                 """
                 SELECT type || ' ' || (subject_id = practice_id) || ' ' || (actor_id = (
                   SELECT id FROM core.person WHERE role = 'SUPER_ADMIN')) FROM core.history
-                WHERE practice_id = '%s' AND type <> 'SIGNING_ENDED' ORDER BY happened_at, ctid\
+                WHERE practice_id = '%s' AND type <> 'SIGNING_ENDED' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
                 """
                     .formatted(both.one().id())))
         .containsExactly(

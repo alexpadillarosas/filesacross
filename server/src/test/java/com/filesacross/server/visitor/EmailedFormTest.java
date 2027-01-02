@@ -132,7 +132,7 @@ class EmailedFormTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, details ->> 'DEVICE', details ->> 'REASON')
-        FROM core.history ORDER BY happened_at, ctid\
+        FROM core.history ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 

@@ -40,7 +40,11 @@ public class ErrorAnswers {
     return answer(Problem.of(ProblemCode.DATABASE_UNAVAILABLE)).build();
   }
 
-  /** A body that isn't the JSON we expect. The error itself can repeat what was in it. */
+  /**
+   * A body that isn't the JSON we expect. The error itself can repeat what was in it. Quarkus
+   * answers a body that is nested too deep, or has a number that is too long, in the same way by
+   * itself.
+   */
   @ServerExceptionMapper({StreamReadException.class, MismatchedInputException.class})
   Response unreadable() {
     return answer(Problem.of(ProblemCode.BAD_REQUEST)).build();

@@ -152,7 +152,7 @@ class PracticeHelpTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, actor_id) FROM core.history
-        WHERE practice_id = '%s' ORDER BY happened_at, ctid\
+        WHERE practice_id = '%s' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(both.one().id()));
   }
@@ -162,7 +162,7 @@ class PracticeHelpTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, details ->> 'PAGE') FROM core.history
-        WHERE practice_id IS NULL AND type LIKE 'PRACTICE_%' ORDER BY happened_at, ctid\
+        WHERE practice_id IS NULL AND type LIKE 'PRACTICE_%' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 
@@ -801,7 +801,7 @@ class PracticeHelpTest {
             helper.asAdministrator(
                 """
                 SELECT type FROM core.history WHERE type IN ('ROLE_CHANGED', 'PRACTICE_HELP_LEFT')
-                ORDER BY ctid\
+                ORDER BY xmin::text::bigint, cmin::text::bigint\
                 """))
         .containsExactly("ROLE_CHANGED", "PRACTICE_HELP_LEFT");
     assertEnded();

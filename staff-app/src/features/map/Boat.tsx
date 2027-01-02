@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import type { OpenRequest } from '../../api/openRequests';
+import { keyOf, type OpenRequest } from '../../api/openRequests';
 import { isLetGoElsewhere, isPlainPress } from '../../shared/plainPress';
 import type { MapBoat } from './layout';
 import type { OnMap } from './look';
@@ -48,7 +48,7 @@ function Boat(props: Opening & { boat: MapBoat; isOwn: boolean; statusText: Stat
       data-boat={request.id}
       data-request={request.id}
       data-place={place}
-      data-island={request.oldPractice.id}
+      data-island={keyOf(request.oldPractice)}
       className="relative z-10 w-36 max-w-full"
     >
       <Link
@@ -60,7 +60,7 @@ function Boat(props: Opening & { boat: MapBoat; isOwn: boolean; statusText: Stat
           if (isLetGoElsewhere(event)) {
             event.preventDefault();
           } else if (isPlainPress(event)) {
-            onOpen({ boat: request.id, island: request.oldPractice.id });
+            onOpen({ boat: request.id, island: keyOf(request.oldPractice) });
           }
         }}
         // Nothing on the Map can be dragged. A browser would drag a link.
@@ -93,6 +93,7 @@ const LOOKS = {
   aboutToLeave: 'block text-ink',
   locked: 'block text-need',
   onHold: 'block text-need',
+  needsAction: 'block font-bold text-need',
 };
 
 interface PartOfBoat {
@@ -112,6 +113,9 @@ function usePartsOf(statusText: StatusText) {
       : []),
     ...(request.locked ? [{ kind: 'locked', text: t('requests.linkLocked') } as const] : []),
     ...(request.onHold ? [{ kind: 'onHold', text: t('requests.onHold') } as const] : []),
+    ...(request.needsAction
+      ? [{ kind: 'needsAction', text: t('requests.needsYou') } as const]
+      : []),
   ];
 }
 

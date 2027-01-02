@@ -4,6 +4,7 @@ import static com.filesacross.server.testing.DoubleEntries.PHONE;
 import static com.filesacross.server.testing.DoubleEntries.decide;
 import static com.filesacross.server.testing.DoubleEntries.holding;
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -91,7 +92,7 @@ class EntryDecisionsTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, subject_id, details, practice_id)
-        FROM core.history WHERE type LIKE 'SHARED%' ORDER BY happened_at, ctid\
+        FROM core.history WHERE type LIKE 'SHARED%' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 
@@ -629,7 +630,7 @@ class EntryDecisionsTest {
     var one = getIn(session, path(practice, "entries/" + later));
     one.then().statusCode(200);
     // Whoever added it also sees the address that it typed, as before (Story 3.2).
-    answers.add(one.asString().replaceAll("\"typedEmail\":(null|\"[^\"]*\")", ""));
+    answers.add(one.asString().replaceAll("\"typedEmail\":\"[^\"]*\",", ""));
     var found = postIn(session, path(practice, "search"), Map.of("text", "middle dubbo"));
     found.then().statusCode(200);
     answers.add(found.asString());
@@ -659,10 +660,11 @@ class EntryDecisionsTest {
     var after = seenBy(both.one());
     assertThat(after).isEqualTo(seenBy(both.other()));
     assertThat(after)
-        .allSatisfy(answer ->
-            assertThat(answer)
-                .doesNotContain(
-                    both.other().id().toString(), both.other().name(), "typed.example", "2026-"));
+        .allSatisfy(answer -> {
+          assertThat(answer)
+              .doesNotContain(both.other().id().toString(), both.other().name(), "typed.example");
+          assertThat(withoutIds(answer)).doesNotContain("2026-");
+        });
   }
 
   /** LOOKS_LIKE: one like a merged one is shown as the one that stays. */

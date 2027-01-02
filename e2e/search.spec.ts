@@ -1,5 +1,5 @@
 /** Searching and filtering the Requests of the practice (Story 5.8). */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
 import {
@@ -12,6 +12,7 @@ import {
 } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { test } from './test';
 
 const SEARCH = 'Search your Requests';
 const CLEAR = 'Clear search and filters';

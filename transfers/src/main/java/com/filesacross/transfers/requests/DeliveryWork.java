@@ -40,8 +40,9 @@ import org.jboss.logging.Logger;
  * Sees to it that no sent Delivery waits without an end (AD-7, AD-8): it asks the Old Practice
  * about files that weren't accepted and those that only a person can tell apart, says when the
  * checks take long, and makes it a draft again when it can't go on. What passed everything goes on
- * by itself. The story that releases it to the practice does so here. Until then it ends when its
- * oldest file can't stay any longer.
+ * by itself: {@link ReleaseWork} releases it to the practice. When that can't be, because the
+ * practice is suspended, the address on hold or the store away, it ends here when its oldest file
+ * can't stay any longer.
  *
  * <p>Each Delivery has a transaction of its own that does one thing. Everything is written down
  * together, so a crash leaves nothing half done, and the next run finds the rest.
@@ -198,7 +199,7 @@ public class DeliveryWork implements UploadOwner {
         DeliveryRows.sent(connection, request)
             .filter(row -> row.id().equals(delivery))
             .orElse(null);
-    if (sent == null || RequestRows.statusOf(connection, request) != Status.BEING_CHECKED) {
+    if (sent == null || FilesStage.of(connection, request) != FilesStage.CHECKING) {
       return null;
     }
     // From here on, whatever a check says comes after this.
@@ -283,7 +284,7 @@ public class DeliveryWork implements UploadOwner {
     var delivery = sent.id();
     var deleted = files.endAll(connection, delivery) + sent.givenUp();
     DeliveryRows.giveBack(connection, delivery, why, clock.instant());
-    lifecycle.change(connection, Actor.JOB, request, Status.OPENED, null);
+    lifecycle.noteFilesBack(connection, Actor.JOB, request);
     history.record(
         connection,
         HistoryEvent.FILES_RETURNED,
@@ -296,14 +297,20 @@ public class DeliveryWork implements UploadOwner {
                 : deleted),
         Detail.of(Detail.Name.REASON, why));
     // After the change, which ends every email about how things were before.
-    notices.tellReturn(connection, request, why);
+    var link = links.newest(connection, request);
+    notices.tellReturn(connection, request, why, link.isPresent() && link.get().isTimeOver());
     if (why == ReturnedWhy.NO_ANSWER || why == ReturnedWhy.NOT_CHECKED) {
       // All of it was deleted, and nobody has to do anything about somebody else's file.
       RefusedFiles.forgetNotTheirs(connection, delivery);
     }
     if (LinkConditions.isOver(connection, gate, links, request, clock.instant())) {
-      // Nobody can open the page any more that shows their names.
-      RefusedFiles.forget(connection, delivery);
+      if (link.isPresent() && link.get().isForAdding()) {
+        // A missing file that came back after the time to add it. Nobody can add another one.
+        lifecycle.endAdding(connection, Actor.JOB, request, false);
+      } else {
+        // Nobody can open the page any more that shows their names.
+        RefusedFiles.forget(connection, delivery);
+      }
     }
   }
 

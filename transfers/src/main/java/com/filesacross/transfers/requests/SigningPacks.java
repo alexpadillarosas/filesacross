@@ -108,7 +108,7 @@ public class SigningPacks {
                     checked.appointment(),
                     chosen,
                     Directory.standingOf(connection, chosen))
-                ? new PackResult.Done(pack)
+                ? done(connection, pack)
                 : new PackResult.FormUsed(PackRows.allOf(connection, pack.id()));
           }
           var refused = refusalOfNew(connection, patient, chosen, chosen.size(), null, shown);
@@ -126,7 +126,7 @@ public class SigningPacks {
           var actor = Actor.person(who.person());
           history.record(connection, HistoryEvent.SIGNING_PACK_PREPARED, actor, id);
           lifecycle.start(connection, actor, id, chosen, Status.WAITING_FOR_SIGNATURE);
-          return new PackResult.Done(PackRows.read(connection, id).orElseThrow());
+          return done(connection, PackRows.read(connection, id).orElseThrow());
         });
   }
 
@@ -248,11 +248,10 @@ public class SigningPacks {
           for (var request : before.requests()) {
             if (request.status() == Status.WAITING_FOR_SIGNATURE
                 && !chosen.contains(request.oldPractice().id())) {
-              lifecycle.change(
-                  connection, actor, request.id(), Status.CLOSED, ClosedReason.CLOSED_BY_STAFF);
+              lifecycle.takeOffForm(connection, actor, request.id());
             }
           }
-          return new PackResult.Done(PackRows.read(connection, id).orElseThrow());
+          return done(connection, PackRows.read(connection, id).orElseThrow());
         });
   }
 
@@ -293,7 +292,7 @@ public class SigningPacks {
           PackRows.save(connection, id, before.patient(), appointment);
           recordChange(
               connection, Actor.person(who.person()), id, EnumSet.of(PackPart.APPOINTMENT));
-          return new PackResult.Done(PackRows.read(connection, id).orElseThrow());
+          return done(connection, PackRows.read(connection, id).orElseThrow());
         });
   }
 
@@ -304,9 +303,12 @@ public class SigningPacks {
   private PackResult shownAgain(Connection connection, SignedIn who, SigningPack pack, UUID page)
       throws SQLException {
     var requests = pack.requests().stream().map(SigningPack.Request::id).toList();
-    return OpeningRows.record(connection, clock, who, requests, page)
-        .<PackResult>map(PackResult.OpeningLimit::new)
-        .orElseGet(() -> new PackResult.Done(pack));
+    var limit = OpeningRows.record(connection, clock, who, requests, page);
+    return limit.isPresent() ? new PackResult.OpeningLimit(limit.get()) : done(connection, pack);
+  }
+
+  private PackResult done(Connection connection, SigningPack pack) throws SQLException {
+    return new PackResult.Done(PackRows.withClosings(connection, pack, clock.instant()));
   }
 
   /**

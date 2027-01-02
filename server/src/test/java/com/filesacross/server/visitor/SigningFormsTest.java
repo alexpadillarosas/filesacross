@@ -1,6 +1,7 @@
 package com.filesacross.server.visitor;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static com.filesacross.server.testing.Sites.VISITOR_HOST;
@@ -326,7 +327,7 @@ class SigningFormsTest {
   }
 
   private static void assertNothingPrivate(Response answer) {
-    assertThat(answer.asString())
+    assertThat(withoutIds(answer.asString()))
         .doesNotContain("Zo", EMAIL, PHONE, "1961", "Invented", "Shared", PRACTICE_PHONE);
   }
 
@@ -852,10 +853,11 @@ class SigningFormsTest {
                 assertThat(other)
                     .contains("Shared Invention " + both.other().directoryEntry(), NAME, BORN)
                     .doesNotContain(both.one().directoryEntry().toString()));
-    // What only the practice knows. The fingerprint can have any digits.
-    assertThat(answer.asString().replace(answer.jsonPath().getString("says.fingerprint"), ""))
+    // What only the practice knows.
+    assertThat(withoutIds(answer.asString())).doesNotContain("2027");
+    assertThat(answer.asString())
         .doesNotContainIgnoringCase("appointment")
-        .doesNotContain("2027", "QQQ-QQQ", second, "Invented note", both.one().note().toString());
+        .doesNotContain("QQQ-QQQ", second, "Invented note", both.one().note().toString());
     look(visitor).then().body("says", equalTo(answer.jsonPath().getMap("says")));
     assertThat(stage()).isEqualTo("READING");
     assertThat(helper.history())
@@ -980,7 +982,7 @@ class SigningFormsTest {
             SELECT t::text FROM core.history t UNION ALL SELECT t::text FROM core.access_grant t
             UNION ALL SELECT t::text FROM core.visitor_session t\
             """);
-    assertThat(String.join("\n", all))
+    assertThat(withoutIds(String.join("\n", all)))
         .contains("SIGNING_RETURNED")
         .doesNotContain("Zo", EMAIL, PHONE, "1961", "Shared");
     // "Viewed by" is about the people of the practice.
@@ -1621,7 +1623,7 @@ class SigningFormsTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, details ->> 'DEVICE') FROM core.history
-        WHERE type LIKE 'SIGNING%' ORDER BY happened_at, ctid\
+        WHERE type LIKE 'SIGNING%' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 

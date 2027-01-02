@@ -88,7 +88,7 @@ class PeopleOfPracticesTest {
         """
         SELECT type || ' ' || CASE practice_id WHEN '%s' THEN 'practice' ELSE
           coalesce('other ' || practice_id, 'platform') END
-        FROM core.history ORDER BY happened_at, ctid\
+        FROM core.history ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(practice.id()));
   }

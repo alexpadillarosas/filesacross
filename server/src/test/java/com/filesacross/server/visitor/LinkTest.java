@@ -32,6 +32,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -88,6 +89,7 @@ class LinkTest {
   @Inject RequestLifecycle lifecycle;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
   @Inject SendingAddress from;
@@ -166,7 +168,7 @@ class LinkTest {
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
     SentEmails.clear();
-    emails.sendDue();
+    people.sendOthers();
     var text = SentEmails.all().getLast().text();
     var token = remember(text.split("/upload#")[1].split("\\s")[0]);
     var link = one("SELECT id FROM " + GRANTS + " AND subject_id = '%s'".formatted(request));
@@ -199,7 +201,7 @@ class LinkTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, details) FROM core.history
-        WHERE subject_id = '%s' ORDER BY happened_at, ctid\
+        WHERE subject_id = '%s' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(sent.request()));
   }
@@ -1921,7 +1923,7 @@ class LinkTest {
         "DELETE FROM transfers.directory_address | ENDED | true",
         ANOTHER_ADDRESS + " | ENDED | true",
         SAME_ADDRESS + " | ENDED | true",
-        "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | ENDED | true",
+        "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | EXPIRED | true",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | STOPPED | true",
         TwoPractices.MARKED + " | ON_HOLD | true",

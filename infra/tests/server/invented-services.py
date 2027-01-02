@@ -39,7 +39,7 @@ def read(name):
 
 class Services(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         content = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         operation = self.headers.get("X-Amz-Target", self.path).split(".")[-1]
@@ -70,8 +70,28 @@ class Services(BaseHTTPRequestHandler):
         (HERE / "changes" / entry[1]).parent.mkdir(parents=True, exist_ok=True)
         return HERE / "changes" / entry[1]
 
+    def is_signed(self, asked):
+        return asked.get("X-Amz-Security-Token") == "invented-role-token" and "X-Amz-Signature" in asked
+
+    # The store of signed forms, as paper-one asks it: with a signature in the address.
+    def evidence(self):
+        address = urlsplit(self.path)
+        asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
+        if not self.is_signed(asked):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            return self.xml_problem(403, "AccessDenied")
+        self.path = address.path
+        if self.command == "PUT":
+            return self.do_PUT()
+        if file := self.file():
+            if not file.exists():
+                return self.xml_problem(404, "NoSuchKey")
+            self.send(200, file.read_bytes(), [("ETag", '"invented"')])
+
     def do_PUT(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith("/invented-evidence/") and "X-Amz-Signature" in self.path:
+            return self.evidence()
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         content = self.rfile.read(int(self.headers["Content-Length"]))
         if self.path.endswith("?retention"):
@@ -99,7 +119,9 @@ class Services(BaseHTTPRequestHandler):
             self.send(200, b"")
 
     def do_GET(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith("/invented-evidence/") and "X-Amz-Signature" in self.path:
+            return self.evidence()
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         if file := self.file():
             last = int(re.fullmatch(r"bytes=0-(\d+)", self.headers["Range"])[1])
@@ -112,8 +134,11 @@ class Services(BaseHTTPRequestHandler):
                 told = f"bytes 0-{len(part) - 1}/{len(content)}"
                 self.send(206, part, [("ETag", '"invented"'), ("Content-Range", told)])
 
+    def do_HEAD(self):
+        self.incoming()
+
     def do_DELETE(self):
-        if self.path.startswith("/invented-incoming/"):
+        if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         if file := self.file():
             file.unlink(missing_ok=True)
@@ -128,8 +153,10 @@ class Services(BaseHTTPRequestHandler):
             return self.xml_problem(int(status), name)
         address = urlsplit(self.path)
         asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
-        if asked.get("X-Amz-Security-Token") != "invented-role-token" or "X-Amz-Signature" not in asked:
+        if not self.is_signed(asked):
             return self.xml_problem(403, "AccessDenied")
+        if address.path.startswith("/invented-records/"):
+            return self.records(address.path.removeprefix("/invented-records/"), asked)
         name = address.path.removeprefix("/invented-incoming/")
         parts, file = HERE / "uploads" / name, HERE / "incoming" / name
         what = f"{self.command} {'uploads' in asked} {'uploadId' in asked}"
@@ -177,6 +204,43 @@ class Services(BaseHTTPRequestHandler):
             return self.xml_problem(400, "InvalidRequest")
         self.send(200, answer)
 
+    # The store of the Records: a copy from the other one, a list, a removal and a download.
+    def records(self, name, asked):
+        folder = HERE / "records"
+        folder.mkdir(exist_ok=True)
+        if self.command == "PUT" and "x-amz-copy-source" in self.headers:
+            source = HERE / "incoming" / self.headers["x-amz-copy-source"].removeprefix("invented-incoming/")
+            if not source.is_file():
+                return self.xml_problem(404, "NoSuchKey")
+            if self.headers.get("x-amz-copy-source-if-match") != '"invented"':
+                return self.xml_problem(412, "PreconditionFailed")
+            if (HERE / "copy-slow").exists():
+                time.sleep(12)
+            if (HERE / "copy-breaks").exists():
+                # S3 had already said that all is well.
+                return self.send(200, b"  <Error><Code>InternalError</Code></Error>")
+            shutil.copy(source, folder / name)
+            return self.send(200, b"   <CopyObjectResult><ETag>\"another\"</ETag></CopyObjectResult>")
+        if self.command == "DELETE":
+            (folder / name).unlink(missing_ok=True)
+            return self.send(204, b"")
+        if self.command == "GET" and "list-type" in asked:
+            wanted = folder / asked["prefix"]
+            return self.send(200, (
+                f"<R><Contents><Key>{wanted.name}</Key><Size>{wanted.stat().st_size}</Size><ETag>\"another\"</ETag></Contents></R>"
+                if wanted.is_file() else "<R/>").encode())
+        if self.command in ("HEAD", "GET") and not (folder / name).is_file():
+            return self.xml_problem(404, "NoSuchKey")
+        if self.command == "HEAD":
+            return self.send(200, (folder / name).read_bytes())
+        # As the signature says it, which S3 would check.
+        if self.command == "GET" and asked.get("X-Amz-Expires") == "60" and "response-content-disposition" in asked:
+            return self.send(200, (folder / name).read_bytes(), [
+                ("Content-Disposition", asked["response-content-disposition"]),
+                ("Content-Type", asked["response-content-type"]),
+                ("Cache-Control", asked["response-cache-control"])])
+        self.xml_problem(403, "AccessDenied")
+
     def give(self, content):
         self.send_response(200)
         self.send_header("ETag", '"invented"')
@@ -198,7 +262,8 @@ class Services(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def answer(self, content, status=200, headers=()):
         body = json.dumps(content).encode()

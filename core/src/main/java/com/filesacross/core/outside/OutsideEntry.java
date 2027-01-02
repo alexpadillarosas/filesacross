@@ -57,7 +57,30 @@ public record OutsideEntry(
      * another call gives the address another mark. So here too, the address in a backup is stopped
      * until somebody phones.
      */
-    ADDRESS_CONFIRMED_AGAIN
+    ADDRESS_CONFIRMED_AGAIN,
+    /**
+     * A Request that closed by itself, because the time of its link was over. As with one that was
+     * closed, the practice can open it again later, but its Old Practice reads another reason.
+     */
+    REQUEST_EXPIRED,
+    /**
+     * A Request. The practice opened it again, to the step before it was sent. So whatever had been
+     * sent for it stays dead. It can end again later, so its entries count in their order.
+     */
+    REQUEST_REOPENED,
+    /**
+     * Files that were received together. Somebody confirmed that they belong to the right person,
+     * so every copy was deleted, and none may come back.
+     */
+    FILES_CONFIRMED,
+    /** The same, but because nobody confirmed them in time. */
+    FILES_NOT_COLLECTED,
+    /**
+     * A Request. What it asked for arrived another way, so it is complete and its link stays dead.
+     * How it arrived isn't said. The practice can ask for more files later, so its entries count in
+     * their order.
+     */
+    REQUEST_ARRIVED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

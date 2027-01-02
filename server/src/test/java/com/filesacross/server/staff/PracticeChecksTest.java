@@ -451,7 +451,7 @@ class PracticeChecksTest {
         .containsExactly("PERSON %s %s %s".formatted(superAdminId(), practice.id(), practice.id()));
     assertThat(
             helper.asAdministrator(
-                "SELECT concat_ws(' ', type, details) FROM core.history ORDER BY happened_at, ctid"))
+                "SELECT concat_ws(' ', type, details) FROM core.history ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint"))
         .containsExactly(
             "PRACTICE_CHECK_RECORDED {\"CHECK\": \"ABN\", \"REGISTER_NAME\": {\"NEW\": \"%s\", \"OLD\": null}}"
                 .formatted(REGISTER_NAME),
@@ -1100,6 +1100,8 @@ class PracticeChecksTest {
         new Practice(
             UUID.fromString(id),
             "First Name",
+            null,
+            null,
             null,
             null,
             null,

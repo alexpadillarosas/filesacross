@@ -204,11 +204,18 @@ class EntryMovesTest {
             session,
             base(practice) + "/requests/" + request + "/close",
             Map.of(
-                "status", status,
-                "telling", "NOBODY",
-                "pressedBy", staff.email(),
-                "choice", "OTHER",
-                "note", "An invented reason"))
+                "status",
+                status,
+                "since",
+                helper.sinceOf(request),
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                staff.email(),
+                "choice",
+                "OTHER",
+                "note",
+                "An invented reason"))
         .then()
         .statusCode(204);
   }
@@ -400,6 +407,45 @@ class EntryMovesTest {
     assertThat(whereIs(signed)).isEqualTo("CLOSED STAYS NAMED");
     assertThat(whereIs(unsigned)).isEqualTo("CLOSED STAYS");
     assertThat(movesInHistory()).hasSize(2);
+
+    // The form names the old entry, and that is enough for going back to where it was.
+    reopen(signed).then().statusCode(204);
+    assertThat(whereIs(signed)).isEqualTo("READY_TO_SEND STAYS NAMED");
+    reopen(unsigned).then().statusCode(204);
+    assertThat(whereIs(unsigned)).isEqualTo("WAITING_FOR_SIGNATURE STAYS");
+  }
+
+  private Response reopen(String request) {
+    return postIn(
+        session,
+        base(practice) + "/requests/" + request + "/reopen",
+        Map.of("pressedBy", staff.email(), "since", helper.sinceOf(request)));
+  }
+
+  /** Staff open it while the job moves it. Both happen, whoever comes first. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void openingBesideTheMove(boolean isMovedFirst) throws Exception {
+    var signed = requestOf(signed(waiting), waiting);
+    close(signed, "READY_TO_SEND");
+    merge();
+    Callable<Object> moving =
+        () -> {
+          moves.runDue();
+          return null;
+        };
+    Callable<Object> opening = () -> reopen(signed);
+    var results =
+        isMovedFirst
+            ? helper.whileLocked(EVERY_PRACTICE, moving, opening)
+            : helper.whileLocked(EVERY_PRACTICE, opening, moving);
+    ((Response) (isMovedFirst ? results.getLast() : results.getFirst()).get())
+        .then()
+        .statusCode(204);
+    (isMovedFirst ? results.getFirst() : results.getLast()).get();
+    moves.runDue();
+    assertThat(whereIs(signed)).isEqualTo("READY_TO_SEND STAYS NAMED");
+    assertThat(movesInHistory()).hasSize(1);
   }
 
   /** The form doesn't name one that was closed, so whoever has it open can still save it. */
@@ -578,8 +624,8 @@ class EntryMovesTest {
       moves.runDue();
       assertThat(whereIs(second)).isEqualTo("CLOSED STAYS NAMED");
       assertThat(open(kept).getString("twice")).isNull();
-      assertThat(list("OPEN").get(kept)).containsEntry("twice", null);
-      assertThat(list("FINISHED").get(second)).containsEntry("twice", null);
+      assertThat(list("OPEN").get(kept)).doesNotContainKey("twice");
+      assertThat(list("FINISHED").get(second)).doesNotContainKey("twice");
       send(kept, address, null).then().statusCode(204);
     }
     assertThat(movesInHistory()).hasSize(1);
@@ -608,7 +654,7 @@ class EntryMovesTest {
     assertThat(send(second, address, staying).statusCode()).isEqualTo(409);
     assertThat(open(complete).getString("twice")).isNull();
     assertThat(list("OPEN").get(second)).containsEntry("twice", true);
-    assertThat(list("FINISHED").get(complete)).containsEntry("twice", null);
+    assertThat(list("FINISHED").get(complete)).doesNotContainKey("twice");
     close(second, "READY_TO_SEND");
   }
 

@@ -8,6 +8,7 @@ import { App } from './App';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 /** Suspending a practice, and stopping its new Requests (Story 6.2). */
 
@@ -16,6 +17,7 @@ const STOP = '0190c1a0-0000-7000-8000-0000000000aa';
 const NAME = 'Invented Harbour Practice';
 const P = `practices/${PRACTICE}`;
 const STOPS = `GET ${P}/stops`;
+const ARRIVALS = `GET ${P}/arrivals`;
 const SUSPEND = `POST ${P}/suspend`;
 const END = `POST ${P}/suspend/end`;
 const LIST = `POST ${P}/requests/list`;
@@ -55,6 +57,12 @@ const stops = (...all: object[]) => page(all);
 /** After a press that did it, and after one that found it done already. */
 const didIt = (...all: object[]) => page(all, { isNew: true });
 const wasSo = (...all: object[]) => page(all, { isNew: false });
+const arrivals = (...counts: [number, number, number, number]) =>
+  Response.json(
+    ['USB', 'PAPER', 'SECURE_MESSAGING', 'OTHER'].map((route, place) => ({
+      ...{ route, count: counts[place] },
+    })),
+  );
 const over = { endedAt: '2026-12-20T01:00:00Z', endedBy: 'Robin Invented' };
 
 // The API client keeps the "fetch" that exists when it is first loaded.
@@ -99,6 +107,7 @@ beforeEach(() => {
     'GET session': session({}),
     'GET remembered-computers': () => Response.json({ remembered: false, possible: true }),
     [STOPS]: () => stops(),
+    [ARRIVALS]: () => arrivals(0, 0, 0, 0),
     [`GET ${P}/people`]: () =>
       Response.json({
         practiceName: NAME,
@@ -149,6 +158,7 @@ describe('the people of a suspended practice', () => {
       ...['/', '/practice', '/practice/history', '/settings', '/old-practices', '/prepare'],
       ...[`/prepare/${STOP}`, '/requests', '/requests/finished', `/requests/${STOP}`],
       ...['/people', '/people/history', `/stops/${PRACTICE}`, '/practices', '/unknown'],
+      ...['/practice/poster', `/public-pages/${PRACTICE}`],
     ]) {
       await open(address);
       expect(heading(), address).toBe("Your practice's account is suspended");
@@ -211,12 +221,21 @@ describe('a practice without new Requests', () => {
         ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', status: 'READY_TO_SEND' },
         ...{ since: '2026-12-20T13:30:00Z', days: 4, pack: PACK, packVersion: 1, missing: [] },
         ...{ canCheckPatient: false, notBelieved: false, oldPractice: entry, moreHistory: false },
+        waiting,
         ...{ dateOfBirth: '1961-04-03', phone: '0491570006', someoneElseSigns: false, history: [] },
         sending: {
           ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
         },
         answers: [],
-        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [] },
+        ...{
+          notes: [],
+          moreNotes: false,
+          refusedToo: [],
+          perhapsWrong: [],
+          rounds: [],
+          ended: [],
+          askedFiles: [],
+        },
         ...more,
       });
   /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */
@@ -695,5 +714,55 @@ describe('the Super Admin', () => {
     answers[STOPS] = problem(number, code);
     await open(`/stops/${PRACTICE}`);
     expect(screen.getByRole('alert').textContent).toBe(text);
+  });
+});
+
+/** How many Records arrived another way (Story 5.7). */
+describe('the numbers of what arrived another way', () => {
+  const words5 = words.stops.arrivals;
+  const rows = () =>
+    screen
+      .queryAllByRole('row')
+      .map((row) => [...row.children].map((cell) => cell.textContent).join(': '));
+  const title = () => screen.getByRole('heading', { name: words5.heading });
+
+  it('are four, with their sum, and say what they count', async () => {
+    answers[ARRIVALS] = () => arrivals(1200, 1, 0, 34);
+    await open(`/stops/${PRACTICE}`);
+    expect(rows()).toEqual([
+      'USB stick: 1,200',
+      'Paper: 1',
+      'Secure messaging: 0',
+      'Another way: 34',
+      'Total: 1,235',
+    ]);
+    expect(main()).toContain(
+      'For how many Requests somebody recorded that the record arrived another way. Only Requests that still exist count. Each counts once, with the last way, also when more files came later by upload.',
+    );
+    expect(screen.getByText('The numbers are there.').getAttribute('aria-live')).toBe('polite');
+    expect(title().tagName).toBe('H3');
+  });
+
+  it('can be asked for again, and the focus stays at their heading', async () => {
+    answers[ARRIVALS] = problem(503, 'database-unavailable');
+    await open(`/stops/${PRACTICE}`);
+    expect(screen.getAllByRole('alert').map((one) => one.textContent)).toContain(
+      words.stops.loadFailed,
+    );
+    expect(rows()).toEqual([]);
+    answers[ARRIVALS] = () => arrivals(0, 2, 0, 0);
+    await press(words.stops.again);
+    expect(document.activeElement).toBe(title());
+    expect(rows()).toContain('Paper: 2');
+    expect(main()).not.toContain(words.stops.loadFailed);
+    expect(main()).toContain('The numbers are there.');
+  });
+
+  it('say that the practice is gone, which nobody can repeat', async () => {
+    answers[ARRIVALS] = problem(404, 'not-found');
+    await open(`/stops/${PRACTICE}`);
+    expect(main()).toContain(words.people.notFound);
+    expect(button(words.stops.again)).toBeNull();
+    expect(main()).not.toContain(words.stops.loadFailed);
   });
 });

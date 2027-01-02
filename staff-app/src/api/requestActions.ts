@@ -7,12 +7,14 @@ type Practice = '/api/staff/practices/{practice}';
  * Requests, also under a name that is new, so that nobody forgets the Map.
  */
 type Other =
+  | 'arrivals'
   | 'checks'
   | 'details'
   | 'directory'
   | 'help'
   | 'invitations'
   | 'people'
+  | 'public-page'
   | 'reply-inbox'
   | 'settings'
   | 'stop-new-requests'

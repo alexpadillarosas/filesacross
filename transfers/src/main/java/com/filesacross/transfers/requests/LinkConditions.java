@@ -7,6 +7,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.GrantPurpose;
+import com.filesacross.core.gate.PracticeState;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.transfers.directory.Addresses;
@@ -30,7 +31,7 @@ import java.util.UUID;
  *
  * @param practice who asks for the Record, as it was checked last. Null while the practice is
  *     suspended: then the page says only "on hold" (G-10)
- * @param address the confirmed one that the link went to. Only while the link works
+ * @param address the confirmed one that the link went to. Only while {@link #works}
  * @param basis stands for that confirmation, and only what was opened with the same one counts
  */
 record LinkConditions(LinkState state, Practice practice, String address, UUID basis) {
@@ -44,32 +45,75 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
    */
   record Practice(String name, String phone) {}
 
+  /**
+   * What is the same for every link of a practice. Whoever works through many of them reads it
+   * once, while the practice is held.
+   *
+   * @param practice null when it was never checked, and then it can have no link that works
+   */
+  record Asking(PracticeState state, Practice practice) {
+    static Asking of(Connection connection) throws SQLException {
+      var state = PracticeStates.current(connection);
+      var checked = Identities.standing(connection).lastChecked();
+      return new Asking(
+          state,
+          checked == null
+              ? null
+              : new Practice(
+                  checked.identity().name(), FormWords.grouped(checked.identity().phone())));
+    }
+  }
+
   /** Those in which the Old Practice still has something to do or to look at. */
   private static final Set<Status> OPEN =
       EnumSet.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED);
 
+  /**
+   * Also for whoever only finishes, and for adding a missing file. What is new then, each action
+   * must refuse by itself. {@link MissingFiles#allows} refuses the rest for the second one.
+   */
   boolean works() {
-    return state == LinkState.WORKS;
+    return state == LinkState.WORKS || state == LinkState.FINISHING || state == LinkState.ADDING;
+  }
+
+  /** What is left of a link that goes on after the Record arrived. */
+  private static boolean isForMissingFiles(Link link, Status status) {
+    return link.isForAdding() && status == Status.RECEIVED;
   }
 
   static LinkConditions of(Connection connection, Gate gate, Link link, Instant now)
       throws SQLException {
-    var state = PracticeStates.current(connection);
-    var holder = new Caller.GrantHolder(link.id(), GrantPurpose.UPLOAD, state, false);
+    return of(connection, gate, Asking.of(connection), link, now);
+  }
+
+  static LinkConditions of(Connection connection, Gate gate, Asking asking, Link link, Instant now)
+      throws SQLException {
+    var holder = new Caller.GrantHolder(link.id(), GrantPurpose.UPLOAD, asking.state(), false);
     if (gate.decide(holder, Action.OPEN_LINK) != Decision.ALLOWED) {
       return new LinkConditions(LinkState.ON_HOLD, null);
     }
-    var identity = Identities.standing(connection).lastChecked().identity();
-    var practice = new Practice(identity.name(), FormWords.grouped(identity.phone()));
+    var practice = asking.practice();
     var request = Sent.of(connection, link.subject());
     // Before anything about this link, because it is so for every link that the Request ever had.
     // Which of the two it was isn't said, so nobody learns that the Patient changed their mind.
     if (request.reason() == ClosedReason.WITHDRAWN
-        || request.reason() == ClosedReason.CLOSED_BY_STAFF) {
+        || request.reason() == ClosedReason.CLOSED_BY_STAFF
+        // Nor that the Record arrived another way, and that is so for every earlier link too.
+        || request.isArrived()) {
       return new LinkConditions(LinkState.STOPPED, practice);
     }
-    if (link.isOver() || !OPEN.contains(request.status())) {
+    // So for every link that it ever had, too.
+    if (request.reason() == ClosedReason.EXPIRED) {
+      return new LinkConditions(LinkState.EXPIRED, practice);
+    }
+    var isForMissingFiles = isForMissingFiles(link, request.status());
+    if (link.isEnded() || !OPEN.contains(request.status()) && !isForMissingFiles) {
       return new LinkConditions(LinkState.ENDED, practice);
+    }
+    // By the clock alone. The job that closes the Request comes later, and changes nothing here.
+    if (link.isTimeOver()
+        && !Finishing.is(connection, link.subject(), request.status(), link, now)) {
+      return new LinkConditions(LinkState.EXPIRED, practice);
     }
     // Both at once, so that a later confirmation never gets the visits of this one.
     var current = Addresses.now(connection, request.entry(), now);
@@ -80,7 +124,13 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
     return switch (current.address()) {
       case SendingAddress.Confirmed(var email) ->
           link.lockedAt() == null
-              ? new LinkConditions(LinkState.WORKS, practice, email, basis)
+              ? new LinkConditions(
+                  link.isTimeOver()
+                      ? LinkState.FINISHING
+                      : isForMissingFiles ? LinkState.ADDING : LinkState.WORKS,
+                  practice,
+                  email,
+                  basis)
               : new LinkConditions(LinkState.LOCKED, practice);
       case SendingAddress.None.POSSIBLE_DUPLICATE, SendingAddress.None.CHANGE_PROPOSED ->
           new LinkConditions(
@@ -105,8 +155,8 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
       return true;
     }
     return switch (of(connection, gate, newest.get(), now).state()) {
-      case ENDED, STOPPED -> true;
-      case WORKS, LOCKED, ON_HOLD -> false;
+      case ENDED, STOPPED, EXPIRED -> true;
+      case WORKS, LOCKED, ON_HOLD, FINISHING, ADDING -> false;
     };
   }
 
@@ -114,13 +164,17 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
    * @param status null when only a later release knows it
    * @param mark of the address when it was sent
    * @param reason why it is closed, or null
+   * @param isArrived whether it is Complete because its Record arrived another way
    */
-  private record Sent(UUID entry, Status status, UUID mark, ClosedReason reason) {
+  private record Sent(
+      UUID entry, Status status, UUID mark, ClosedReason reason, boolean isArrived) {
 
     private static Sent of(Connection connection, UUID request) throws SQLException {
       try (var question =
           connection.prepareStatement(
-              "SELECT entry_id, status, sent_mark, closed_reason FROM transfers.request WHERE id = ?")) {
+              "SELECT r.entry_id, r.status, r.sent_mark, r.closed_reason, "
+                  + RequestRows.IS_ARRIVED
+                  + " FROM transfers.request r WHERE r.id = ?")) {
         question.setObject(1, request);
         try (var answer = question.executeQuery()) {
           return answer.next()
@@ -128,8 +182,9 @@ record LinkConditions(LinkState state, Practice practice, String address, UUID b
                   answer.getObject(1, UUID.class),
                   Known.of(Status.class, answer.getString(2)),
                   answer.getObject(3, UUID.class),
-                  Known.of(ClosedReason.class, answer.getString(4)))
-              : new Sent(null, null, null, null);
+                  Known.of(ClosedReason.class, answer.getString(4)),
+                  answer.getBoolean(5))
+              : new Sent(null, null, null, null, false);
         }
       }
     }

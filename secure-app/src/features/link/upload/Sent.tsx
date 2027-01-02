@@ -26,14 +26,23 @@ interface SentProps {
   sent: NonNullable<UploadedFiles['sent']>;
   answerBy: UploadedFiles['answerBy'];
   limits: UploadedFiles['limits'];
+  /** Whether nothing can take the place of a refused file any more. */
+  isTimeOver: boolean;
   view: UploadView;
   store: UploadStore;
   people: People;
+  /** As in the form that sent them. */
+  isForMore: boolean;
+  /** A file that was missing. Nobody was asked what it is, and after the time only answers count. */
+  isAdding: boolean;
 }
 
 /** What was sent. It doesn't say that the other practice has it, because the checks still go on. */
-export function Sent({ sent, answerBy, limits, view, store, people }: SentProps) {
+export function Sent(props: SentProps) {
+  const { sent, answerBy, limits, isTimeOver, view, store, people } = props;
   const { t } = useTranslation();
+  const { isForMore, isAdding } = props;
+  const canChange = !isAdding || !isTimeOver;
   const { practice } = people;
   const { files, notSent } = view;
   const leftOut = view.refused.filter((file) => file.leftOut);
@@ -108,8 +117,10 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
           notAccepted.length === 0
             ? undefined
             : files.length === 0
-              ? t('upload.returned.ALL_REFUSED')
-              : t('upload.asked.text', { count: notAccepted.length })
+              ? t(isTimeOver ? 'upload.asked.noneOver' : 'upload.returned.ALL_REFUSED', practice)
+              : t(isTimeOver ? 'upload.asked.textOver' : 'upload.asked.text', {
+                  count: notAccepted.length,
+                })
         }
       />
       <Notice
@@ -141,11 +152,13 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
               }}
             />
           )}
-          <TextButton
-            label={t('upload.asked.replace')}
-            busy={view.answering}
-            onClick={store.takeBack}
-          />
+          {!isTimeOver && (
+            <TextButton
+              label={t('upload.asked.replace')}
+              busy={view.answering}
+              onClick={store.takeBack}
+            />
+          )}
         </div>
       )}
       <Notice
@@ -172,7 +185,11 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
         </>
       )}
       {isWaiting && files.length > 0 && answerBy && (
-        <p>{t('upload.asked.until', { time: momentOf(answerBy) })}</p>
+        <p>
+          {t(isTimeOver ? 'upload.asked.untilOver' : 'upload.asked.until', {
+            time: momentOf(answerBy),
+          })}
+        </p>
       )}
       <ConfirmProblems view={view} />
       {leaving && (
@@ -180,10 +197,14 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
           files={leaving.filter(({ why }) => why !== 'NOT_THEIRS')}
           isSent
           practice={practice}
-          onReplace={() => {
-            setLeaving(undefined);
-            store.takeBack();
-          }}
+          onReplace={
+            isTimeOver
+              ? undefined
+              : () => {
+                  setLeaving(undefined);
+                  store.takeBack();
+                }
+          }
           onLeaveOut={() => {
             setLeaving(undefined);
             store.sendOthers(leaving.map(({ id }) => id));
@@ -206,7 +227,14 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
         lines={[
           { label: t('upload.sentAt'), value: when(sent.at) },
           { label: t('upload.sentBy'), value: sent.name },
-          { label: t('upload.kindSent'), value: t(`upload.${sent.kind}`) },
+          ...(isAdding
+            ? []
+            : [
+                {
+                  label: t('upload.kindSent'),
+                  value: t(`${isForMore ? 'upload.forMore' : 'upload'}.${sent.kind}`),
+                },
+              ]),
         ]}
       />
       <div
@@ -240,7 +268,7 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
                 {state === 'passed' && compared && <p>{resultOf(t, name, compared, people)}</p>}
                 <Whose file={file} view={view} store={store} people={people} />
                 {/* Without the last one, nothing would be sent. That is "Cancel sending". */}
-                {files.length > 1 && (
+                {files.length > 1 && canChange && (
                   <TextButton
                     label={t('upload.remove', { file: name })}
                     busy={isRemoving || view.answering || view.confirming !== undefined}
@@ -260,7 +288,9 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
               <p data-whose tabIndex={-1} className="rounded-xl bg-needbg px-3 py-2 text-need">
                 {reasonOf(t, file)}
               </p>
-              {file.why !== 'NOT_THEIRS' && <p>{helpFor(t, file, limits.endings, people)}</p>}
+              {!isTimeOver && file.why !== 'NOT_THEIRS' && (
+                <p>{helpFor(t, file, limits.endings, people)}</p>
+              )}
             </li>
           ))}
         </ul>
@@ -280,7 +310,7 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
       )}
       <Notice text={notRemoved && t(`upload.not.${notRemoved.why}`, { file: notRemoved.name })} />
       {/* While a file is missing, "Replace files" does the same. */}
-      {!isAsked && (
+      {!isAsked && canChange && (
         <TextButton
           label={t('upload.cancel.open')}
           busy={view.answering}
@@ -293,6 +323,7 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
         <CancelSending
           practice={practice}
           hours={limits.unsentHours}
+          isTimeOver={isTimeOver}
           onCancel={() => {
             setCancelling(undefined);
             store.cancel(cancelling);

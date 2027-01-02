@@ -179,7 +179,7 @@ class DeadlinesTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, actor_id, subject_id, details) FROM core.history
-        WHERE type LIKE 'REQUEST%' ORDER BY happened_at, ctid\
+        WHERE type LIKE 'REQUEST%' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 
@@ -252,6 +252,14 @@ class DeadlinesTest {
     assertThat(state()).isEqualTo("READY_TO_SEND");
     runAt(end);
     assertThat(state()).isEqualTo("CLOSED NOT_SENT_IN_TIME");
+    // The Patient, who signed it, still waits for records.
+    // Nobody has checked this practice, so somebody phones.
+    assertThat(waitingEmails()).isEmpty();
+    assertThat(
+            helper.asAdministrator(
+                "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+                    .formatted(request)))
+        .containsExactly("PROBLEM");
     // What was signed is kept. How long is for a later story.
     assertThat(momentOf("delete_at")).isEqualTo("none");
     assertThat(entries())
@@ -307,9 +315,14 @@ class DeadlinesTest {
     assertThat(waitingEmails()).hasSize(1);
     move(
         isClosed ? Status.CLOSED : Status.COMPLETE, isClosed ? ClosedReason.CLOSED_BY_STAFF : null);
-    assertThat(waitingEmails()).isEmpty();
+    // Only the Patient hears of it.
+    assertThat(waitingEmails())
+        .containsExactly(
+            "%s WAITING %s".formatted(isClosed ? "PERSON_PROBLEM" : "PERSON_ARRIVED", request));
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isNotEqualTo(INBOX));
   }
 
   /** Before the job has run too. A signature that is too old is never used. */
@@ -412,7 +425,7 @@ class DeadlinesTest {
     signAt("2026-08-31T01:00:00Z");
     move(Status.CLOSED, ClosedReason.WITHDRAWN);
     runAt("2027-02-22T00:00:00Z");
-    assertThat(waitingEmails()).isEmpty();
+    assertThat(waitingEmails()).containsExactly("PERSON_WITHDRAWN WAITING " + request);
     runAt("2027-03-22T00:00:00Z");
     assertThat(state()).isEqualTo("CLOSED WITHDRAWN");
   }
@@ -540,6 +553,8 @@ class DeadlinesTest {
             Map.of(
                 "status",
                 "WAITING_FOR_SIGNATURE",
+                "since",
+                helper.sinceOf(request),
                 "telling",
                 "NOBODY",
                 "pressedBy",

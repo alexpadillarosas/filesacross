@@ -170,7 +170,7 @@ class DirectoryCallTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_id, subject_id, details, practice_id) FROM core.history
-        WHERE type LIKE 'SHARED%' ORDER BY happened_at, ctid\
+        WHERE type LIKE 'SHARED%' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """);
   }
 

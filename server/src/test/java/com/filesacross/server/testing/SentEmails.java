@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Reads what the shared recording sender wrote (Q-13). No test sends a real email. */
@@ -39,6 +40,34 @@ public final class SentEmails {
 
   public static List<Email> all() {
     return in(FOLDER);
+  }
+
+  /**
+   * @param isWanted asked with the ID that the outbox has of it
+   */
+  static List<Email> only(Predicate<String> isWanted) {
+    return files(FOLDER).stream()
+        .filter(file -> isWanted.test(idOf(file)))
+        .map(SentEmails::read)
+        .toList();
+  }
+
+  /** As if these had never been recorded. */
+  static void remove(Predicate<String> isMeant) {
+    for (var file : files(FOLDER)) {
+      if (isMeant.test(idOf(file))) {
+        try {
+          Files.delete(file);
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+    }
+  }
+
+  private static String idOf(Path file) {
+    var name = file.getFileName().toString();
+    return name.substring(0, name.length() - ".txt".length());
   }
 
   /** In no order. */

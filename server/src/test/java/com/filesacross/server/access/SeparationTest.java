@@ -12,6 +12,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
+import com.filesacross.transfers.requests.References;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -58,6 +59,34 @@ class SeparationTest {
     both = practices.add();
     // So that the own practice may show itself to visitors, and send.
     practices.checkCompletely(both.one(), "0255501199");
+    signOnThePage(both.one());
+    signOnThePage(both.other());
+  }
+
+  /** A form from the public page, with an Old Practice that its Patient only wrote. */
+  private void signOnThePage(TwoPractices.Practice practice) {
+    helper.asAdministrator(
+        """
+        WITH pack AS (
+          INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
+            someone_else_signs, form_id, prepared_at, signed_at, practice_id)
+          VALUES (gen_random_uuid(), 'Omar Tamsinworth', '1961-04-23', 'omar@patient.example',
+            false, gen_random_uuid(), '%2$s', '%2$s', '%1$s')
+          RETURNING id, practice_id),
+        typed AS (
+          INSERT INTO transfers.typed_recipient (pack_id, id, name, suburb, practice_id)
+          SELECT id, gen_random_uuid(), '%3$s', 'Parkes', practice_id FROM pack
+          RETURNING pack_id, id, practice_id)
+        INSERT INTO transfers.request (id, pack_id, typed_id, reference, status, status_since,
+          created_at, practice_id)
+        SELECT gen_random_uuid(), pack_id, id, '%4$s', 'NEW_FROM_WEBSITE', '%2$s', '%2$s',
+          practice_id FROM typed\
+        """
+            .formatted(practice.id(), clock.instant(), typedBy(practice), new References().next()));
+  }
+
+  private static String typedBy(TwoPractices.Practice practice) {
+    return "Typed Rooms " + practice.signingPack().toString().substring(24);
   }
 
   @AfterEach
@@ -69,6 +98,11 @@ class SeparationTest {
   @MethodSource("endpoints")
   void whatBelongsToAnotherPracticeDoesNotExist(Endpoints.Endpoint endpoint) {
     var entry = EndpointRegistry.of(endpoint);
+    if (entry.signIn() == SignIn.PAGE_VISITOR) {
+      // So that only the visit of somebody else stands in the way.
+      practices.checkCompletely(both.other(), "0255501188");
+      practices.openPage(both.other());
+    }
     var before = everythingOf(both.other());
     var reached = new ArrayList<Integer>();
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
@@ -174,13 +208,18 @@ class SeparationTest {
             other.note().toString(),
             other.notePress().toString(),
             other.delivery().toString(),
-            other.upload().toString());
+            other.upload().toString(),
+            other.publicPage().toString(),
+            TwoPractices.pageAddressOf(other),
+            typedBy(other));
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -334,13 +373,20 @@ class SeparationTest {
       String role,
       String step) {
     var isOfVisitor = endpoint.path().startsWith("/api/visitor/");
+    var page = isOfVisitor ? practices.openPage(both.one()) : "";
     var cookie =
         isOfVisitor
-            ? "%s=%s; %s"
+            ? "%s=%s; %s; %s; %s"
                 .formatted(
                     SignInHelper.VISITOR,
                     practices.openForm(both.one()),
-                    practices.openLink(both.one()))
+                    practices.openLink(both.one()),
+                    page,
+                    // The same secret for the page that is asked for.
+                    from == null
+                        ? page
+                        : page.replace(
+                            both.one().publicPage().toString(), from.publicPage().toString()))
             : SignInHelper.COOKIE + "=" + practices.sessionOf(both.one(), role, step);
     var host = hostOf(endpoint.path());
     var request =

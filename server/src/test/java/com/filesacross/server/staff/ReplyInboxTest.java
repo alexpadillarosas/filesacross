@@ -266,7 +266,7 @@ class ReplyInboxTest {
                 """
                 SELECT concat_ws(' ', details ->> 'REASON', details ->> 'WRONG_TRIES')
                 FROM core.history WHERE type = 'CODE_REFUSED' AND actor_kind = 'PERSON'
-                  AND subject_id = '%s' ORDER BY ctid\
+                  AND subject_id = '%s' ORDER BY xmin::text::bigint, cmin::text::bigint\
                 """
                     .formatted(inbox)))
         .containsExactly("WRONG 1", "WRONG 2", "WRONG 3", "WRONG 4", "WRONG 5", "TOO_MANY_TRIES");
@@ -735,7 +735,7 @@ class ReplyInboxTest {
             helper.asAdministrator(
                 """
                 SELECT details ->> 'REASON' FROM core.history WHERE type = 'CODE_REFUSED'
-                ORDER BY happened_at, ctid\
+                ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
                 """))
         .containsExactly("WRONG", "WRONG", "WRONG", "TOO_MANY_TRIES", "TOO_OLD", "REPLACED");
   }
@@ -809,7 +809,7 @@ class ReplyInboxTest {
         """
         SELECT concat_ws(' ', actor_id, subject_id, coalesce(details #>> '{REPLY_INBOX,OLD}', '-'),
           '->', coalesce(details #>> '{REPLY_INBOX,NEW}', '-'))
-        FROM core.history WHERE type = '%s' ORDER BY happened_at, ctid\
+        FROM core.history WHERE type = '%s' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(type));
   }

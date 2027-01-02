@@ -5,6 +5,7 @@ import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.files.FilePurpose.Place;
 import com.filesacross.core.files.FileStore;
 import com.filesacross.core.files.UploadStore;
+import com.filesacross.server.architecture.broken.server.files.LocalScanStore;
 import com.filesacross.server.email.RecordingEmailSender;
 import com.filesacross.server.files.LocalFileStore;
 import io.agroal.api.AgroalDataSource;
@@ -30,8 +31,8 @@ import software.amazon.invented.InventedClient;
 
 /**
  * Breaks these rules on purpose: AWS outside the adapters, time without the shared clock,
- * connections of its own, emails without the outbox, files without the vault, and uploads without
- * the one that knows them.
+ * connections of its own, emails without the outbox, files without the vault, the stand-in for
+ * scans, and uploads without the one that knows them.
  */
 public class BrokenServer {
 
@@ -83,6 +84,10 @@ public class BrokenServer {
     new LocalFileStore(Path.of(""), clock).remove(Place.EVIDENCE, name);
     store.lock(Place.EVIDENCE, name);
     return store.read(Place.EVIDENCE, name, 1);
+  }
+
+  Object choosesTheStandInForScans() {
+    return new LocalScanStore();
   }
 
   Object reachesUploadsWithoutTheirKeeper(UploadStore store, UUID name) {

@@ -24,14 +24,21 @@ import java.util.UUID;
  * {@link Grants} makes, it comes by email, opening it never uses it up ({@link LinkVisits} says who
  * has it open), and it goes on when the person who sent it leaves the practice. Its end moves by
  * the time that the practice is suspended meanwhile, or that what the link stands on is held up,
- * which only {@code core.end_with_stops} works out, and can be made later with {@link #extend}. The
- * database has only the hash of its token. {@link LinkKeys} makes the token again when the email is
- * sent.
+ * which only {@code core.end_of_link} works out, and can be moved with {@link #moveEnd}. Once a
+ * Record arrived without one of its files, a link can go on only for adding that, for a time of its
+ * own ({@link #openForAdding}). The database has only the hash of its token. {@link LinkKeys} makes
+ * the token again when the email is sent.
  *
  * <p>Whoever calls this holds the subject.
  */
 @ApplicationScoped
 public class UploadLinks {
+
+  /** SQL: when the time of the grant "g" is over, at a "moment". */
+  public static final String END_SQL =
+      """
+      core.end_of_link(g.made_at, g.expires_at, g.adding_from, g.adding_until, moment, g.basis)\
+      """;
 
   /** Our own tokens are shorter. */
   private static final int LONGEST_TOKEN = 100;
@@ -104,8 +111,8 @@ public class UploadLinks {
    *
    * @param id of its grant, which is no secret
    * @param subject what it is for
-   * @param isOver whether its time is over, or another one took its place, or it isn't possible any
-   *     more
+   * @param isEnded whether another one took its place, or it isn't possible any more
+   * @param isTimeOver whether its time is over, also when it had ended before
    * @param until when its time is or was over, with the time that the practice was suspended or its
    *     basis held up
    * @param stops that time, which is in no stored end
@@ -114,18 +121,35 @@ public class UploadLinks {
    * @param unlockedAt when that was undone the last time, or null
    * @param codesSent so many, ever
    * @param basis as in {@link #make}
+   * @param moves how often its end was moved, ever
+   * @param isForAdding whether it is only for adding missing files. Then its time began later than
+   *     the link, and nobody moves its end
    */
   public record Link(
       UUID id,
       UUID subject,
-      boolean isOver,
+      boolean isEnded,
+      boolean isTimeOver,
       Instant until,
       Duration stops,
       Instant madeAt,
       Instant lockedAt,
       Instant unlockedAt,
       int codesSent,
-      UUID basis) {}
+      UUID basis,
+      int moves,
+      boolean isForAdding) {
+
+    /** For whichever of the two reasons. */
+    public boolean isOver() {
+      return isEnded || isTimeOver;
+    }
+
+    /** When its time is over without what was added, as it is stored. */
+    public Instant storedEnd() {
+      return until.minus(stops);
+    }
+  }
 
   /** Of which practice a link is, whatever became of it. */
   public static Optional<PracticeScope> scopeOf(Transactions transactions, String token) {
@@ -186,10 +210,12 @@ public class UploadLinks {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, subject_id, ended_at IS NOT NULL OR real_end <= moment, real_end, made_at,
-              locked_at, unlocked_at, codes_sent, basis, expires_at
+            SELECT id, subject_id, ended_at IS NOT NULL, real_end <= moment, real_end, made_at,
+              locked_at, unlocked_at, codes_sent, basis, coalesce(adding_until, expires_at),
+              times_extended, adding_from IS NOT NULL
             FROM core.access_grant, (SELECT ?::timestamptz AS moment) now,
-              core.end_with_stops(made_at, expires_at, moment, basis) AS e (real_end)
+              core.end_of_link(made_at, expires_at, adding_from, adding_until, moment, basis)
+                AS e (real_end)
             WHERE purpose = 'UPLOAD' AND\s\
             """
                 + which
@@ -204,19 +230,22 @@ public class UploadLinks {
         if (!answer.next()) {
           return Optional.empty();
         }
-        var until = moment(answer.getObject(4, OffsetDateTime.class));
+        var until = moment(answer.getObject(5, OffsetDateTime.class));
         return Optional.of(
             new Link(
                 answer.getObject(1, UUID.class),
                 answer.getObject(2, UUID.class),
                 answer.getBoolean(3),
+                answer.getBoolean(4),
                 until,
-                Duration.between(moment(answer.getObject(10, OffsetDateTime.class)), until),
-                moment(answer.getObject(5, OffsetDateTime.class)),
+                Duration.between(moment(answer.getObject(11, OffsetDateTime.class)), until),
                 moment(answer.getObject(6, OffsetDateTime.class)),
                 moment(answer.getObject(7, OffsetDateTime.class)),
-                answer.getInt(8),
-                answer.getObject(9, UUID.class)));
+                moment(answer.getObject(8, OffsetDateTime.class)),
+                answer.getInt(9),
+                answer.getObject(10, UUID.class),
+                answer.getInt(12),
+                answer.getBoolean(13)));
       }
     }
   }
@@ -226,16 +255,20 @@ public class UploadLinks {
   }
 
   /**
-   * The same link works until later. Nothing else of it changes: whoever has it open or is
-   * remembered keeps their own end, and one that is locked stays so. The subject and the link are
-   * held.
+   * The same link works until another moment, which is still to come. Nothing else of it changes:
+   * whoever has it open or is remembered keeps their own end, and one that is locked stays so. The
+   * database refuses an earlier end that is less than a week after it was made. The subject and the
+   * link are held.
    *
    * @param link as it was found while it was held
    * @param newEnd with everything that was added for a suspension or a hold until now
    */
-  public void extend(Connection connection, Link link, Instant newEnd) throws SQLException {
-    if (link.isOver() || !newEnd.isAfter(link.until())) {
-      throw new IllegalArgumentException("Only a link that works can get longer");
+  public void moveEnd(Connection connection, Link link, Instant newEnd) throws SQLException {
+    if (link.isForAdding()
+        || link.isOver()
+        || newEnd.equals(link.until())
+        || !newEnd.isAfter(clock.instant())) {
+      throw new IllegalArgumentException("Only the end of a link that works can move");
     }
     try (var change =
         connection.prepareStatement(
@@ -246,6 +279,34 @@ public class UploadLinks {
       // Without that time, which is added whenever it is read.
       change.setObject(1, newEnd.minus(link.stops()).atOffset(ZoneOffset.UTC));
       change.setObject(2, link.id());
+      if (change.executeUpdate() != 1) {
+        throw new IllegalStateException("The link ended while it was held");
+      }
+    }
+  }
+
+  /**
+   * From now on the link is only for adding missing files, until then. This happens once, and the
+   * database refuses it a second time. Whoever has it open or is remembered stays so, and one that
+   * is locked, too. The subject and the link are held.
+   *
+   * @param link as it was found while it was held, also when its time was over
+   * @param until without what is added for a suspension or a hold, which counts from now on
+   */
+  public void openForAdding(Connection connection, Link link, Instant now, Instant until)
+      throws SQLException {
+    if (link.isForAdding() || link.isEnded() || !until.isAfter(now)) {
+      throw new IllegalArgumentException("A link gets time for missing files only once");
+    }
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.access_grant SET adding_from = ?, adding_until = ?
+            WHERE id = ? AND purpose = 'UPLOAD' AND ended_at IS NULL\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setObject(2, until.atOffset(ZoneOffset.UTC));
+      change.setObject(3, link.id());
       if (change.executeUpdate() != 1) {
         throw new IllegalStateException("The link ended while it was held");
       }
@@ -269,7 +330,7 @@ public class UploadLinks {
             """
             SELECT 1 FROM core.access_grant, (SELECT ?::timestamptz AS moment) now
             WHERE id = ? AND subject_id = ? AND purpose = 'UPLOAD' AND ended_at IS NULL
-              AND core.end_with_stops(made_at, expires_at, moment, basis) > moment\
+              AND core.end_of_link(made_at, expires_at, adding_from, adding_until, moment, basis) > moment\
             """)) {
       question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       question.setObject(2, grant);

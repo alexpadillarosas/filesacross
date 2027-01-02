@@ -146,7 +146,7 @@ class ResetTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_id, subject_id, details) FROM core.history
-        WHERE type LIKE '%s' AND practice_id = '%s' ORDER BY happened_at, ctid\
+        WHERE type LIKE '%s' AND practice_id = '%s' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(like, both.one().id()));
   }

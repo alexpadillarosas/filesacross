@@ -80,6 +80,7 @@ final class ArchitectureRules {
         noOtherKindOfEndpoint(root),
         oneWayToSendEmail(root),
         oneWayToFiles(root),
+        nobodyElseUsesTheStandInForScans(root),
         oneWayToUploads(root),
         oneWriterOfRequests(root),
         onlyTheDeletionForgets(root),
@@ -190,8 +191,14 @@ final class ArchitectureRules {
         .allowEmptyShould(true);
   }
 
-  /** Whoever wants to store or read a file asks the vault, which knows what it must be (AD-7). */
+  /**
+   * Whoever wants to store or read a file asks the vault, which knows what it must be (AD-7). The
+   * stand-in for scans on this computer is the one exception, and only to write and read. It takes
+   * the place of a program that isn't Java, and that writes the file itself in production. What the
+   * database says about that file goes through the vault in both.
+   */
   static ArchRule oneWayToFiles(String root) {
+    var standIn = standInForScans(root);
     return noClasses()
         .that()
         .doNotHaveFullyQualifiedName(root + ".core.files.FileVault")
@@ -201,8 +208,27 @@ final class ArchitectureRules {
                 "reach files without the vault",
                 access ->
                     access.getTargetOwner().isAssignableTo(FileStore.class)
-                        && Set.of("add", "read", "remove", "lock")
+                        && (access.getOriginOwner().getFullName().equals(standIn)
+                                ? Set.of("remove", "lock")
+                                : Set.of("add", "read", "remove", "lock"))
                             .contains(access.getTarget().getName())))
+        .allowEmptyShould(true);
+  }
+
+  private static String standInForScans(String root) {
+    return root + ".server.files.LocalScanStore";
+  }
+
+  /** Only the one that chooses it, and it never does in production: UploadStoreProducerTest. */
+  static ArchRule nobodyElseUsesTheStandInForScans(String root) {
+    return noClasses()
+        .that()
+        .doNotHaveFullyQualifiedName(standInForScans(root))
+        .and()
+        .doNotHaveFullyQualifiedName(root + ".server.files.UploadStoreProducer")
+        .should()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName(standInForScans(root))
         .allowEmptyShould(true);
   }
 

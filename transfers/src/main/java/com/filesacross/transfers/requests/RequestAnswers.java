@@ -23,6 +23,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -110,15 +111,16 @@ public class RequestAnswers {
           var held = visits.held(connection, visit, visiting, Action.ANSWER_REQUEST);
           return held.isEmpty()
               ? new AnswerResult.NotOpen()
-              : answer(connection, held.get().request(), kind, reason, press);
+              : answer(connection, held.get(), kind, reason, press);
         });
   }
 
   private AnswerResult answer(
-      Connection connection, UUID request, AnswerKind kind, String reason, UUID press)
+      Connection connection, RequestLinks.Held held, AnswerKind kind, String reason, UUID press)
       throws SQLException {
+    var request = held.request();
     var current = AnswerRows.current(connection, request).orElse(null);
-    var possible = AnswerKind.possibleAt(RequestRows.statusOf(connection, request));
+    var possible = possible(connection, held);
     // First, because Staff can have let it go on since this press was answered.
     var isRepeat = AnswerRows.hasPress(connection, request, press);
     if (isRepeat
@@ -139,6 +141,14 @@ public class RequestAnswers {
       tell(connection, request, id, now);
     }
     return new AnswerResult.Done(kind, AnswerKind.possibleAt(kind.status()));
+  }
+
+  /** None once the time of the link is over: then whoever began can only finish. */
+  static List<AnswerKind> possible(Connection connection, RequestLinks.Held held)
+      throws SQLException {
+    return held.isFinishing()
+        ? List.of()
+        : AnswerKind.possibleAt(RequestRows.statusOf(connection, held.request()));
   }
 
   /** The answer that was just kept counts, too. */
@@ -217,12 +227,17 @@ public class RequestAnswers {
               || RequestRows.isAboutToLeave(connection, request)) {
             return ResumeResult.CHANGED;
           }
-          if (stateOf(connection, request).isOver()) {
+          if (isLinkOver(stateOf(connection, request))) {
             return ResumeResult.LINK_ENDED;
           }
           lifecycle.change(connection, Actor.person(who.person()), request, Status.OPENED, null);
           return ResumeResult.DONE;
         });
+  }
+
+  /** Whoever finishes sends what is there, and needs nobody for that. */
+  private static boolean isLinkOver(LinkState state) {
+    return state.isOver() || state == LinkState.FINISHING;
   }
 
   /** One that is locked or on hold can work again, so it hasn't ended. */

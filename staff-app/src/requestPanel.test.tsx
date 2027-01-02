@@ -782,6 +782,7 @@ describe('what the Map shows', () => {
     ['about to leave', { aboutToLeave: true }],
     ['locked', { locked: true }],
     ['on hold', { onHold: true }],
+    ['that it needs somebody', { needsAction: true }],
     ['the name', { patient: 'Quokka Inventedson-Reed' }],
     ['the suburb', { oldPractice: other }],
   ] as const;
@@ -1194,6 +1195,33 @@ describe('an action that failed when nobody looked', () => {
 });
 
 describe('the signature', () => {
+  it('is said once when it came after the page was loaded again, and leads the keyboard on', async () => {
+    answers = answersIn('toSign');
+    await open();
+    await press(boat('one'));
+    button(words.signing.show.TABLET)?.focus();
+    const before = times(OPEN_ONE);
+    // The Map knows both before the form asks.
+    const renamed = requestIn('toSign', { patient: 'Wombat Corrected' });
+    change('m2', rowOf(renamed));
+    answers[OPEN_ONE] = json(renamed);
+    await pass(15_000);
+    expect(times(OPEN_ONE)).toBe(before + 1);
+    expect(panel()?.textContent).toContain('Wombat Corrected');
+    expect(panel()?.textContent).not.toContain(words.signedForm.news);
+    expect(focused()).toBe(words.signing.show.TABLET);
+    const signed = requestIn('toSend', { patient: 'Wombat Corrected' });
+    change('m3', rowOf(signed));
+    answers[OPEN_ONE] = json(signed);
+    await pass(15_000);
+    expect(panel()?.textContent.split(words.signedForm.news)).toHaveLength(2);
+    expect(focused()).toBe(words.signedForm.save);
+    note().focus();
+    await pass(60_000);
+    expect(panel()?.textContent.split(words.signedForm.news)).toHaveLength(2);
+    expect(document.activeElement).toBe(note());
+  });
+
   it('leads the keyboard on only once', async () => {
     answers = answersIn('toSign');
     await open();
@@ -1249,6 +1277,22 @@ describe('the list in a narrow window', () => {
     await resizeTo(700);
     await press(button('Close'));
     expect(row()).toBe('one');
+  });
+});
+
+describe('an Old Practice that a patient wrote', () => {
+  it('has its own island for each form, and nobody looks for it in the Directory', async () => {
+    const oldPractice = { id: 'typed', name: 'Old Quay Clinic', suburb: 'Geelong' };
+    const other = requestIn('fromWebsite', { id: 'two', pack: 'other', oldPractice });
+    answers[ON_MAP] = map('m1', rowOf(requestIn('fromWebsite')), rowOf(other));
+    await open('/map');
+    await press(document.getElementById('island-other_typed'));
+    expect(window.location.pathname).toBe('/map/old-practice/other_typed');
+    expect(title()).toBe('Old Quay Clinic');
+    expect(panel()?.textContent).toContain(words.directory.asWritten);
+    expect(panel()?.textContent).not.toContain(words.map.island.notFound);
+    expect(inPanel().getAllByRole('listitem')).toHaveLength(1);
+    expect(asked.some(({ what }) => what.includes('directory/entries'))).toBe(false);
   });
 });
 

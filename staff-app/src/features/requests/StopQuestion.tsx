@@ -7,7 +7,9 @@ import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
+import { PersonTold } from './PersonTold';
 import { EffectsAfterSending, SentOthers, wasSent } from './StopSent';
+import { useUndoText } from './useUndoText';
 import { WithoutNames } from './withoutNames';
 
 const CHOICES: readonly CloseChoice[] = [
@@ -41,6 +43,8 @@ export function StopQuestion(props: StopQuestionProps) {
   const { onChoice, onNote, onEnd, onKeep } = props;
   const { t } = useTranslation();
   const isNotBelieved = kind === 'close' && choice === 'NOT_BELIEVED';
+  /** Opening it again brings back everything but the check of the Patient. */
+  const saysCheck = isNotBelieved && Boolean(request.stop?.reopening.to);
   const others = request.stop?.others ?? 0;
   const areHidden = useContext(WithoutNames) !== undefined;
   const { patient, reference, oldPractice } = request;
@@ -68,7 +72,7 @@ export function StopQuestion(props: StopQuestionProps) {
           : t('stop.which', { patient, name: oldPractice.name, reference })}
       </p>
       <p>{t(`stop.${kind}Help`)}</p>
-      <Effects request={request} isNotBelieved={isNotBelieved} />
+      <Effects kind={kind} request={request} isNotBelieved={isNotBelieved} />
       {kind === 'close' && (
         <>
           <Choice
@@ -83,6 +87,9 @@ export function StopQuestion(props: StopQuestionProps) {
             }}
             problem={wrong === 'CHOICE_MISSING' ? t('stop.wrong.CHOICE_MISSING') : undefined}
           />
+          <p aria-live="polite" className={saysCheck ? 'font-semibold' : 'sr-only'}>
+            {saysCheck && t('stop.undoNotBelieved')}
+          </p>
           <p
             aria-live="polite"
             className={isNotBelieved && others > 0 ? 'font-semibold' : 'sr-only'}
@@ -118,23 +125,37 @@ export function StopQuestion(props: StopQuestionProps) {
 }
 
 interface EffectsProps {
+  kind: Ending['kind'];
   request: OpenedRequest;
   /** Then the others don't go on unchanged, which stands below the reason. */
   isNotBelieved: boolean;
 }
 
-function Effects({ request, isNotBelieved }: EffectsProps) {
+function Effects({ kind, request, isNotBelieved }: EffectsProps) {
   const { t } = useTranslation();
+  const undoText = useUndoText();
   const { stop, status } = request;
   if (!stop) {
     return null;
   }
   const { others, keptDays } = stop;
   const isWaiting = status === 'WAITING_FOR_SIGNATURE';
+  // The Old Practice of one that was sent had a link, which the end has stopped or stops.
+  const undo =
+    kind === 'close'
+      ? undoText(stop.reopening, Boolean(request.sent))
+      : t(isWaiting ? 'stop.noUndo' : 'stop.noUndoSigned');
   return (
     <>
-      <p className="font-semibold">{t(isWaiting ? 'stop.noUndo' : 'stop.noUndoSigned')}</p>
-      {wasSent(request) && <EffectsAfterSending request={request} telling={stop.telling} />}
+      <p className="font-semibold">{undo}</p>
+      {/* One that was sent, ended and opened again can have an Old Practice that nobody has told. */}
+      {(wasSent(request) || stop.telling !== 'NOBODY') && (
+        <EffectsAfterSending request={request} telling={stop.telling} />
+      )}
+      <PersonTold
+        told={kind === 'close' ? stop.onClosing : stop.onWithdrawal}
+        about={kind === 'close' ? 'PROBLEM' : 'WITHDRAWN'}
+      />
       <p>
         {isWaiting
           ? t('stop.deleted', { count: keptDays })

@@ -37,7 +37,19 @@ class ContradictionsTest {
     "UPLOAD_SIZE, 500, UPLOAD_SIZE_PER_DAY, 500, true",
     "UPLOAD_SIZE, 501, UPLOAD_SIZE_PER_DAY, 500, false",
     "UPLOAD_FILES, 50, UPLOADS_PER_DAY, 50, true",
-    "UPLOAD_FILES, 51, UPLOADS_PER_DAY, 50, false"
+    "UPLOAD_FILES, 51, UPLOADS_PER_DAY, 50, false",
+    "PAGE_CODES_PER_NETWORK, 40, PAGE_CODES_PER_WIDE_NETWORK, 40, true",
+    "PAGE_CODES_PER_NETWORK, 41, PAGE_CODES_PER_WIDE_NETWORK, 40, false",
+    "PAGE_CODES_PER_WIDE_NETWORK, 100, PAGE_CODES_OF_ALL, 100, true",
+    "PAGE_CODES_PER_WIDE_NETWORK, 101, PAGE_CODES_OF_ALL, 100, false",
+    "PAGE_CODES_PER_PAGE, 100, PAGE_CODES_OF_ALL, 100, true",
+    "PAGE_CODES_PER_PAGE, 101, PAGE_CODES_OF_ALL, 100, false",
+    "PAGE_CODES_PER_ADDRESS, 3, PAGE_CODES_PER_ADDRESS_PER_DAY, 3, true",
+    "PAGE_CODES_PER_ADDRESS, 4, PAGE_CODES_PER_ADDRESS_PER_DAY, 3, false",
+    "WRONG_PAGE_CODES_BY_NETWORK, 20, WRONG_PAGE_CODES_BY_WIDE_NETWORK, 20, true",
+    "WRONG_PAGE_CODES_BY_NETWORK, 21, WRONG_PAGE_CODES_BY_WIDE_NETWORK, 20, false",
+    "PAGE_CODE, 15, PHONE_IDLE, 15, true",
+    "PAGE_CODE, 16, PHONE_IDLE, 15, false"
   })
   void onlyWhatMakesSenseFits(Setting one, int value, Setting other, int otherValue, boolean fits) {
     assertThat(Contradictions.fit(one, value, other, otherValue)).isEqualTo(fits);
@@ -68,6 +80,6 @@ class ContradictionsTest {
   void mostSettingsHaveNoPartner() {
     assertThat(Arrays.stream(Setting.values()))
         .filteredOn(setting -> !Contradictions.partnersOf(setting).isEmpty())
-        .hasSize(19);
+        .hasSize(28);
   }
 }

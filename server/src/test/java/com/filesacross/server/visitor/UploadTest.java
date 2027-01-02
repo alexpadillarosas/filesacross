@@ -290,7 +290,7 @@ class UploadTest {
     return helper.asAdministrator(
         """
         SELECT concat_ws(' ', type, actor_kind, details) FROM core.history
-        WHERE subject_id = '%s' ORDER BY happened_at, ctid\
+        WHERE subject_id = '%s' ORDER BY happened_at, xmin::text::bigint, cmin::text::bigint\
         """
             .formatted(opened.request()));
   }
@@ -1368,7 +1368,7 @@ class UploadTest {
         TwoPractices.MARKED,
         "HOLD",
         "UPDATE core.access_grant SET ended_at = now(), end_reason = 'REPLACED' WHERE purpose = 'UPLOAD'",
-        SignInHelper.endingLink());
+        SignInHelper.endedLink());
   }
 
   /** Suspended, locked, on hold or over: nothing goes on, and nothing goes away early. */

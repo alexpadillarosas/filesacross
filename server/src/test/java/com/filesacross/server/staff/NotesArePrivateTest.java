@@ -15,6 +15,7 @@ import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.OutsideFiles;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -62,6 +63,7 @@ class NotesArePrivateTest {
   @Inject TwoPractices practices;
   @Inject OpenedRequests requests;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Transactions transactions;
   @Inject OutsideWork outside;
 
@@ -372,11 +374,12 @@ class NotesArePrivateTest {
         .doesNotContain(ofDeletion[6]);
   }
 
-  /** The email to the Old Practice, and what its browser gets from then on. */
+  /** The emails to the Old Practice and the Patient, and what its browser gets from then on. */
   private List<String> endOf(String kind) {
     SentEmails.clear();
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {
@@ -390,10 +393,13 @@ class NotesArePrivateTest {
         .statusCode(204);
     emails.sendDue();
     outside.runDue();
-    assertThat(SentEmails.all()).hasSize(1);
-    var email = SentEmails.all().getFirst();
+    // To the Old Practice and to the Patient.
+    assertThat(SentEmails.all()).hasSize(2);
+    var email = people.others().getFirst();
+    var toPatient = people.left().getFirst();
     return Stream.of(
             email.subject() + "\n" + email.text(),
+            toPatient.subject() + "\n" + toPatient.text(),
             whole(opened.reopen()),
             whole(opened.call("GET", "", null)),
             whole(opened.post("/request", null)),
