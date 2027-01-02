@@ -361,7 +361,7 @@ public class PaperForms {
     return run(
         scope,
         connection -> {
-          var again = asked;
+          var again = compare(connection, who, request, typed);
           return again.instead() == null
               ? finish(connection, who, request, again, copy)
               : again.instead();
