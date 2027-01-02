@@ -540,7 +540,7 @@ public class PaperForms {
     // Of an older version, its number is what is wrong.
     if (newest.isPresent()
         && Integer.valueOf(newest.get().number()).equals(version)
-        && false) {
+        && day.isBefore(LocalDate.ofInstant(newest.get().firstAt(), zone))) {
       return Optional.of(WrongPaper.DATE_BEFORE_PRINT);
     }
     var sendBy =

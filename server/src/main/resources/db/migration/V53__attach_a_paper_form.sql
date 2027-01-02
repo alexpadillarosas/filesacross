@@ -161,8 +161,6 @@ CREATE FUNCTION transfers.check_paper_form() RETURNS trigger
     END IF;
     RETURN NEW;
   END $$;
-CREATE TRIGGER check_paper_form AFTER INSERT ON transfers.paper_form
-  FOR EACH ROW EXECUTE FUNCTION transfers.check_paper_form();
 
 -- As in V23, and never for a Request that has a form on paper.
 CREATE OR REPLACE FUNCTION transfers.check_signed_recipient() RETURNS trigger
