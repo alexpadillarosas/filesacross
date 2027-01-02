@@ -344,6 +344,15 @@ class RequestListTest {
     assertThat(ok(open(id)).getInt("days")).isEqualTo(days);
   }
 
+  /** The page waits for the signature as long as there is no form, and a null would be one. */
+  @Test
+  void aRequestThatNobodySignedHasNoSignedForm() {
+    var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
+    assertThat(ok(open(id)).getMap(""))
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .doesNotContainKeys("signedForm", "confirmed");
+  }
+
   @Test
   void theDaysCountFromThePresentStatus() {
     var id = addOne(PATIENT, null, "2026-12-01T01:00:00Z");

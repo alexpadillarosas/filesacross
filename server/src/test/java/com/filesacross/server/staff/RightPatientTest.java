@@ -218,6 +218,8 @@ class RightPatientTest {
     assertThat(page.getMap("received")).isNull();
     assertThat(page.getString("confirmed.by")).isNotBlank();
     assertThat(page.getString("confirmed.at")).isNotBlank();
+    helper.asAdministrator("UPDATE core.person SET name = NULL");
+    assertThat(all.page().getMap("confirmed")).containsOnlyKeys("at");
   }
 
   /** ROUNDS: what came at another time goes too, and each has its entry for a restore. */
