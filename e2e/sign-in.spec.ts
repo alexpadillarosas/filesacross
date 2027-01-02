@@ -732,7 +732,8 @@ for (const [colorScheme, option, abn] of [
     context,
     browser,
   }) => {
-    test.setTimeout(540_000);
+    // It is long, and a busy computer needs 6 to 9 minutes for it. Each step has its own, short limit.
+    test.setTimeout(840_000);
     const complaints: string[] = [];
     page.on('console', (message) => complaints.push(message.text()));
     page.on('pageerror', (error) => complaints.push(error.message));
