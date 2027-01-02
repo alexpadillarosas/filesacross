@@ -12,10 +12,10 @@ public sealed interface SignedWith {
 
   /** Null when nobody signed it here, or nothing says how. */
   static SignedWith of(SigningPack pack, SigningPack.Request request) {
-    if (request.paper() != null) {
-      return new Paper(request.paper());
+    if (pack.signedForm() != null) {
+      return new Screen(pack.signedForm());
     }
-    return pack.signedForm() == null ? null : new Screen(pack.signedForm());
+    return request.paper() == null ? null : new Paper(request.paper());
   }
 
   /** Whoever signed for the Patient, or null when that isn't known, or the Patient signed. */
