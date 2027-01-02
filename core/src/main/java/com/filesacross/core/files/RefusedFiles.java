@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * What is left of files that weren't accepted: their names and the reasons, for whoever sent them
@@ -63,7 +64,8 @@ public final class RefusedFiles {
       change.setString(3, file.name());
       change.setLong(4, file.size());
       change.setString(5, why.name());
-      change.setString(6, inner);
+      // Only whoever sends Records is asked to look for the one in it.
+      change.setString(6, file.isRecord() ? inner : null);
       change.setObject(7, now.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
@@ -321,19 +323,30 @@ public final class RefusedFiles {
    */
   public static SortedMap<RefusedWhy, Integer> waitForStaff(Connection connection, UUID subject)
       throws SQLException {
-    try (var question =
-        connection.prepareStatement(
-            """
-            SELECT why FROM core.refused_file
-            WHERE subject_id = ? AND why = ANY (?) AND left_out_at IS NULL AND %s\
-            """
-                .formatted(COUNTS))) {
+    try (var question = connection.prepareStatement(reasonsForStaff("?"))) {
       question.setObject(1, subject);
-      question.setArray(2, aboutAnother(connection));
       try (var answer = question.executeQuery()) {
         return count(answer);
       }
     }
+  }
+
+  /**
+   * SQL: the reasons of those of {@link #waitForStaff}, one for each file, for a list.
+   *
+   * @param subject as SQL
+   */
+  public static String reasonsForStaff(String subject) {
+    return """
+    SELECT why FROM core.refused_file
+    WHERE subject_id = %s AND why IN (%s) AND left_out_at IS NULL AND %s\
+    """
+        .formatted(
+            subject,
+            RefusedWhy.ABOUT_ANOTHER.stream()
+                .map(why -> "'" + why + "'")
+                .collect(Collectors.joining(", ")),
+            COUNTS);
   }
 
   /**

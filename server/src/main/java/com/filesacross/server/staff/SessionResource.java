@@ -231,6 +231,7 @@ public class SessionResource {
               false);
       case Caller.Visitor _,
           Caller.GrantHolder _,
+          Caller.PageVisitor _,
           Caller.Helper _,
           Caller.FormerHelper _,
           Caller.ServerCommand _,

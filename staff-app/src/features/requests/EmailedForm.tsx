@@ -9,6 +9,7 @@ import { News } from '../../shared/News';
 import { Problem } from '../../shared/Problem';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { unlessSigned } from './unlessSigned';
 
 interface EmailedFormProps {
   practice: string;
@@ -22,6 +23,8 @@ interface EmailedFormProps {
   /** There is a newer one, so the page is loaded again. */
   onEmailed: () => void;
   someoneElseSigns: boolean;
+  /** A part of the form is signed, so nobody can change it any more. */
+  isFrozen: boolean;
   isPatientChecked: boolean;
   progress: FormProgress;
   /** Asks the server again how it stands. */
@@ -36,7 +39,7 @@ type Outcome =
 /** Whoever can't come to the practice gets a link, and signs at home. */
 export function EmailedForm(props: EmailedFormProps) {
   const { practice, pack, email, patientEmail, someoneElseSigns, isPatientChecked } = props;
-  const { lastEmail, onEmailed, progress, onChanged, onSessionChanged } = props;
+  const { isFrozen, lastEmail, onEmailed, progress, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
   const limitText = useLimitText('emailForm.limit');
   /** Until somebody types, it is the last address, or that of the Patient when they sign. */
@@ -107,6 +110,7 @@ export function EmailedForm(props: EmailedFormProps) {
         emailed={emailed}
         address={last?.address}
         needsCorrecting={Boolean(progress.correction)}
+        isFrozen={isFrozen}
       />
       <p className="text-soft">{t('emailForm.phone')}</p>
       {!isPatientChecked && (
@@ -136,7 +140,7 @@ export function EmailedForm(props: EmailedFormProps) {
           outcome &&
           (outcome.result === 'limit'
             ? limitText(outcome)
-            : t(`emailForm.refused.${outcome.result}`))
+            : t(`emailForm.refused.${unlessSigned(outcome.result, isFrozen)}`))
         }
       />
     </div>
@@ -149,14 +153,18 @@ interface LastEmailProps {
   address: string | undefined;
   /** What whoever read the form said is still wrong. */
   needsCorrecting: boolean;
+  isFrozen: boolean;
 }
 
 /** What became of the last one. Never a code, also when the server knows more than this page. */
-function LastEmail({ emailed, address, needsCorrecting }: LastEmailProps) {
+function LastEmail({ emailed, address, needsCorrecting, isFrozen }: LastEmailProps) {
   const { t, i18n } = useTranslation();
   const momentText = useMomentText();
   const isCorrected = emailed?.state === 'RETURNED' && !needsCorrecting;
-  const state = `emailForm.state.${isCorrected ? 'RETURNED_BEFORE' : (emailed?.state ?? '')}`;
+  const known = isCorrected ? 'RETURNED_BEFORE' : (emailed?.state ?? '');
+  // Once nobody can correct anything, something else helps.
+  const stuck = `emailForm.stuck.${known}`;
+  const state = isFrozen && i18n.exists(stuck) ? stuck : `emailForm.state.${known}`;
   const problem = `emailForm.problem.${emailed?.problem ?? ''}`;
   const day = emailed && longDate(emailed.until, i18n.language);
   return (

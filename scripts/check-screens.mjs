@@ -61,9 +61,12 @@ export const missingScreens = (folder, titles) =>
     }),
   );
 
+const FORM = 'secure-app/src/i18n/public-form.en-AU';
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const titles = ['staff-app', 'secure-app'].flatMap((app) =>
-    titlesIn(JSON.parse(readFileSync(`${app}/src/i18n/en-AU.json`, 'utf8'))),
+  // The form of the public page has its own words, which only that page loads.
+  const titles = ['staff-app/src/i18n/en-AU', 'secure-app/src/i18n/en-AU', FORM].flatMap((words) =>
+    titlesIn(JSON.parse(readFileSync(`${words}.json`, 'utf8'))),
   );
   const missing = missingScreens(process.argv[2] ?? '', titles);
   if (missing.length > 0) {

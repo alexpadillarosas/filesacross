@@ -10,7 +10,8 @@ public enum SettingGroup {
   SENDING,
   LINKS,
   OLD_PRACTICES,
-  UPLOADS;
+  UPLOADS,
+  PUBLIC_PAGES;
 
   public static SettingGroup of(Setting setting) {
     return switch (setting) {
@@ -45,7 +46,9 @@ public enum SettingGroup {
           SIGNING_WARNING,
           EMAILED_FORM,
           FORM_EMAILS_PER_DAY,
-          FORM_EMAILS_PER_PRACTICE ->
+          FORM_EMAILS_PER_PRACTICE,
+          PAPER_SIZE,
+          PAPER_SCANS_PER_DAY ->
           SIGNING;
       case RECIPIENTS_PER_FORM,
           NEW_REQUESTS_PER_DAY,
@@ -55,10 +58,15 @@ public enum SettingGroup {
           REQUEST_WARNING,
           UNSIGNED_REQUEST_KEPT,
           OPEN_LIST_REFRESH,
-          NOTES_PER_DAY ->
+          NOTES_PER_DAY,
+          DOWNLOADS_PER_DAY,
+          UNCONFIRMED_RECORD,
+          UNCONFIRMED_WARNING,
+          UNCONFIRMED_LAST_WARNING ->
           REQUESTS;
       case TIME_TO_UNDO,
           SENDINGS_PER_DAY,
+          SENT_PER_DAY,
           UPLOAD_LINK,
           NO_USB_STICKS,
           REMINDER_INTERVAL,
@@ -68,7 +76,11 @@ public enum SettingGroup {
           LATEST_CHOSEN_REMINDER,
           LINK_AFTER_PAUSE,
           LONGEST_LINK,
-          DATE_CHANGES_PER_DAY ->
+          DATE_CHANGES_PER_DAY,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING,
+          NOT_OPENED_CALL,
+          LATEST_CALL_AGAIN ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,
@@ -82,7 +94,10 @@ public enum SettingGroup {
           UNFINISHED_FILES,
           WHO_MAY_CONFIRM,
           CHANGE_REMINDER,
-          CHANGE_TIME_OUT ->
+          CHANGE_TIME_OUT,
+          PAGE_SEARCHES_PER_BROWSER,
+          PAGE_SEARCHES_PER_NETWORK,
+          PAGE_SEARCHES_PER_WIDE_NETWORK ->
           OLD_PRACTICES;
       case UPLOAD_SIZE,
           UPLOAD_FILES,
@@ -108,6 +123,19 @@ public enum SettingGroup {
           SEARCHED_PAGES,
           SEARCHED_LETTERS ->
           UPLOADS;
+      case PAGE_CODE,
+          PAGE_CODES_PER_BROWSER,
+          PAGE_CODES_PER_NETWORK,
+          PAGE_CODES_PER_WIDE_NETWORK,
+          PAGE_CODES_PER_PAGE,
+          PAGE_CODES_OF_ALL,
+          PAGE_CODES_PER_ADDRESS,
+          PAGE_CODES_PER_ADDRESS_PER_DAY,
+          WRONG_PAGE_CODES,
+          WRONG_PAGE_CODES_BY_NETWORK,
+          WRONG_PAGE_CODES_BY_WIDE_NETWORK,
+          PAGE_CODE_BLOCK ->
+          PUBLIC_PAGES;
     };
   }
 }

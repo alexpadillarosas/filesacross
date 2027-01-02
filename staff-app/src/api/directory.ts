@@ -7,6 +7,13 @@ type Schemas = components['schemas'];
 /** An entry of the Directory, which all practices share. It doesn't say who added it. */
 export type OldPractice = Schemas['OldPractice'];
 
+/** The one of a Request. Without a state, a patient typed it, and it isn't in the Directory. */
+export type AskedOldPractice = Schemas['AskedOldPractice'];
+
+/** What isn't there can also come as nothing. */
+export const isInDirectory = (one: AskedOldPractice): one is OldPractice =>
+  one.state != null && one.phone != null && one.listing != null;
+
 /** As it was typed. */
 export interface OldPracticeForm {
   name: string;

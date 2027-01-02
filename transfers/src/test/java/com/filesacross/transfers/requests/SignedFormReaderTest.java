@@ -29,7 +29,9 @@ import org.w3c.dom.Node;
  * The copy for one Old Practice. The files beside this test are stored forms with invented facts.
  * The code of three commits wrote them, and not this one: 5bb6325 and 7f203a2 for the first version
  * of the words, with which only the Patient could sign, and ab5cf6c for the second. There is one
- * for each way to sign. They never change: when the writer does, the reader must still know them.
+ * for each way to sign. Story 7.3 wrote those of the third, also for Old Practices that somebody
+ * typed, which have no state. They never change: when the writer does, the reader must still know
+ * them.
  */
 class SignedFormReaderTest {
 
@@ -55,7 +57,26 @@ class SignedFormReaderTest {
         "2-other-drawn",
         // Under 18, which the form says.
         "2-child-parent",
-        "2-child-alone");
+        "2-child-alone",
+        "3-patient-drawn",
+        "3-patient-typed",
+        "3-helper-drawn",
+        "3-helper-typed",
+        "3-parent",
+        "3-parent-typed",
+        "3-guardian",
+        "3-guardian-typed",
+        "3-attorney",
+        "3-attorney-typed",
+        "3-other",
+        "3-other-drawn",
+        "3-child-parent",
+        "3-child-alone",
+        // With Old Practices that somebody typed.
+        "3-patient-as-typed",
+        "3-helper-as-typed",
+        "3-parent-as-typed",
+        "3-patient-on-public-page");
   }
 
   /** Whoever adds a version adds its forms, also those that nobody signs with later. */
@@ -70,8 +91,22 @@ class SignedFormReaderTest {
           .anyMatch(form -> form.contains("Drawn on the screen"))
           .anyMatch(form -> form.contains("Name typed"));
     }
-    assertThat(form("2-child-parent")).contains("is under 18");
-    assertThat(form("2-child-alone")).contains("is under 18");
+    for (var version : List.of("2", "3")) {
+      assertThat(form(version + "-child-parent")).contains("is under 18");
+      assertThat(form(version + "-child-alone")).contains("is under 18");
+    }
+    for (var who : List.of("patient", "helper", "parent")) {
+      assertThat(form("3-%s-as-typed".formatted(who))).contains("in Dubbo for a copy");
+    }
+    assertThat(form("3-patient-on-public-page")).contains("practice's public page");
+    // Each way to sign that one version has, the next one has too.
+    assertThat(forms().filter(name -> name.startsWith("3-")).map(name -> name.substring(2)))
+        .containsAll(
+            forms().filter(name -> name.startsWith("2-")).map(name -> name.substring(2)).toList());
+    // Whoever signs for somebody else signs with their own name.
+    assertThat(form("3-parent-as-typed"))
+        .contains("<b>Typed name</b><br />Kim Signer</p>")
+        .doesNotContain("<b>Typed name</b><br />Zo");
   }
 
   private static UUID id(String end) {
@@ -232,7 +267,7 @@ class SignedFormReaderTest {
         "<b>Name</b><br />|<b>Name of the patient</b><br />",
         "05.678Z|05.6780Z",
         "05.678Z|05",
-        "</b><br />2</p>|</b><br />3</p>",
+        "</b><br />2</p>|</b><br />4</p>",
         "</b><br />2</p>|</b><br />02</p>",
         "</b><br />2</p>|</b><br />0</p>",
         "0000000000ff|0000000000fe",

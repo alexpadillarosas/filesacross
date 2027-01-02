@@ -15,9 +15,19 @@ import {
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
+import { draw, drawLine } from './drawing';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open, type Mode } from './screens';
-import { expectHeading, fromDatabase, inDatabase, inEmailTo, secret, STAFF, tabTo } from './steps';
+import {
+  expectHeading,
+  fromDatabase,
+  inDatabase,
+  inEmailTo,
+  openTab,
+  secret,
+  STAFF,
+  tabTo,
+} from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */
@@ -146,8 +156,7 @@ async function expectNothingLeft(context: BrowserContext, page: Page, about: str
       await expect(page.locator('body')).not.toContainText(fact);
     }
   }
-  const second = await context.newPage();
-  await second.goto(TABLET);
+  const second = await openTab(context, TABLET);
   await expectHeading(second, NEUTRAL);
   await second.close();
 }
@@ -181,54 +190,6 @@ async function expectInside(page: Page, dialog: Locator) {
   if (size) {
     await page.setViewportSize(size);
   }
-}
-
-/** A line in the box, from point to point, as parts of its width and height. One point is a dot. */
-async function drawLine(page: Page, line: readonly (readonly [number, number])[]) {
-  const pad = page.getByRole('img', { name: /box/ });
-  await pad.scrollIntoViewIfNeeded();
-  if (page.context().browser()?.browserType().name() === 'webkit') {
-    // The mouse of Playwright's WebKit misses its targets on some Macs.
-    await pad.evaluate((element, points) => {
-      const { left, top, width, height } = element.getBoundingClientRect();
-      element.setPointerCapture = () => undefined;
-      const send = (type: string, [x, y]: readonly [number, number] = [0, 0]) =>
-        element.dispatchEvent(
-          new PointerEvent(type, {
-            ...{ bubbles: true, pointerId: 1, isPrimary: true, button: 0 },
-            ...{ clientX: left + x * width, clientY: top + y * height },
-          }),
-        );
-      send('pointerdown', points[0]);
-      points.slice(1).forEach((point) => send('pointermove', point));
-      send('pointerup', points.at(-1));
-    }, line);
-    return;
-  }
-  const box = await pad.boundingBox();
-  const move = ([x, y]: readonly [number, number]) =>
-    page.mouse.move((box?.x ?? 0) + x * (box?.width ?? 0), (box?.y ?? 0) + y * (box?.height ?? 0), {
-      steps: 5,
-    });
-  for (const [place, point] of line.entries()) {
-    await move(point);
-    if (place === 0) {
-      await page.mouse.down();
-    }
-  }
-  await page.mouse.up();
-}
-
-/** In two lines. */
-async function draw(page: Page) {
-  await drawLine(page, [
-    [0.1, 0.7],
-    [0.5, 0.2],
-  ]);
-  await drawLine(page, [
-    [0.3, 0.3],
-    [0.8, 0.6],
-  ]);
 }
 
 /** The file that Staff save, as anybody can open it later: without our program. */
@@ -953,8 +914,7 @@ for (const mode of MODES) {
     });
 
     await test.step('the same address again in this browser asks for the date again', async () => {
-      const second = await tablet.context.newPage();
-      await second.goto(address);
+      const second = await openTab(tablet.context, address);
       await expectHeading(second, BIRTH);
       await expectHeading(page, BIRTH);
       await second.close();
@@ -1784,7 +1744,11 @@ const END = 'End this Request';
 const WITHDRAW = 'Withdraw it, because the patient changed their mind';
 const CLOSE = 'Close it for another reason';
 const KEEP = 'Keep it as it is';
+const REOPEN = 'Open this Request again';
 const NO_UNDO = "You can't undo this. If the Request is needed after all, prepare a new one.";
+/** Only what is closed can be opened again. */
+const UNDO =
+  'You can open it again until it is deleted, but not once the form is signed for the others.';
 
 for (const mode of MODES) {
   // Once on each device.
@@ -1828,7 +1792,7 @@ for (const mode of MODES) {
       await expect(button(staff, WITHDRAW)).toBeFocused();
       await button(staff, CLOSE).press('Enter');
       await expect(heading('Close this Request?')).toBeFocused();
-      await expect(staff.getByText(NO_UNDO, { exact: true })).toBeVisible();
+      await expect(staff.getByText(UNDO, { exact: true })).toBeVisible();
       await expect(staff.getByText(/30 days after it ends, it is deleted for good/)).toBeVisible();
       await expectReadableWhenNarrow(staff);
       await button(staff, KEEP).press('Enter');
@@ -1867,6 +1831,10 @@ for (const mode of MODES) {
         staff.getByText('The Request ended. Closed by your practice: Another reason.'),
       ).toBeVisible();
       await expect(heading(END)).toHaveCount(0);
+      await expect(heading(REOPEN)).toBeVisible();
+      await expect(
+        staff.getByText(/^The same form is still waiting for a signature/),
+      ).toBeVisible();
       await expectScreen(staff, 'Request', mode);
       await expect(page.getByText('The staff changed something on this form.')).toBeVisible();
       await expect(page.getByText(platypus)).toHaveCount(0);
@@ -1891,6 +1859,17 @@ for (const mode of MODES) {
       await expectScreen(page, 'This form is closed', mode);
       await expect(page.getByText('Nothing was signed. Please speak to the staff.')).toBeVisible();
       await expectNothingLeft(tablet.context, page, about);
+      // What a patient withdrew is never opened again.
+      await expect(heading("This Request can't be opened again")).toBeVisible();
+      await expect(button(staff, 'Open it again')).toHaveCount(0);
+    });
+
+    await test.step('once the form is signed, the one that is closed stays closed', async () => {
+      inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}'`);
+      await staff.goto(`${STAFF}/requests/${pack.request}`);
+      await expect(staff.getByText(/^It was closed before the form was signed/)).toBeVisible();
+      await expect(button(staff, 'Open it again')).toHaveCount(0);
+      await expectScreen(staff, 'Request', mode);
     });
 
     await end();
@@ -1906,18 +1885,21 @@ for (const mode of MODES) {
     const says = (name: string) => question(name).locator(':scope > p:not(:empty)');
     /** The patient, the Old Practice and the Reference. */
     const which = /^.+, .+, [2-9A-Z]{3}-[2-9A-Z]{3}$/;
+    const noUndo =
+      "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.";
     const signed = [
-      "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
       'This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.',
       'The same signature is for 1 other Request too. That one goes on unchanged.',
     ];
 
     await test.step('it changes while the question is open', async () => {
       await button(staff, CLOSE).press('Enter');
-      await expect(says('Close this Request?').nth(2)).toHaveText(NO_UNDO);
+      await expect(says('Close this Request?').nth(2)).toHaveText(UNDO);
       await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
       inDatabase(
         `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
+          ' INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id) SELECT pack_id,' +
+          ` entry_id, practice_id FROM transfers.request WHERE pack_id = '${pack.id}';` +
           ` UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE pack_id = '${pack.id}'`,
       );
       await button(staff, 'Close this Request').press('Enter');
@@ -1937,6 +1919,7 @@ for (const mode of MODES) {
       await expect(says('Withdraw this Request?')).toHaveText([
         which,
         "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
+        noUndo,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);
@@ -1945,6 +1928,7 @@ for (const mode of MODES) {
       await expect(says('Close this Request?')).toHaveText([
         which,
         'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
+        /^You can open it again before \d+ \w+ \d{4}, without a new signature\.$/,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);

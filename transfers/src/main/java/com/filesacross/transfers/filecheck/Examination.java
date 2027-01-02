@@ -106,7 +106,7 @@ final class Examination {
       }
       case XML -> new XmlLook(this, unpacking, comparison).look(file, attached(depth));
       case PNG, JPG, TIFF -> {
-        PictureLook.look(file, kind);
+        PictureLook.look(file, kind, limits.dots());
         if (comparison != null) {
           comparison.add(Compared.NOT_READABLE);
         }

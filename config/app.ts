@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin, type UserConfig } from 'vite';
-import { STAFF_HEADERS, visitorHeaders } from './page-headers.ts';
+import { staffHeaders, visitorHeaders } from './page-headers.ts';
 import { portOf, readOrigin } from './origin.ts';
 import { requestLog } from './request-log.ts';
 
@@ -18,7 +18,7 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
     // As the production web proxy sends them with a page, which no browser may keep (Q-51).
     const headers = {
       ...(originSetting === 'FILESACROSS_STAFF_ORIGIN'
-        ? STAFF_HEADERS
+        ? staffHeaders(process.env.RECORDS_ADDRESS, process.env.INCOMING_ADDRESS)
         : visitorHeaders(process.env.INCOMING_ADDRESS)),
       'Cache-Control': 'no-store',
     };

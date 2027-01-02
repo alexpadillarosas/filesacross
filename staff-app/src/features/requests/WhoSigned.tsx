@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { recordPaperSignerCheck } from '../../api/paperForms';
 import {
   recordSignerCheck,
   type SignedForm,
@@ -24,7 +25,9 @@ interface WhoSignedProps {
   pack: string;
   /** Of whoever is signed in. */
   email: string;
-  signed: SignedForm;
+  signed: Pick<SignedForm, 'helper' | 'signer' | 'check' | 'canCheck'>;
+  /** The only Request that was signed like this, when that was on paper. */
+  onPaper?: string;
   /** Then there is nothing to check any more. */
   isEnded: boolean;
   /** What the server has just recorded. */
@@ -80,7 +83,7 @@ type Outcome =
 
 /** What Staff saw. It never holds a copy or the number of a document. */
 function Check(props: WhoSignedProps) {
-  const { practice, pack, email, signed, isEnded, reload } = props;
+  const { practice, pack, email, signed, onPaper, isEnded, reload } = props;
   const { onChecked, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
@@ -107,12 +110,10 @@ function Check(props: WhoSignedProps) {
     setOutcome(undefined);
     setSaved(false);
     setAgain(false);
-    const answer = await recordSignerCheck(
-      practice,
-      pack,
-      email,
-      check?.version ?? 0,
-      typed ?? '',
+    const answer = await (
+      onPaper === undefined
+        ? recordSignerCheck(practice, pack, email, check?.version ?? 0, typed ?? '')
+        : recordPaperSignerCheck(practice, onPaper, email, check?.version ?? 0, typed ?? '')
     ).catch(() => ({ result: 'failed' }) as const);
     setBusy(false);
     switch (answer.result) {

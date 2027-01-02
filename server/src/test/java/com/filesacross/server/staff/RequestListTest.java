@@ -81,10 +81,14 @@ class RequestListTest {
     signInAgain();
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
   }
@@ -302,7 +306,15 @@ class RequestListTest {
             "rejected",
             "twice",
             "pausedUntil",
-            "askedOn")
+            "askedOn",
+            "linkEndsOn",
+            "linkOver",
+            "callAgainOn",
+            "needsAction")
+        .containsEntry("callAgainOn", null)
+        .containsEntry("needsAction", false)
+        .containsEntry("linkEndsOn", null)
+        .containsEntry("linkOver", null)
         .containsEntry("askedOn", null)
         .containsEntry("pausedUntil", null)
         .containsEntry("twice", null)
@@ -446,6 +458,8 @@ class RequestListTest {
         2000,
         "CASE WHEN n % 3 = 0 THEN DATE '2026-12-20' + n % 10 END",
         "TIMESTAMPTZ '2026-12-20T01:00:00.123456Z' - n % 7 * interval '1 microsecond'");
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
     var all = ids("true");
     assertThat(everyPart("OPEN", () -> {})).hasSize(2000).containsExactlyInAnyOrderElementsOf(all);
 
@@ -739,7 +753,11 @@ class RequestListTest {
             HistoryEvent.PRACTICE_SUSPENDED,
             HistoryEvent.PRACTICE_SUSPENSION_ENDED,
             HistoryEvent.NEW_REQUESTS_STOPPED,
-            HistoryEvent.NEW_REQUESTS_ALLOWED);
+            HistoryEvent.NEW_REQUESTS_ALLOWED,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_ON,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_OFF,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_ADDED,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_REFUSED);
     assertThat(
             Stream.concat(
                 notAboutRequests.map(Enum::name), Stream.of(RequestEvent.values()).map(Enum::name)))
@@ -850,7 +868,10 @@ class RequestListTest {
   void onlyAPracticeAdminSeesWhoOpenedARequest() {
     var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
     var ofStaff = open(id);
-    assertThat(ofStaff.asString()).doesNotContainIgnoringCase("view").doesNotContain("opening");
+    // Only the name of the field that says whether it can be opened again has these letters.
+    assertThat(ofStaff.asString().replace("\"reopening\":", ""))
+        .doesNotContainIgnoringCase("view")
+        .doesNotContain("opening");
     assertThat(ofStaff.jsonPath().getMap("").keySet())
         .isEqualTo(
             ok(postIn(ofAdmin, path(id + "/open"), page(newPage(), admin))).getMap("").keySet());
@@ -1233,8 +1254,11 @@ class RequestListTest {
     } finally {
       helper.asAdministrator(
           "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-              + " transfers.delivery, transfers.file_confirmation,"
+              + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
               + " transfers.request_note, transfers.request_note_deletion,"
+              + " transfers.call_again, transfers.patient_call,"
+              + " transfers.files_asked,"
+              + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);

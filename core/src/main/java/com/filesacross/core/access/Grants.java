@@ -72,7 +72,11 @@ public class Grants {
     /** By the visitor, who did what it was for. */
     SIGNED,
     /** What the visitor would see is something else now. Only for a link that was emailed. */
-    CHANGED
+    CHANGED,
+    /**
+     * Somebody of the practice confirmed a form on paper, so what the visitor sees names too much.
+     */
+    SIGNED_ON_PAPER
   }
 
   /**
@@ -780,9 +784,15 @@ public class Grants {
    * from now on, and what they opened ends. The caller holds the subject.
    */
   public void endFor(Connection connection, UUID subject, Actor actor) throws SQLException {
+    endFor(connection, subject, EndReason.NOT_POSSIBLE, actor);
+  }
+
+  /** The same for another reason. */
+  public void endFor(Connection connection, UUID subject, EndReason reason, Actor actor)
+      throws SQLException {
     for (var live : lives(connection, subject)) {
       if (!endWhenOver(connection, live)) {
-        end(connection, live, EndReason.NOT_POSSIBLE, actor);
+        end(connection, live, reason, actor);
       }
     }
   }
