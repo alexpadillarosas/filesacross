@@ -9,6 +9,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.core.outside.OutsideWork;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
@@ -56,6 +57,7 @@ class PaperSentTest extends PaperCase {
   @Inject Transactions transactions;
   @Inject SeenTasks seen;
   @Inject TaskWays ways;
+  @Inject OutsideWork outside;
 
   private UUID pack;
   private Desk by;
@@ -607,7 +609,10 @@ class PaperSentTest extends PaperCase {
     }
     assertThat(callsAbout(by)).containsExactly("PROBLEM");
     var isThere = "SELECT count(*) FROM transfers.request WHERE id = '%s'";
+    // The database notes the moment with its own clock, which no test can stop.
+    helper.asAdministrator("UPDATE transfers.request SET closed_at = now() - interval '144 hours'");
     clock.forward(Duration.ofDays(29));
+    outside.runDue();
     runTheCleanUp();
     assertThat(one(isThere, by.request())).isEqualTo("1");
     clock.forward(Duration.ofDays(2));
