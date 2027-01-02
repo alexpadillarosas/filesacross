@@ -595,37 +595,53 @@ class DisposalTest {
     }
   }
 
-  /** DELETE: an email told the Patient of its end, came back, and became a call (Story 5.9). */
-  @Test
-  void aRequestWithMessagesToThePatientGoesToo() {
-    // Only a practice that was checked emails, and only whoever signs alone is known before that.
+  /**
+   * DELETE: an email told the Patient of its end, came back, and became a call. When somebody else
+   * was going to sign, there is only the call (Story 5.9).
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void aRequestWithMessagesToThePatientGoesToo(boolean isForAnother) {
+    // Only a practice that was checked emails.
     practices.checkCompletely(both.one(), "0255501199");
     helper.asAdministrator(
-        "UPDATE transfers.signing_pack SET someone_else_signs = false WHERE id = '%s'"
-            .formatted(pack));
-    closeWithWords();
-    emails.sendDue();
-    ways.report(
-        helper
-            .asAdministrator(
-                "SELECT message_id FROM core.email WHERE template = 'PERSON_PROBLEM' AND about_id = '%s'"
-                    .formatted(request))
-            .getFirst(),
-        EmailReports.Kind.RETURNED);
-    var entries = "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request);
+        "UPDATE transfers.signing_pack SET someone_else_signs = %s WHERE id = '%s'"
+            .formatted(isForAnother, pack));
+    var entries =
+        "SELECT type FROM core.history WHERE subject_id = '%s' AND type LIKE 'PERSON%%' ORDER BY 1"
+            .formatted(request);
     var messages =
         """
         SELECT about FROM transfers.patient_call WHERE request_id = '%1$s' AND about = 'PROBLEM'
-        UNION ALL SELECT template FROM core.email WHERE about_id = '%1$s'\
+        UNION ALL SELECT template FROM core.email
+          WHERE about_id = '%1$s' AND template LIKE 'PERSON%%' ORDER BY 1\
         """
             .formatted(request);
-    assertThat(helper.asAdministrator(entries)).contains("PERSON_EMAILED", "PERSON_NOT_EMAILED");
-    assertThat(helper.asAdministrator(messages)).contains("PROBLEM", "PERSON_PROBLEM");
+    closeWithWords();
+    if (isForAnother) {
+      assertThat(helper.asAdministrator(messages)).containsExactly("PROBLEM");
+      assertThat(helper.asAdministrator(entries)).isEmpty();
+    } else {
+      emails.sendDue();
+      ways.report(
+          helper
+              .asAdministrator(
+                  "SELECT message_id FROM core.email WHERE template = 'PERSON_PROBLEM' AND about_id = '%s'"
+                      .formatted(request))
+              .getFirst(),
+          EmailReports.Kind.RETURNED);
+      assertThat(helper.asAdministrator(messages)).containsExactly("PERSON_PROBLEM", "PROBLEM");
+      assertThat(helper.asAdministrator(entries))
+          .containsExactly("PERSON_EMAILED", "PERSON_NOT_EMAILED");
+    }
     after(30);
     assertThat(dispose()).isTrue();
 
     assertThat(left()).isEmpty();
-    assertThat(helper.asAdministrator(entries)).isEmpty();
+    assertThat(
+            helper.asAdministrator(
+                "SELECT type FROM core.history WHERE subject_id = '%s'".formatted(request)))
+        .isEmpty();
     assertThat(helper.asAdministrator(messages)).isEmpty();
   }
 
