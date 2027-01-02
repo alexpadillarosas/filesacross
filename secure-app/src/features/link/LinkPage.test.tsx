@@ -822,10 +822,9 @@ describe('what was sent', () => {
       selector: 'bdi',
     });
     expect(shown.children).toHaveLength(0);
-    expect(text()).toContain(
-      'Asked on 26 December 2026.Please send only what is asked for here. What you sent before' +
-        " doesn't need to be sent again.",
-    );
+    expect(text()).toContain('Asked on 26 December 2026.Please send only what is asked for here.');
+    // The practice can be without what came before, and the page doesn't say that anything did.
+    expect(text()).not.toContain('sent before');
     expect(document.title).not.toContain('Page 2');
     expect(
       JSON.stringify([here(), window.history.state, localStorage, sessionStorage]),

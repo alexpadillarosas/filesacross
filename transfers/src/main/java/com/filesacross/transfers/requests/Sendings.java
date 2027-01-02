@@ -404,14 +404,19 @@ public class Sendings {
   void leave(Connection connection, Actor actor, UUID by, UUID request, Instant moment)
       throws SQLException {
     lifecycle.change(connection, actor, request, Status.SENT, null);
+    var until = endOfLink(connection, moment);
+    var grant = links.make(connection, request, by, until, RequestRows.markOf(connection, request));
+    emails.add(connection, request, grant, until);
+  }
+
+  /** When a link ends that is made at this moment. */
+  static Instant endOfLink(Connection connection, Instant moment) throws SQLException {
     // The practice may have chosen more than the Super Admin allows since then.
     var days =
         Math.min(
             SettingValues.period(connection, Setting.UPLOAD_LINK).getDays(),
             SettingValues.period(connection, Setting.LONGEST_LINK).getDays());
-    var until = TimeZones.after(connection, moment, Period.ofDays(days));
-    var grant = links.make(connection, request, by, until, RequestRows.markOf(connection, request));
-    emails.add(connection, request, grant, until);
+    return TimeZones.after(connection, moment, Period.ofDays(days));
   }
 
   /** Null when nothing is in the way. */

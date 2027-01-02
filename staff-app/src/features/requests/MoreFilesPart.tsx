@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  askedFilesOf,
   askForMoreFiles,
   LONGEST_MESSAGE,
   type MoreFilesResult,
@@ -8,6 +9,7 @@ import {
 } from '../../api/moreFiles';
 import type { OpenedRequest } from '../../api/requests';
 import { longDate } from '../../shared/dates';
+import { Detail } from '../../shared/Detail';
 import { heading } from '../../shared/focus';
 import { isolated } from '../../shared/isolated';
 import { MainButton } from '../../shared/MainButton';
@@ -17,6 +19,7 @@ import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { MissingForOne } from './Missing';
+import { OtherRequests } from './OtherRequests';
 import type { Reload } from './WhoSigned';
 
 interface AskProps {
@@ -24,6 +27,8 @@ interface AskProps {
   /** Of whoever is signed in. */
   email: string;
   request: OpenedRequest;
+  /** Nobody may see whose it is. */
+  isShort: boolean;
   /** The server knows something newer than this page. */
   onChanged: () => void;
   reload: Reload;
@@ -44,7 +49,8 @@ interface MoreFilesPartProps extends AskProps {
 export function MoreFilesPart(props: MoreFilesPartProps) {
   const { request, isOpen, onOpen, onChanged, reload } = props;
   const { t } = useTranslation();
-  const [isDone, setDone] = useState(false);
+  /** The press that asked, for as long as the Old Practice has that to do. */
+  const [done, setDone] = useState<string>();
   /** The question is closed, and its button is there again. */
   const [isBack, setBack] = useState(false);
   const place = useRef<HTMLDivElement>(null);
@@ -53,16 +59,36 @@ export function MoreFilesPart(props: MoreFilesPartProps) {
       (place.current?.querySelector('button') ?? heading())?.focus();
     }
   }, [isBack]);
-  const { moreFiles, askedFiles } = request;
+  useLayoutEffect(() => {
+    // The button that was pressed is gone. Whoever is somewhere else meanwhile stays there.
+    if (done !== undefined && document.activeElement === document.body) {
+      heading()?.focus();
+    }
+  }, [done]);
+  const { moreFiles, status } = request;
+  const askedFiles = askedFilesOf(request);
+  const isDone = done !== undefined;
+  const mine = askedFiles.find(({ press }) => press === done);
+  // Two buttons open the form, and what stood here is about the time before.
+  const isNew = isOpen && (isDone || isBack);
+  // Until the page is loaded again it doesn't know the own one yet.
+  const isOver = mine !== undefined && !(mine.open && (status === 'SENT' || status === 'OPENED'));
+  if (isNew || (isDone && isOver)) {
+    setDone(undefined);
+  }
+  if (isNew && isBack) {
+    setBack(false);
+  }
   const open = askedFiles[0]?.open ? askedFiles[0] : undefined;
   const earlier = askedFiles.filter((one) => one !== open);
   const practice = isolated(request.oldPractice.name);
-  const end = useCallback(() => {
-    onOpen(false);
-    setDone(true);
-    // The button that was pressed is gone.
-    heading()?.focus();
-  }, [onOpen]);
+  const end = useCallback(
+    (press: string) => {
+      onOpen(false);
+      setDone(press);
+    },
+    [onOpen],
+  );
   return (
     <>
       <p aria-live="polite" className={isDone ? 'rounded-xl bg-okbg px-4 py-3 text-ok' : 'sr-only'}>
@@ -75,8 +101,6 @@ export function MoreFilesPart(props: MoreFilesPartProps) {
           <TextButton
             label={t('more.button')}
             onClick={() => {
-              setDone(false);
-              setBack(false);
               onOpen(true);
             }}
           />
@@ -118,8 +142,10 @@ function NotLoaded({ onAgain }: { onAgain: () => void }) {
   );
 }
 
-type Outcome =
-  Exclude<MoreFilesResult, { result: 'done' | 'session-changed' }> | { result: 'failed' };
+/** With the press of it, and with how long the text was that was sent. */
+type Outcome = (
+  Exclude<MoreFilesResult, { result: 'done' | 'session-changed' }> | { result: 'failed' }
+) & { press: string; count: number };
 
 /** Whatever the page showed is still so after these. */
 const NOTHING_NEW: readonly Outcome['result'][] = [
@@ -130,36 +156,46 @@ const NOTHING_NEW: readonly Outcome['result'][] = [
 ];
 
 /** One step, without a second question: it says what will happen, and then it has happened. */
-function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
-  const { practice, email, request, onChanged, reload, onSessionChanged, onDone, onBack } = props;
+function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => void }) {
+  const { practice, email, request, isShort, onChanged, reload, onSessionChanged } = props;
+  const { onDone, onBack } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('sending.limit');
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
-  const press = useRef<{ id: string; text: string }>(undefined);
+  /** Of the text that is there now. Another text is another press. */
+  const press = useRef<string>(undefined);
   const title = useRef<HTMLHeadingElement>(null);
   const id = useId();
   useLayoutEffect(() => {
     title.current?.focus();
   }, []);
   const { moreFiles, status, rounds } = request;
-  const [newest] = request.askedFiles;
-  /** No answer came, and now the page shows that it was asked for. */
-  const isFound =
-    outcome?.result === 'failed' && newest?.open === true && newest.message === typed.trim();
-  useEffect(() => {
-    if (isFound) {
-      onDone();
+  if (isShort && typed !== '') {
+    // It can name the Patient, so it goes with the names. What comes of a press is still said.
+    setTyped('');
+    if (!busy) {
+      setOutcome(undefined);
     }
-  }, [isFound, onDone]);
+  }
+  /** No answer came, and now the page shows that it was asked for. */
+  const found =
+    outcome?.result === 'failed'
+      ? askedFilesOf(request).find((one) => one.press === outcome.press)?.press
+      : undefined;
+  useEffect(() => {
+    if (found !== undefined) {
+      onDone(found);
+    }
+  }, [found, onDone]);
 
   async function send(shown: ShownForMoreFiles) {
-    if (press.current?.text !== typed) {
-      press.current = { id: crypto.randomUUID(), text: typed };
-    }
-    const { id: mine } = press.current;
-    const ask = () => askForMoreFiles(practice, request.id, email, shown, typed, mine);
+    press.current ??= crypto.randomUUID();
+    const mine = press.current;
+    const message = typed.trim();
+    const about = { press: mine, count: Array.from(message).length };
+    const ask = () => askForMoreFiles(practice, request.id, email, shown, message, mine);
     setBusy(true);
     setOutcome(undefined);
     // Without an answer it can have been sent or not. The same press counts once, so it asks again.
@@ -168,13 +204,13 @@ function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
       .catch(() => ({ result: 'failed' }) as const);
     setBusy(false);
     if (answer.result === 'done') {
-      onDone();
+      onDone(mine);
       onChanged();
     } else if (answer.result === 'session-changed') {
-      setOutcome({ result: 'failed' });
+      setOutcome({ result: 'failed', ...about });
       onSessionChanged();
     } else {
-      setOutcome(answer);
+      setOutcome({ ...answer, ...about });
       if (!NOTHING_NEW.includes(answer.result)) {
         onChanged();
       }
@@ -191,14 +227,14 @@ function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
     case 'message-too-long':
       wrong = t('more.tooLong', {
         most: LONGEST_MESSAGE.toLocaleString(i18n.language),
-        count: Array.from(typed.trim()).length,
+        count: outcome.count,
       });
       break;
     case 'limit':
       problem = limitText(outcome);
       break;
     case 'files-changed':
-      problem = t('more.filesChanged');
+      problem = t(typed === '' ? 'more.filesChangedOnly' : 'more.filesChanged');
       break;
     case undefined:
       break;
@@ -250,6 +286,7 @@ function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
           problem={wrong}
           onChange={(now) => {
             if (now !== typed) {
+              press.current = undefined;
               setTyped(now);
               setOutcome(undefined);
             }
@@ -258,7 +295,15 @@ function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
       )}
       {shown && (
         <>
+          <OtherRequests others={moreFiles?.others ?? []} />
           <p className="wrap-anywhere">{t('more.before', { address })}</p>
+          {moreFiles?.confirmedOn && (
+            <dl>
+              <Detail label={t('sending.confirmedOn')}>
+                {longDate(moreFiles.confirmedOn, i18n.language)}
+              </Detail>
+            </dl>
+          )}
           {status === 'RECEIVED' && one && (
             <p>
               {t('more.held', { patient: isolated(request.patient) })}{' '}
@@ -267,6 +312,7 @@ function Ask(props: AskProps & { onDone: () => void; onBack: () => void }) {
                 : t('more.deletedEach')}
             </p>
           )}
+          {moreFiles?.lastTime && <p>{t('more.lastTime')}</p>}
           <div className="justify-self-start">
             <MainButton label={t(busy ? 'more.busy' : 'more.send')} busy={busy || isLooking} />
           </div>

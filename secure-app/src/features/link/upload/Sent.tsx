@@ -31,12 +31,15 @@ interface SentProps {
   view: UploadView;
   store: UploadStore;
   people: People;
+  /** As in the form that sent them. */
+  isForMore: boolean;
 }
 
 /** What was sent. It doesn't say that the other practice has it, because the checks still go on. */
 export function Sent(props: SentProps) {
   const { sent, answerBy, limits, isTimeOver, view, store, people } = props;
   const { t } = useTranslation();
+  const { isForMore } = props;
   const { practice } = people;
   const { files, notSent } = view;
   const leftOut = view.refused.filter((file) => file.leftOut);
@@ -221,7 +224,10 @@ export function Sent(props: SentProps) {
         lines={[
           { label: t('upload.sentAt'), value: when(sent.at) },
           { label: t('upload.sentBy'), value: sent.name },
-          { label: t('upload.kindSent'), value: t(`upload.${sent.kind}`) },
+          {
+            label: t('upload.kindSent'),
+            value: t(`${isForMore ? 'upload.forMore' : 'upload'}.${sent.kind}`),
+          },
         ]}
       />
       <div

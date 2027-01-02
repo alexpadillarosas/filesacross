@@ -318,8 +318,7 @@ public class Requests {
       return null;
     }
     var missing = missing(connection, who, conditions, Sendings.actionAt(one.status()));
-    var others =
-        PackRows.existing(connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+    var others = others(connection, pack, one);
     try (var question =
         connection.prepareStatement(
             """
@@ -344,6 +343,13 @@ public class Requests {
     }
   }
 
+  /** Other open Requests for the same Patient to the same Old Practice. */
+  private static List<ExistingRequest> others(
+      Connection connection, SigningPack pack, SigningPack.Request one) throws SQLException {
+    return PackRows.existing(
+        connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+  }
+
   /**
    * @param action that it is for the gate
    */
@@ -363,12 +369,21 @@ public class Requests {
   private OpenedRequest.AskingForMore askingForMore(
       Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one)
       throws SQLException {
-    var conditions = SendingConditions.of(connection, pack, one.id(), clock.instant());
+    var now = clock.instant();
+    var conditions = SendingConditions.of(connection, pack, one.id(), now);
+    var isLastTime =
+        Reopening.afterClosing(connection, one.id(), Sendings.endOfLink(connection, now))
+            .filter(Reopening.Refused.class::isInstance)
+            .map(Reopening.Refused.class::cast)
+            .filter(refused -> refused.why() == NotReopened.SIGNATURE_TOO_OLD)
+            .isPresent();
     return new OpenedRequest.AskingForMore(
         ReleaseRows.released(connection, one.id()).map(ReleaseRows.Released::delivery).orElse(null),
         conditions.address(),
         conditions.confirmedOn(),
-        missing(connection, who, conditions, MoreFiles.actionAt(one.status())));
+        missing(connection, who, conditions, MoreFiles.actionAt(one.status())),
+        others(connection, pack, one),
+        isLastTime);
   }
 
   private OpenedRequest.Checked checked(Connection connection, UUID request) throws SQLException {

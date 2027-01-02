@@ -99,6 +99,7 @@ const base = {
 /** What the page needs to ask for more files. */
 export const MORE_FILES = {
   ...{ newest: 'round-1', address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
+  ...{ others: [], lastTime: false },
 };
 
 const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
@@ -106,6 +107,7 @@ const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', bl
 export const ROUND = {
   ...{ id: 'round-1', deletedOn: '2027-01-20' },
   ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
+  forMore: false,
   files: [
     { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
     {

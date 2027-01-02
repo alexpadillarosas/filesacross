@@ -1098,6 +1098,7 @@ public class TwoPractices {
     helper.asAdministrator(
         "TRUNCATE core.incoming_file, core.incoming_part, core.upload_start, core.refused_file");
     helper.asAdministrator("DELETE FROM transfers.delivery");
+    helper.asAdministrator("DELETE FROM transfers.files_asked");
     helper.asAdministrator("DELETE FROM core.access_grant WHERE purpose = 'UPLOAD'");
     StoredFiles.clear();
   }

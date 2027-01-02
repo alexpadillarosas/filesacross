@@ -29,6 +29,11 @@ public class AccessFilter {
   /**
    * What a practice has of these, the Super Admin can see only in the support view (FR-31).
    * Everywhere else they are "not found", as for another practice.
+   *
+   * <p>Only what an endpoint declares is looked up here. {@link
+   * Action#ASK_FOR_FILES_AFTER_COMPLETE} is none of these yet: its endpoint declares {@link
+   * Action#SEND_REQUEST_AGAIN}, and the other one is asked once the status is known. It stands here
+   * so that an endpoint of its own is hidden too.
    */
   private static final Set<Action> HIDDEN_FROM_SUPER_ADMIN =
       EnumSet.of(

@@ -230,14 +230,17 @@ function useDayText({ rounds }: OpenedRequest) {
 function useSentText({ oldPractice }: OpenedRequest) {
   const { t, i18n } = useTranslation();
   const momentText = useMomentText();
-  return ({ senderName, receivedAt, kind }: ReceivedRound) => {
+  return ({ senderName, receivedAt, kind, forMore }: ReceivedRound) => {
     const sent = t('record.sent', {
       sender: isolated(senderName),
       practice: isolated(oldPractice.name),
       moment: momentText(receivedAt),
     });
-    const called = `record.kind.${kind ?? ''}`;
-    return i18n.exists(called) ? `${sent} ${t(called as 'record.kind.FULL')}` : sent;
+    // After a question for more files, its sender said whether it is all of that.
+    const called = `record.${forMore ? 'kindForMore' : 'kind'}.${kind ?? ''}`;
+    return i18n.exists(called)
+      ? `${sent} ${t(called as 'record.kindForMore.FULL', { practice: isolated(oldPractice.name) })}`
+      : sent;
   };
 }
 

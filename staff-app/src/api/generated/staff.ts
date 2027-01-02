@@ -2301,6 +2301,7 @@ export interface components {
         };
         AskedForFiles: {
             id: components["schemas"]["UUID"];
+            press: components["schemas"]["UUID"];
             by?: string;
             at: components["schemas"]["Instant"];
             message: string;
@@ -2323,6 +2324,8 @@ export interface components {
             address?: string;
             confirmedOn?: components["schemas"]["LocalDate"];
             missing: components["schemas"]["NotSent"][];
+            others: components["schemas"]["OtherRequest"][];
+            lastTime: boolean;
         };
         /** @enum {string} */
         Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER" | "PAGE_VISITOR";
@@ -3501,6 +3504,7 @@ export interface components {
             receivedAt: components["schemas"]["Instant"];
             senderName: string;
             kind?: components["schemas"]["DeliveryKind"];
+            forMore: boolean;
             leftOut: components["schemas"]["RefusedCount"][];
             deletedOn: components["schemas"]["LocalDate"];
             files: components["schemas"]["ReceivedFile"][];

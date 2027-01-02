@@ -2404,6 +2404,10 @@
       "FULL": "Full record.",
       "SUMMARY": "Summary."
     },
+    "kindForMore": {
+      "FULL": "Everything that was asked for, as {{practice}} says.",
+      "SUMMARY": "Only a part of what was asked for."
+    },
     "warning": "You need to check every file yourself. Our hints are only a help, and they can be wrong. A match doesn't prove that every page is {{patient}}'s. You're responsible for opening each file and checking the name and date of birth before adding it to their record.",
     "hint": {
       "MATCHED": "{{patient}}'s name and date of birth match.",
@@ -2458,6 +2462,8 @@
     "missing": "Write what is missing.",
     "tooLong": "Please use at most {{most}} characters. You have {{count}}.",
     "filesChanged": "Nothing was sent, because new files have arrived. Look at them first. What you wrote is still here.",
+    "filesChangedOnly": "Nothing was sent, because new files have arrived. Look at them first.",
+    "lastTime": "If nothing arrives, this Request is closed in the end, and nobody can open it again, because its signature will be too old by then.",
     "done": "{{practice}} was asked for more files. The Request waits for them now.",
     "asked": "{{person}} asked for more files on {{moment}}:",
     "askedByNobody": "More files were asked for on {{moment}}:",
@@ -2637,6 +2643,12 @@
       "FULL_other": "The Old Practice sent {{count}} files and called them the full record.",
       "SUMMARY_one": "The Old Practice sent {{count}} file and called it a summary.",
       "SUMMARY_other": "The Old Practice sent {{count}} files and called them a summary."
+    },
+    "moreSent": {
+      "FULL_one": "The Old Practice sent {{count}} file and said that it is everything that was asked for.",
+      "FULL_other": "The Old Practice sent {{count}} files and said that they are everything that was asked for.",
+      "SUMMARY_one": "The Old Practice sent {{count}} file and said that it is only a part of what was asked for.",
+      "SUMMARY_other": "The Old Practice sent {{count}} files and said that they are only a part of what was asked for."
     },
     "earlierSending": {
       "SENT_EMAIL_CAME_BACK": "An earlier email to the Old Practice came back. The Request was sent again since then.",

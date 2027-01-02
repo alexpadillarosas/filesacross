@@ -170,8 +170,9 @@ public record SigningPack(
 
   /**
    * Whether somebody can only ask for more files here (FR-26): nothing of it is open any more, but
-   * a Record that came is from a signature that still counts. Then a check that is missing can be
-   * recorded, or nobody could ever ask. Nothing else of it can change.
+   * a Record that came is from a signature that still counts. Then a check of the Patient that is
+   * missing can be recorded, or nobody could ever ask. Nothing else of it can change. The check of
+   * whoever signed is never missing then, because nobody can take it away.
    */
   private boolean isOnlyForMoreFiles() {
     return isSigned && requests.stream().anyMatch(request -> request.status() == Status.COMPLETE);
@@ -189,10 +190,7 @@ public record SigningPack(
 
   /** Whether Staff can record now whom they checked, or correct it. */
   public boolean canCheckSigner() {
-    return signer() != null
-        && (state() == State.ENDED
-            ? isOnlyForMoreFiles() && signedForm.check() == null
-            : !isNewFromWebsite() && !wasSent);
+    return signer() != null && state() != State.ENDED && !isNewFromWebsite() && !wasSent;
   }
 
   /** The Old Practices that the form names. A Request that has ended isn't on it. */

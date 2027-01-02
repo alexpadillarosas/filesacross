@@ -458,6 +458,25 @@ class SendRequestTest {
         .containsExactly("2027-01-07 01:01:00+00");
   }
 
+  /** What the practice chose stays, and the Super Admin can allow less later. */
+  @Test
+  void noLinkWorksForLongerThanTheSuperAdminAllows() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.practice_setting (practice_id, key, value)
+          VALUES ('%s', 'upload-link.length', 90);
+        INSERT INTO core.setting VALUES ('upload-link.longest', 75)\
+        """
+            .formatted(both.one().id()));
+    sent(first, address);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT (expires_at AT TIME ZONE 'Australia/Sydney')::date"
+                    + " - (made_at AT TIME ZONE 'Australia/Sydney')::date FROM "
+                    + GRANTS))
+        .containsExactly("75");
+  }
+
   // UNDO
 
   @ParameterizedTest
@@ -1298,6 +1317,31 @@ class SendRequestTest {
               .doesNotContain("{");
           assertThat(email.sender().name()).endsWith(", by FilesAcross");
           assertThat(SentEmails.tokenIn(email)).isNotBlank();
+        });
+  }
+
+  /** Words from before the sentence had a place of its own. They would say too little. */
+  @Test
+  void storedWordsWithoutThePlaceForTheFirstSentenceAreNotUsed() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
+        SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
+          E'Good day,\\n\\n{UPLOAD_LINK}\\n\\n'
+          '**If you charge a fee, the patient pays it, not us.**\\n\\n'
+          '{USB}Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
+          '{PHONE}. You can check that number on our website.', id, now()
+        FROM core.person LIMIT 1\
+        """);
+    sent(first, address);
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.subject()).startsWith("Records request from Invented Practice One (");
+          assertThat(email.text())
+              .contains("A patient who has moved to our practice has asked")
+              .doesNotContain("Good day", "{");
         });
   }
 

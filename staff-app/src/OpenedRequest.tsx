@@ -53,9 +53,10 @@ type Found =
   Exclude<OpenResult<OpenedRequest>, { result: 'session-changed' }> | { result: 'failed' };
 
 export const isEnded = ({ status }: OpenedRequest) => status === 'COMPLETE' || status === 'CLOSED';
-/** Also once it is complete, somebody can ask for more files, and a check can be missing for that. */
-const isOverForCheck = (shown: OpenedRequest, check: 'PATIENT_CHECK' | 'SIGNER_CHECK') =>
-  isEnded(shown) && !shown.moreFiles?.missing.includes(check);
+/** Also once it is complete, somebody can ask for more files, and this check can be missing for that. */
+const canCheckPatient = (shown: OpenedRequest) =>
+  shown.canCheckPatient &&
+  (!isEnded(shown) || shown.moreFiles?.missing.includes('PATIENT_CHECK') === true);
 
 /** One Request that somebody opened, for its own page and for the panel beside the Map. */
 export function useOpenedRequest(props: OpenedRequestProps) {
@@ -277,10 +278,6 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
   const isStopped = useNewRequestsStopped();
   /** Somebody writes what is missing in the files. Two buttons lead there. */
   const [asksForMore, setAsksForMore] = useState(false);
-  if (isShort && asksForMore) {
-    // It can name the Patient, so it goes with the names.
-    setAsksForMore(false);
-  }
   /** Whether it was seen when it was signed. Whoever shows it later stays where they are. */
   const [wasSeen, setSeen] = useState<boolean>();
   if (wasSeen === undefined && of.news && found?.result === 'done' && found.shown.signedForm) {
@@ -390,7 +387,14 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   /** As above: what somebody wrote can name the Patient. */
   const moreFiles = {
     name: 'moreFiles',
-    part: <MoreFilesPart {...all} request={shown} isOpen={asksForMore} onOpen={setAsksForMore} />,
+    part: (
+      <MoreFilesPart
+        {...{ ...all, isShort }}
+        request={shown}
+        isOpen={asksForMore}
+        onOpen={setAsksForMore}
+      />
+    ),
   };
   const isArrived = status === 'RECEIVED';
   return [
@@ -429,7 +433,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           dateOfBirth={shown.dateOfBirth}
           isNotBelieved={shown.notBelieved}
           check={shown.patientCheck}
-          canCheck={shown.canCheckPatient && !isOverForCheck(shown, 'PATIENT_CHECK')}
+          canCheck={canCheckPatient(shown)}
           isSigned={status !== 'WAITING_FOR_SIGNATURE'}
           signed={signedForm}
           onChecked={(now) => {
@@ -486,7 +490,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           {...all}
           pack={pack}
           signed={signedForm}
-          isEnded={isOverForCheck(shown, 'SIGNER_CHECK')}
+          isEnded={isEnded(shown)}
           onChecked={(now) => {
             onPart((before) => withSignerCheck(before, now));
           }}

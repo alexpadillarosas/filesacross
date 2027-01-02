@@ -11,7 +11,10 @@ import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.files.FileCheck.Answer;
+import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.history.Actor;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Opened;
@@ -23,6 +26,7 @@ import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.transfers.requests.ClosedReason;
+import com.filesacross.transfers.requests.DeliveryWork;
 import com.filesacross.transfers.requests.LinkDeadlines;
 import com.filesacross.transfers.requests.Reminders;
 import com.filesacross.transfers.requests.RequestLifecycle;
@@ -32,6 +36,7 @@ import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,6 +79,7 @@ class MoreFilesTest {
   @Inject ReceivedFiles all;
   @Inject EmailWorker emails;
   @Inject Reminders reminders;
+  @Inject DeliveryWork deliveries;
   @Inject LinkDeadlines deadlines;
   @Inject Sendings sendings;
   @Inject Transactions transactions;
@@ -188,10 +194,8 @@ class MoreFilesTest {
                 .formatted(column, all.opened().request())));
   }
 
-  /** Another practice has asked for something else. */
   private String timesAsked() {
-    return all.count(
-        "transfers.files_asked WHERE request_id = '%s'".formatted(all.opened().request()));
+    return all.count("transfers.files_asked");
   }
 
   private String lockOfRequest() {
@@ -217,11 +221,21 @@ class MoreFilesTest {
         .statusCode(200);
   }
 
+  /** Nothing is deleted before the practice was warned twice. */
+  private void endTimeOf(List<String> files) {
+    var end = all.endOf(files.getFirst());
+    for (var before : List.of(Duration.ofDays(7), Duration.ofHours(26), Duration.ofSeconds(1))) {
+      all.workAt(end.minus(before));
+    }
+    assertThat(files).allSatisfy(file -> assertThat(all.stateOf(file)).isEqualTo("PASSED"));
+    all.workAt(end);
+  }
+
   private void bring(Status to, List<String> files) {
     if (to == Status.COMPLETE) {
       all.confirm(files).then().statusCode(204);
     } else if (to == Status.NOT_COLLECTED) {
-      all.workAt(all.endOf(files.getFirst()));
+      endTimeOf(files);
       all.signInAgain();
     }
     assertThat(all.status()).isEqualTo(to.name());
@@ -245,6 +259,11 @@ class MoreFilesTest {
 
     assertThat(all.status()).isEqualTo("SENT");
     assertThat(grants("ended_at IS NULL")).isEqualTo("f t");
+    assertThat(
+            all.one(
+                "SELECT made_by FROM core.access_grant WHERE purpose = 'UPLOAD' AND ended_at IS NULL"
+                    + " AND subject_id = '%s'".formatted(all.opened().request())))
+        .isEqualTo(all.admin().id().toString());
     // As long as the first one, by the clock on the wall.
     assertThat(
             helper.asAdministrator(
@@ -273,6 +292,8 @@ class MoreFilesTest {
     assertThat(shown.getMap("moreFiles")).isNull();
     assertThat(shown.getList("askedFiles.message")).isEqualTo(List.of(MESSAGE));
     assertThat(shown.getList("askedFiles.open")).isEqualTo(List.of(true));
+    // So a page without an answer finds its own, whatever became of the words.
+    assertThat(shown.getString("askedFiles[0].press")).isEqualTo(body.get("press").toString());
     assertThat(shown.getString("askedFiles[0].by")).isNotBlank();
     assertThat(shown.getList("history.event", String.class)).contains(ASKED);
   }
@@ -286,7 +307,6 @@ class MoreFilesTest {
         "core.history | INSERT | NEW.type = 'MORE_FILES_ASKED'",
         "core.history | INSERT | NEW.type = 'REQUEST_STATUS_CHANGED'",
         "transfers.request | UPDATE | NEW.status = 'SENT'",
-        "core.access_grant | UPDATE | NEW.ended_at IS NOT NULL",
         "core.access_grant | INSERT | true",
         "core.email | INSERT | NEW.template = 'REQUEST'"
       })
@@ -358,11 +378,7 @@ class MoreFilesTest {
     all.download(files.getFirst()).then().statusCode(200);
     assertThat(all.page().getList("rounds.round", Integer.class)).containsExactly(1);
 
-    clock.stopAt(end.minus(Duration.ofSeconds(1)));
-    all.work();
-    assertThat(all.stateOf(files.getLast())).isEqualTo("PASSED");
-    clock.stopAt(end);
-    all.work();
+    endTimeOf(files);
     assertThat(files).allSatisfy(file -> assertThat(all.stateOf(file)).isIn("REMOVING", ""));
     // The end of the older files says nothing about what is asked for now.
     assertThat(all.status()).isNotIn("NOT_COLLECTED", "RECEIVED", "COMPLETE");
@@ -371,26 +387,101 @@ class MoreFilesTest {
   /** ROUND_EXPIRES: nobody answers, so the job closes it, and not what came before. */
   @Test
   void whenNothingComesItClosesAndTheFirstFilesStay() {
+    // Less than the files have.
+    helper.asAdministrator(
+        "INSERT INTO core.practice_setting (practice_id, key, value) VALUES ('%s', 'upload-link.length', 14)"
+            .formatted(all.practice().id()));
     var files = all.receive(1);
     clock.forward(Duration.ofMinutes(1));
     sendWhatWaits();
     assertDone(ask(form()));
     emails.sendDue();
-    // Only here is the time of the link shorter than that of the files.
-    helper.asAdministrator(
-        """
-        SET LOCAL session_replication_role = replica;
-        UPDATE core.access_grant SET expires_at = '%s' WHERE ended_at IS NULL
-          AND subject_id = '%s'\
-        """
-            .formatted(clock.instant().plus(Duration.ofDays(2)), all.opened().request()));
-    clock.forward(Duration.ofDays(3));
+    clock.forward(Duration.ofDays(14));
     deadlines.run(
         PracticeScope.of(all.practice().id()), clock.instant().plus(Duration.ofMinutes(1)));
     assertThat(all.status()).isEqualTo("CLOSED");
     all.signInAgain();
     assertThat(all.page().getString("closedReason")).isEqualTo("EXPIRED");
     all.download(files.getFirst()).then().statusCode(200);
+  }
+
+  /** REOPENED: what was missing is still missing. */
+  @Test
+  void openedAgainAfterItsEndItStillSaysWhatIsMissing() {
+    all.receive(1);
+    clock.forward(Duration.ofMinutes(1));
+    askAndOpen();
+    end(ClosedReason.EXPIRED);
+    var own =
+        "/api/staff/practices/%s/requests/%s/"
+            .formatted(all.practice().id(), all.opened().request());
+    var closed = all.page();
+    postIn(
+            all.session(),
+            own + "reopen",
+            Map.of("pressedBy", all.admin().email(), "since", closed.getString("since")))
+        .then()
+        .statusCode(204);
+    var page = all.page();
+    assertThat(page.getList("askedFiles.open")).isEqualTo(List.of(true));
+    sendWhatWaits();
+    postIn(
+            all.session(),
+            own + "send",
+            Map.of(
+                "pressedBy",
+                all.admin().email(),
+                "address",
+                all.address(),
+                "urgent",
+                false,
+                "version",
+                page.getInt("sending.version")))
+        .then()
+        .statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    var again = openNewest();
+    assertThat(SentEmails.all()).anySatisfy(email -> assertThat(email.text()).contains(MORE_WORDS));
+    again.post("/request", null).then().statusCode(200).body("asked.message", equalTo(MESSAGE));
+  }
+
+  /** Sixty days by the calendar, also when one of them has an hour more. */
+  @Test
+  void theNewLinkWorksForTheWholeTimeByTheCalendar() {
+    all.receive(1);
+    clock.stopAt(ReceivedFiles.moment("2027-02-20T12:00"));
+    all.signInAgain();
+    assertDone(ask(form()));
+    assertThat(
+            Instant.parse(
+                all.one(
+                    """
+                    SELECT to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                    FROM core.access_grant WHERE ended_at IS NULL AND subject_id = '%s'\
+                    """
+                        .formatted(all.opened().request()))))
+        .isEqualTo(ReceivedFiles.moment("2027-04-21T12:00"));
+  }
+
+  /** What the page says about closing it for good is about the moment when the new link ends. */
+  @ParameterizedTest
+  @CsvSource({"2027-01-20, true", "2026-12-20, true", "2027-02-22, true", "2027-02-23, false"})
+  void itSaysWhenNobodyCanOpenItAgain(String sendBy, boolean isLastTime) {
+    all.receive(1);
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET send_by = '%s' WHERE id = '%s'\
+        """
+            .formatted(ReceivedFiles.moment(sendBy + "T00:00"), all.opened().request()));
+    assertThat(all.page().getBoolean("moreFiles.lastTime")).isEqualTo(isLastTime);
+    askAndOpen();
+    clock.stopAt(ReceivedFiles.moment("2027-02-22T12:00"));
+    end(ClosedReason.EXPIRED);
+    all.signInAgain();
+    assertThat("SIGNATURE_TOO_OLD".equals(all.page().getString("reopening.why")))
+        .isEqualTo(isLastTime);
   }
 
   // ALL_ROUNDS, NEW_FILES
@@ -406,6 +497,8 @@ class MoreFilesTest {
     var page = all.page();
     assertThat(page.getList("rounds.round", Integer.class)).containsExactly(2, 1);
     assertThat(page.getList("askedFiles.open")).isEqualTo(List.of(false));
+    // The sender called only the first one the whole Record.
+    assertThat(page.getList("rounds.forMore")).isEqualTo(List.of(true, false));
     assertThat(page.getString("rounds[0].files[0].savedAs")).contains("-round2-1");
     assertThat(all.endOf(second.getFirst())).isAfter(all.endOf(first.getFirst()));
 
@@ -437,6 +530,54 @@ class MoreFilesTest {
     all.confirm(files).then().statusCode(204);
     assertThat(all.status()).isEqualTo("COMPLETE");
     assertThat(all.count("transfers.receipt WHERE kind = 'DELIVERY'")).isEqualTo("2");
+  }
+
+  /** The answer was lost, and a colleague asked for more before the same press came again. */
+  @Test
+  void whatWasConfirmedIsSaidAlsoAfterSomebodyAskedForMore() {
+    var files = all.downloaded(1);
+    var old = all.press(all.admin(), files);
+    all.confirm(old).then().statusCode(204);
+    clock.forward(Duration.ofMinutes(1));
+    var again = askAndOpen();
+    var before = everything();
+    all.confirm(old).then().statusCode(204);
+    assertThat(everything()).isEqualTo(before);
+    var other = new HashMap<>(old);
+    other.put("newest", UUID.randomUUID().toString());
+    assertRefused(all.confirm(other), 409, "request-changed");
+
+    // That is about the round of then. The next one is confirmed only by somebody who saw it.
+    var second = all.receive(again, 1);
+    all.confirm(old).then().statusCode(204);
+    assertThat(all.status()).isEqualTo("RECEIVED");
+    assertThat(all.stateOf(second.getFirst())).isEqualTo("PASSED");
+    assertRefused(all.confirm(second), 409, "files-not-downloaded");
+    all.download(second.getFirst()).then().statusCode(200);
+    all.confirm(second).then().statusCode(204);
+    assertThat(all.status()).isEqualTo("COMPLETE");
+    assertThat(all.stateOf(second.getFirst())).isNotEqualTo("PASSED");
+    assertThat(all.count("transfers.receipt WHERE kind = 'DELIVERY'")).isEqualTo("2");
+  }
+
+  /** Two moments can be the same, so the number of the round says which one came first. */
+  @Test
+  void askedAtTheMomentOfTheReleaseItIsStillOpen() {
+    all.receive(1);
+    var released = Instant.parse(all.page().getString("rounds[0].receivedAt"));
+    clock.stopAt(released);
+    sendWhatWaits();
+    assertDone(ask(form()));
+    assertThat(
+            all.one(
+                "SELECT a.asked_at = d.released_at FROM transfers.files_asked a"
+                    + " JOIN transfers.delivery d USING (request_id)"))
+        .isEqualTo("t");
+    assertThat(all.page().getList("askedFiles.open")).isEqualTo(List.of(true));
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.text()).contains(MORE_WORDS));
   }
 
   // ADDRESS, OTHER_ADDRESS, CHECK_MISSING, PRODUCT_OFF
@@ -511,32 +652,92 @@ class MoreFilesTest {
     }
   }
 
-  /** CHECK_MISSING: Staff can do that at Complete too, and then nothing is in the way. */
+  /**
+   * CHECK_MISSING: Staff close the other Request of the signature, because they don't believe who
+   * it was. Nothing is open any more, and yet the check can be made that asking needs. Only once.
+   */
   @Test
   void atCompleteAMissingCheckCanBeMade() {
     bring(Status.COMPLETE, all.downloaded(1));
     assertThat(all.page().getBoolean("canCheckPatient")).isFalse();
-    helper.asAdministrator("DELETE FROM transfers.patient_check");
-    var page = all.page();
-    assertThat(page.getBoolean("canCheckPatient")).isTrue();
-    assertChangesNothing(form(), 409, "request-not-ready");
+    var other = all.other().request();
     postIn(
             all.session(),
-            "/api/staff/practices/%s/signing-packs/%s/patient-check"
-                .formatted(all.practice().id(), page.getString("pack")),
+            all.path(all.practice(), other, "close"),
             Map.of(
-                "recordedBy",
+                "status",
+                all.status(all.other()),
+                "since",
+                helper.sinceOf(other),
+                "telling",
+                "NOBODY",
+                "pressedBy",
                 all.admin().email(),
-                "packVersion",
-                page.getInt("packVersion"),
-                "version",
-                0,
-                "kind",
-                "MATCHED",
-                "knownBefore",
-                true))
+                "choice",
+                "NOT_BELIEVED"))
         .then()
         .statusCode(204);
+    var page = all.page();
+    assertThat(page.getList("moreFiles.missing")).isEqualTo(List.of("PATIENT_CHECK"));
+    assertThat(page.getBoolean("canCheckPatient")).isTrue();
+    assertChangesNothing(form(), 409, "request-not-ready");
+
+    check("MATCHED").then().statusCode(200);
+    page = all.page();
+    assertThat(page.getBoolean("canCheckPatient")).isFalse();
+    assertThat(page.getList("moreFiles.missing")).isEmpty();
+    assertRefused(check("MATCHED_AGAIN"), 409, "pack-ended");
+    assertRefused(
+        postIn(
+            all.session(),
+            packPath("/patient-check/withdraw"),
+            Map.of("version", versionOfCheck(), "withdrawnBy", all.admin().email())),
+        409,
+        "pack-ended");
+    assertDone(ask(form()));
+  }
+
+  private String packPath(String what) {
+    return "/api/staff/practices/%s/signing-packs/%s"
+            .formatted(all.practice().id(), all.page().getString("pack"))
+        + what;
+  }
+
+  private int versionOfCheck() {
+    return Integer.parseInt(all.one("SELECT version FROM transfers.patient_check"));
+  }
+
+  /** From a page that shows how it is now. */
+  private Response check(String kind) {
+    var body = new HashMap<String, Object>();
+    body.put("recordedBy", all.admin().email());
+    body.put("packVersion", all.page().getInt("packVersion"));
+    body.put("version", versionOfCheck());
+    body.put("kind", kind.equals("MATCHED") ? kind : "PHOTO_ID_IN_PERSON");
+    body.put("knownBefore", kind.equals("MATCHED") ? true : null);
+    return postIn(all.session(), packPath("/patient-check"), body);
+  }
+
+  /** As before "Send". It stops nothing. */
+  @Test
+  void anotherOpenRequestForTheSamePatientIsShown() {
+    all.receive(1);
+    assertThat(all.page().getList("moreFiles.others")).isEmpty();
+    helper.asAdministrator(
+        """
+        INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_phone,
+            someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
+          SELECT '%1$s', p.patient_name, p.date_of_birth, '0455501199', false, gen_random_uuid(),
+            p.prepared_by, p.prepared_at, p.practice_id
+          FROM transfers.signing_pack p JOIN transfers.request r ON r.pack_id = p.id
+          WHERE r.id = '%2$s';
+        INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
+            created_at, practice_id)
+          SELECT gen_random_uuid(), '%1$s', entry_id, 'RRR-RRR', 'WAITING_FOR_SIGNATURE',
+            status_since, created_at, practice_id FROM transfers.request WHERE id = '%2$s'\
+        """
+            .formatted(UUID.randomUUID(), all.opened().request()));
+    assertThat(all.page().getList("moreFiles.others.reference")).isEqualTo(List.of("RRR-RRR"));
     assertDone(ask(form()));
   }
 
@@ -611,11 +812,43 @@ class MoreFilesTest {
     assertThat(all.status() + " " + timesAsked()).isIn("SENT 1", "COMPLETE 0");
   }
 
+  /** Both are statuses in which somebody can ask, and the page said that the files are here. */
+  @Test
+  void onceTheyAreConfirmedAnOldPageAsksNobody() {
+    var files = all.downloaded(1);
+    var body = form();
+    all.confirm(files).then().statusCode(204);
+    assertChangesNothing(body, 409, "request-changed");
+    body.put("status", "COMPLETE");
+    assertDone(ask(body));
+  }
+
+  /** The practice was free, and only the Request was held. Nor do they hear of the press before. */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void whoseSessionEndsInTheWaitAsksNobody(boolean wasAsked) throws Exception {
+    all.receive(1);
+    var body = form();
+    if (wasAsked) {
+      assertDone(ask(body));
+    }
+    var before = everything();
+    var answer =
+        helper.whileOneWaits(
+            lockOfRequest(),
+            () -> ask(body),
+            () -> helper.asAdministrator("DELETE FROM core.session"));
+    assertRefused(answer, 401, "not-signed-in");
+    assertThat(everything()).isEqualTo(before);
+  }
+
   @Test
   void whoeverHasNotSeenTheNewestFilesIsShownThemFirst() {
-    var files = all.receive(1);
+    all.receive(1);
     var body = form();
-    all.laterRound(files.getFirst(), 2, false);
+    // A colleague asks, and what comes brings the Request back to where this page has it.
+    clock.forward(Duration.ofMinutes(1));
+    all.receive(askAndOpen(), 1);
     assertChangesNothing(body, 409, "files-changed");
     body.remove("newest");
     assertChangesNothing(body, 409, "files-changed");
@@ -627,7 +860,8 @@ class MoreFilesTest {
   @Test
   void itCountsAsOneOfTheSendingsOfTheDay() {
     all.receive(1);
-    for (var round = 0; round < 2; round++) {
+    // The email of the first sending isn't there any more, so three others are needed.
+    for (var round = 0; round < 3; round++) {
       clock.forward(Duration.ofMinutes(5));
       all.receive(askAndOpen(), 1);
     }
@@ -682,39 +916,78 @@ class MoreFilesTest {
   @CsvSource(
       delimiter = '|',
       value = {
-        "false | We asked you for more files for our signed request for a patient's records",
-        "true | You have opened our message about more files for a patient's records."
+        "SENT | We asked you for more files for our signed request for a patient's records",
+        "OPENED | You have opened our message about more files for a patient's records.",
+        "ASKED | You asked us to remind you that we need more files for a patient's records.",
+        "TAKEN_BACK | You sent more files for a patient's records and then took them back",
+        "REFUSED | Please send those files again."
       })
-  void theReminderHasWordsOfItsOwn(boolean isOpened, String words) {
+  void theReminderHasWordsOfItsOwn(String what, String words) {
     all.receive(1);
     clock.forward(Duration.ofMinutes(1));
     sendWhatWaits();
     assertDone(ask(form()));
-    if (isOpened) {
-      openNewest();
+    if (!what.equals("SENT")) {
+      var again = openNewest();
+      switch (what) {
+        case "ASKED" -> again.post("/reminder", Map.of("day", "4/1/2027")).then().statusCode(200);
+        case "TAKEN_BACK" -> {
+          sendOne(again);
+          again
+              .post("/files/cancel", Map.of("sentAt", TestSender.files(again).getString("sent.at")))
+              .then()
+              .statusCode(200);
+        }
+        case "REFUSED" -> {
+          sender.check(sendOne(again), new Answer.Refused(RefusedWhy.PASSWORD, null));
+          deliveries.runDue();
+          // Nobody answers what becomes of it.
+          clock.forward(Duration.ofDays(3));
+          deliveries.runDue();
+        }
+        default -> {}
+      }
+      assertThat(all.status()).isEqualTo("OPENED");
     }
     sendWhatWaits();
-    for (var day = 0; day < 14 && ReceivedFiles.sent().isEmpty(); day++) {
-      clock.forward(Duration.ofDays(1));
-      reminders.runDue();
-      emails.sendDue();
+    var reminded = new ArrayList<Email>();
+    for (var day = 4; day < 24 && reminded.isEmpty(); day++) {
+      // On each day at the hour at which the practice has them sent.
+      var at = ReceivedFiles.moment("2026-12-21T11:00").plus(Duration.ofDays(day));
+      if (at.isAfter(clock.instant())) {
+        clock.stopAt(at);
+        reminders.runDue();
+        emails.sendDue();
+      }
+      ReceivedFiles.sent().stream()
+          .filter(email -> email.subject().contains("Reminder: "))
+          .forEach(reminded::add);
     }
-    assertThat(ReceivedFiles.sent())
+    assertThat(reminded)
         .singleElement()
-        .satisfies(email -> {
-          assertThat(email.subject()).contains("Reminder: ");
-          assertThat(email.text()).contains(words);
-        });
+        .satisfies(email -> assertThat(email.text()).contains(words));
+  }
+
+  private String sendOne(Opened by) {
+    var file = sender.upload(by, "1 " + ReceivedFiles.NAME);
+    TestSender.send(by, file).then().statusCode(200);
+    return file;
   }
 
   // OLD_LINK, and what the new one says
 
+  /**
+   * The link ended when its files were received, and only its visit could still hear of that. Once
+   * somebody has asked for more, it can't either.
+   */
   @Test
   void theOldLinkOpensNothingAnyMore() {
     all.receive(1);
     clock.forward(Duration.ofMinutes(2));
-    var again = askAndOpen();
     var old = all.opened();
+    old.post("/released", null).then().statusCode(200).body("released", equalTo(true));
+    var again = askAndOpen();
+    assertHearsNothing(old);
     for (var what : List.of("/request", "/signed-form", "/files", "/active")) {
       assertRefused(old.post(what, null), 401, "not-signed-in");
     }
@@ -732,6 +1005,20 @@ class MoreFilesTest {
     assertThat(mixed.cookies()).containsKey(LINK_VISIT + again.link());
     assertRefused(mixed.post("/request", null), 401, "not-signed-in");
     assertRefused(mixed.post("/resume", Map.of("reopen", true)), 403, "link-refused");
+  }
+
+  /** Not that anything came before, nor when, nor where it was sent. */
+  private static void assertHearsNothing(Opened by) {
+    var said = by.post("/released", null);
+    said.then()
+        .statusCode(200)
+        .body("released", equalTo(false))
+        .body("at", nullValue())
+        .body("address", nullValue());
+    assertThat(said.jsonPath().getList("files")).isEmpty();
+    assertThat(said.jsonPath().getList("leftOut")).isEmpty();
+    assertRefused(
+        by.post("/invitation", Map.of("answer", "YES", "wording", "FIRST")), 404, "not-found");
   }
 
   @Test
@@ -755,8 +1042,10 @@ class MoreFilesTest {
     assertThat(shown.jsonPath().getString("asked.at")).isNotBlank();
     assertThat(shown.asString()).doesNotContain("invented ending", "round");
     assertThat(TestSender.files(again).getList("files")).isEmpty();
+    assertHearsNothing(again);
     // Once its files are on the way, it is still asked for, until the practice has them.
     TestSender.send(again, sender.upload(again, "1 " + ReceivedFiles.NAME)).then().statusCode(200);
+    assertHearsNothing(again);
     assertThat(all.page().getList("askedFiles.open")).isEqualTo(List.of(true));
   }
 
@@ -794,6 +1083,7 @@ class MoreFilesTest {
     all.receive(1);
     var body = form();
 
+    practices.checkCompletely(all.stranger(), "0255501198");
     var theirs = practices.person(all.stranger(), "PRACTICE_ADMIN");
     var session = practices.sessionOf(theirs);
     var foreign = new HashMap<>(body);
@@ -825,5 +1115,60 @@ class MoreFilesTest {
     assertThat(timesAsked()).isEqualTo("0");
     assertThat(all.status()).isEqualTo("RECEIVED");
     assertDone(postIn(practices.sessionOf(staff), path(), body));
+  }
+
+  /** The database itself gives whoever helps the practice nothing of it. */
+  @Test
+  void whoeverHelpsReadsNoMessageFromTheDatabase() {
+    all.receive(1);
+    assertDone(ask(form()));
+    assertThat(asked(PracticeScope.of(all.practice().id()))).isEqualTo(1);
+    assertThat(asked(PracticeScope.helping(all.practice().id()))).isZero();
+  }
+
+  private int asked(PracticeScope scope) {
+    return transactions.run(
+        scope,
+        connection -> {
+          try (var question = connection.createStatement();
+              var answer = question.executeQuery("SELECT count(*) FROM transfers.files_asked")) {
+            answer.next();
+            return answer.getInt(1);
+          }
+        });
+  }
+
+  /** In the order of all locks: whoever waits for one holds nothing that comes later. */
+  @Test
+  void everyLockIsTakenInItsOrder() throws Exception {
+    all.receive(1);
+    sendWhatWaits();
+    var body = form();
+    var locks =
+        List.of(
+            "SELECT id FROM transfers.directory_entry WHERE id = '%s' FOR UPDATE"
+                .formatted(CLINIC.entry()),
+            """
+            SELECT p.id FROM transfers.signing_pack p JOIN transfers.request r ON r.pack_id = p.id
+            WHERE r.id = '%s' FOR UPDATE OF p\
+            """
+                .formatted(all.opened().request()),
+            // No link after it, because the old one has ended already and isn't touched.
+            lockOfRequest());
+    // It gets as far as the last one each time, and then it can begin again.
+    all.fail("core.email", "INSERT", "NEW.template = 'REQUEST'");
+    for (var place = 0; place < locks.size(); place++) {
+      var later = locks.subList(place + 1, locks.size());
+      helper.whileOneWaits(
+          locks.get(place),
+          () -> ask(body).statusCode(),
+          () -> {
+            for (var lock : later) {
+              assertThat(helper.asAdministrator(lock + " SKIP LOCKED")).as(lock).hasSize(1);
+            }
+          });
+    }
+    all.failNoMore();
+    assertDone(ask(body));
   }
 }

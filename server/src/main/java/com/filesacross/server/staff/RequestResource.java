@@ -29,6 +29,7 @@ import com.filesacross.transfers.requests.DeliveryKind;
 import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
+import com.filesacross.transfers.requests.ExistingRequest;
 import com.filesacross.transfers.requests.FormEmailProblem;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.FoundRequests;
@@ -724,7 +725,14 @@ public class RequestResource {
   @Schema(
       name = "OtherRequest",
       requiredProperties = {"id", "reference", "preparedAt"})
-  public record OtherRequestAnswer(UUID id, String reference, Instant preparedAt) {}
+  public record OtherRequestAnswer(UUID id, String reference, Instant preparedAt) {
+
+    private static List<OtherRequestAnswer> of(List<ExistingRequest> others) {
+      return others.stream()
+          .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
+          .toList();
+    }
+  }
 
   /**
    * Somebody pressed "Send", and it hasn't left.
@@ -785,9 +793,7 @@ public class RequestResource {
               ? null
               : new PendingAnswer(pending.by(), pending.address(), pending.left().toMillis()),
           sending.notSent(),
-          sending.others().stream()
-              .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
-              .toList(),
+          OtherRequestAnswer.of(sending.others()),
           sending.isUploadOn());
     }
   }
@@ -966,6 +972,8 @@ public class RequestResource {
    * @param senderName as somebody of the Old Practice typed it
    * @param round which sending it was, as the History says it, too
    * @param kind left out when this version doesn't know it
+   * @param forMore whether it came after somebody asked for more files. Then the kind is about what
+   *     was asked for, and not about the whole record
    * @param leftOut how many the Old Practice left out of it, for each reason. Never the name of a
    *     file
    * @param deletedOn the day on which its files are deleted that nobody confirmed until then, by
@@ -978,6 +986,7 @@ public class RequestResource {
         "round",
         "receivedAt",
         "senderName",
+        "forMore",
         "leftOut",
         "deletedOn",
         "files"
@@ -988,6 +997,7 @@ public class RequestResource {
       Instant receivedAt,
       String senderName,
       DeliveryKind kind,
+      boolean forMore,
       List<RefusedCountAnswer> leftOut,
       LocalDate deletedOn,
       List<ReceivedFileAnswer> files) {
@@ -1005,6 +1015,7 @@ public class RequestResource {
           round.at(),
           round.senderName(),
           round.kind(),
+          round.isForMore(),
           RefusedCountAnswer.of(round.leftOut()),
           round.deletedOn(),
           round.files().stream().map(ReceivedFileAnswer::of).toList());
@@ -1093,34 +1104,51 @@ public class RequestResource {
    * @param address the confirmed one of the Old Practice. Left out without one that can be used
    * @param confirmedOn when somebody called for it, as above. Left out when it isn't known
    * @param missing why nobody can ask now. Empty when they can
+   * @param others open ones to the same Old Practice, the newest first
+   * @param lastTime whether nobody can open the Request again when it is closed because nothing
+   *     came. Its signature is too old by then
    */
-  @Schema(name = "AskingForMoreFiles", requiredProperties = "missing")
+  @Schema(
+      name = "AskingForMoreFiles",
+      requiredProperties = {"missing", "others", "lastTime"})
   public record AskingForMoreAnswer(
-      UUID newest, String address, LocalDate confirmedOn, List<NotSent> missing) {
+      UUID newest,
+      String address,
+      LocalDate confirmedOn,
+      List<NotSent> missing,
+      List<OtherRequestAnswer> others,
+      boolean lastTime) {
 
     static AskingForMoreAnswer of(OpenedRequest.AskingForMore asking) {
       return asking == null
           ? null
           : new AskingForMoreAnswer(
-              asking.newest(), asking.address(), asking.confirmedOn(), asking.missing());
+              asking.newest(),
+              asking.address(),
+              asking.confirmedOn(),
+              asking.missing(),
+              OtherRequestAnswer.of(asking.others()),
+              asking.isLastTime());
     }
   }
 
   /**
    * Somebody asked for more files.
    *
+   * @param press that the page made before it asked, so that it finds its own after a lost answer
    * @param by the name of that person, also when they have left since. Left out without one
    * @param message what was missing, in their words
    * @param open whether nothing has come for it yet
    */
   @Schema(
       name = "AskedForFiles",
-      requiredProperties = {"id", "at", "message", "open"})
-  public record AskedFilesAnswer(UUID id, String by, Instant at, String message, boolean open) {
+      requiredProperties = {"id", "press", "at", "message", "open"})
+  public record AskedFilesAnswer(
+      UUID id, UUID press, String by, Instant at, String message, boolean open) {
 
     static AskedFilesAnswer of(OpenedRequest.AskedFiles asked) {
       return new AskedFilesAnswer(
-          asked.id(), asked.by(), asked.at(), asked.message(), asked.isOpen());
+          asked.id(), asked.press(), asked.by(), asked.at(), asked.message(), asked.isOpen());
     }
 
     /** Never the message, because this can get into a log. */

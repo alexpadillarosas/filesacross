@@ -1,6 +1,6 @@
 import { api } from './client';
 import type { components } from './generated/staff';
-import { refusalOf } from './requests';
+import { refusalOf, type OpenedRequest } from './requests';
 
 type Schemas = components['schemas'];
 
@@ -9,6 +9,10 @@ export const LONGEST_MESSAGE = 1000;
 
 /** What the page showed when somebody asked, because the server compares it. */
 export type ShownForMoreFiles = Pick<Schemas['MoreFilesRequest'], 'status' | 'newest' | 'address'>;
+
+/** What was asked for, the newest first. A server that is older than this page doesn't say it. */
+export const askedFilesOf = ({ askedFiles }: Partial<Pick<OpenedRequest, 'askedFiles'>>) =>
+  askedFiles ?? [];
 
 /** What is wrong with the message. */
 const WRONG = ['message-missing', 'message-too-long'] as const;

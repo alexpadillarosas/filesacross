@@ -109,10 +109,13 @@
         }
       },
       "AskedForFiles" : {
-        "required" : [ "id", "at", "message", "open" ],
+        "required" : [ "id", "press", "at", "message", "open" ],
         "type" : "object",
         "properties" : {
           "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "press" : {
             "$ref" : "#/components/schemas/UUID"
           },
           "by" : {
@@ -166,7 +169,7 @@
         }
       },
       "AskingForMoreFiles" : {
-        "required" : [ "missing" ],
+        "required" : [ "missing", "others", "lastTime" ],
         "type" : "object",
         "properties" : {
           "newest" : {
@@ -183,6 +186,15 @@
             "items" : {
               "$ref" : "#/components/schemas/NotSent"
             }
+          },
+          "others" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/OtherRequest"
+            }
+          },
+          "lastTime" : {
+            "type" : "boolean"
           }
         }
       },
@@ -3645,7 +3657,7 @@
       },
       "ReceivedRound" : {
         "type" : "object",
-        "required" : [ "id", "round", "receivedAt", "senderName", "leftOut", "deletedOn", "files" ],
+        "required" : [ "id", "round", "receivedAt", "senderName", "forMore", "leftOut", "deletedOn", "files" ],
         "properties" : {
           "id" : {
             "$ref" : "#/components/schemas/UUID"
@@ -3662,6 +3674,9 @@
           },
           "kind" : {
             "$ref" : "#/components/schemas/DeliveryKind"
+          },
+          "forMore" : {
+            "type" : "boolean"
           },
           "leftOut" : {
             "type" : "array",

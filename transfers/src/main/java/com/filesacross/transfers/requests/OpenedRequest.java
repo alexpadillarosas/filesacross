@@ -206,15 +206,25 @@ public record OpenedRequest(
    * @param address the confirmed one of the Old Practice, or null when it has none that can be used
    * @param confirmedOn the day of that, or null when it isn't known
    * @param missing why nobody can ask now, what to do first at the beginning. Empty when they can
+   * @param others as in {@link Sending}
+   * @param isLastTime whether its signature is too old to open it again when a link that is made
+   *     now ends. Then it is closed for good when nothing comes
    */
   public record AskingForMore(
-      UUID newest, String address, LocalDate confirmedOn, List<NotSent> missing) {}
+      UUID newest,
+      String address,
+      LocalDate confirmedOn,
+      List<NotSent> missing,
+      List<ExistingRequest> others,
+      boolean isLastTime) {}
 
   /**
+   * @param press that it came with, so that a page whose answer was lost finds its own
    * @param by the name as it is now, or null without one
    * @param isOpen whether nothing has come for it yet. Only the newest can be open
    */
-  public record AskedFiles(UUID id, String by, Instant at, String message, boolean isOpen) {
+  public record AskedFiles(
+      UUID id, UUID press, String by, Instant at, String message, boolean isOpen) {
 
     /** Never the message, because this can get into a log. */
     @Override
