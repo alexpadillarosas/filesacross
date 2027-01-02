@@ -38,6 +38,7 @@ import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
 import com.filesacross.transfers.requests.NoExtension;
 import com.filesacross.transfers.requests.NoReminder;
+import com.filesacross.transfers.requests.NotReopened;
 import com.filesacross.transfers.requests.NotSent;
 import com.filesacross.transfers.requests.OpenMark;
 import com.filesacross.transfers.requests.OpenRequestsNow;
@@ -638,16 +639,54 @@ public class RequestResource {
    * @param canWithdraw false when it can only be closed
    * @param telling what the Old Practice will hear: nothing, an email, or only what somebody says
    *     on the phone. It goes back with the button
+   * @param reopening whether it can be opened again when somebody closes it now
    */
   @Schema(
       name = "RequestStop",
-      requiredProperties = {"others", "keptDays", "canWithdraw", "telling"})
-  public record StopAnswer(int others, int keptDays, boolean canWithdraw, Telling telling) {
+      requiredProperties = {"others", "keptDays", "canWithdraw", "telling", "reopening"})
+  public record StopAnswer(
+      int others, int keptDays, boolean canWithdraw, Telling telling, ReopeningAnswer reopening) {
 
     static StopAnswer of(OpenedRequest.Stop stop) {
       return stop == null
           ? null
-          : new StopAnswer(stop.others(), stop.keptDays(), stop.canWithdraw(), stop.telling());
+          : new StopAnswer(
+              stop.others(),
+              stop.keptDays(),
+              stop.canWithdraw(),
+              stop.telling(),
+              ReopeningAnswer.of(stop.reopening()));
+    }
+  }
+
+  /**
+   * Whether a closed Request can be opened again. The days are by the calendar of the practice.
+   *
+   * @param to the step that it goes back to. Left out when it can't be opened
+   * @param day on which its signature is or was too old, or else on which it is deleted. Left out
+   *     when there is none, or none yet
+   * @param othersWait whether it can't be opened any more once the form is signed for the others
+   * @param why it can't be opened
+   * @param other the open one of the same signature that goes to the same Old Practice, when that
+   *     is why
+   * @param otherReference of that one
+   */
+  @Schema(
+      name = "Reopening",
+      requiredProperties = {"othersWait"})
+  public record ReopeningAnswer(
+      Status to,
+      LocalDate day,
+      boolean othersWait,
+      NotReopened why,
+      UUID other,
+      String otherReference) {
+
+    static ReopeningAnswer of(OpenedRequest.Reopen one) {
+      return one == null
+          ? null
+          : new ReopeningAnswer(
+              one.to(), one.day(), one.othersWait(), one.why(), one.other(), one.otherReference());
     }
   }
 
@@ -1095,6 +1134,7 @@ public class RequestResource {
    * @param status left out when this version doesn't know it
    * @param closedChoice what Staff chose as the reason when they closed it. Left out without one
    * @param closedNote their own words, only for "OTHER"
+   * @param reopening left out unless it is closed
    * @param stop left out when it can't be withdrawn or closed
    * @param told what the Old Practice learned about the end. Left out unless Staff withdrew or
    *     closed it after it was sent
@@ -1177,6 +1217,7 @@ public class RequestResource {
       ClosedReason closedReason,
       CloseChoice closedChoice,
       String closedNote,
+      ReopeningAnswer reopening,
       StopAnswer stop,
       Told told,
       boolean filesDeleted,
@@ -1231,6 +1272,7 @@ public class RequestResource {
           request.reason(),
           closing == null ? null : closing.choice(),
           closing == null ? null : closing.note(),
+          ReopeningAnswer.of(opened.reopening()),
           StopAnswer.of(opened.stop()),
           opened.told(),
           opened.wasBeingChecked(),

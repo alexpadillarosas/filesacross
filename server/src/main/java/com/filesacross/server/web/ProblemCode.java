@@ -154,6 +154,8 @@ public enum ProblemCode {
   PACK_SIGNED(409, "pack-signed"),
   /** The Request has another status than the page showed. */
   REQUEST_CHANGED(409, "request-changed"),
+  /** For this reason nobody can open it again, or it is too late. The answer says why. */
+  CANNOT_REOPEN(409, "cannot-reopen"),
   /** It ended before, in another way or for another reason. */
   REQUEST_ENDED(409, "request-ended"),
   /** It was sent, so it can't be sent as one that wasn't. */

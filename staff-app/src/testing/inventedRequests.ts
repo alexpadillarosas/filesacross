@@ -41,7 +41,8 @@ export const HARBOUR = {
   ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
   ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
 };
-const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const reopening = { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false };
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY', reopening };
 const sending = {
   ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
   ...{ urgent: false, others: [] },
@@ -167,6 +168,15 @@ export const SITUATIONS = {
   finished: {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
     ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
+  },
+  reopenable: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'EMAILED' },
+    reopening,
+  },
+  signatureTooOld: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
+    reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
   },
   complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
   rejected: {

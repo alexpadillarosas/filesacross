@@ -659,6 +659,20 @@ public class SignInHelper {
     return places;
   }
 
+  /**
+   * When a Request got the status that it has, as a page that was loaded now shows it. Any moment
+   * for one that isn't there.
+   */
+  public String sinceOf(Object request) {
+    return asAdministrator(
+            """
+            SELECT to_char(coalesce(max(status_since), now()) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM transfers.request WHERE id = '%s'\
+            """
+                .formatted(request))
+        .getFirst();
+  }
+
   /** Runs one statement with the role that sees every row, and gives the first column. */
   public synchronized List<String> asAdministrator(String sql) {
     var rows = new ArrayList<String>();
