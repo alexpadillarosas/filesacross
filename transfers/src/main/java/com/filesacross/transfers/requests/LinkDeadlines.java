@@ -238,7 +238,8 @@ public class LinkDeadlines implements TimedWork {
     var link = links.current(connection, request).filter(Link::isForAdding);
     return link.isPresent()
         && (LinkConditions.of(connection, gate, link.get(), clock.instant()).state().isOver()
-            || link.get().isTimeOver());
+            || link.get().isTimeOver()
+                && FilesStage.of(connection, request) != FilesStage.CHECKING);
   }
 
   private List<UUID> withNames(Connection connection) throws SQLException {
