@@ -277,7 +277,6 @@ public class PaperForms {
     }
     var person = Actor.person(who.person());
     if (asked.kept() != null) {
-      stored.note(connection, person, request, asked.kept(), content.isPresent());
       if (content.isEmpty()) {
         return new PaperLookResult.Changed();
       }
