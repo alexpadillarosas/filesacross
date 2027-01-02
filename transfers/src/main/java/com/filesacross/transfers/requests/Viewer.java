@@ -46,7 +46,7 @@ record Viewer(
     Arrays.stream(TaskReason.values())
         .filter(reason -> gate.decide(caller, reason.action()) == Decision.ALLOWED)
         .forEach(allowed::add);
-    var zone = ZoneId.of("Australia/Sydney");
+    var zone = TimeZones.zone(connection);
     return new Viewer(
         caller,
         now,

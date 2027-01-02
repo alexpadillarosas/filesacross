@@ -273,7 +273,7 @@ final class RequestRows {
       """
       CASE WHEN r.status = 'READY_TO_SEND' THEN %s AND (
         EXISTS (SELECT FROM transfers.directory_entry d
-          WHERE false)
+          WHERE d.id = r.entry_id AND d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected)
         OR r.entry_id IN (%s) OR %s) ELSE false END\
       """
           .formatted(

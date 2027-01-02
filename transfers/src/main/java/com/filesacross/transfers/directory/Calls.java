@@ -175,7 +175,8 @@ public class Calls {
    * @param forEverybody what follows from it, which needs more of the practice
    */
   static boolean isAllowed(Gate gate, Caller.Person caller, Action byPerson, Action forEverybody) {
-    return gate.decide(caller, byPerson) == Decision.ALLOWED;
+    return gate.decide(caller, byPerson) == Decision.ALLOWED
+        && gate.decide(new Caller.Worker(caller.practice()), forEverybody) == Decision.ALLOWED;
   }
 
   /** A choice of the Super Admin. Calls that wait because of it still wait when it changes back. */

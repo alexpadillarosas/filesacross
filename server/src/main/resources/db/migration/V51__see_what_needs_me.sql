@@ -61,8 +61,6 @@ CREATE FUNCTION transfers.check_patient_call() RETURNS trigger
     END IF;
     RETURN NEW;
   END $$;
-CREATE TRIGGER check_patient_call BEFORE INSERT OR UPDATE ON transfers.patient_call
-  FOR EACH ROW EXECUTE FUNCTION transfers.check_patient_call();
 
 -- A Request that nobody signed can have had a call to its Patient. Without these two, nothing of it could ever be
 -- deleted. The list of V40, and CALL_AGAIN_CHOSEN and PATIENT_TOLD.

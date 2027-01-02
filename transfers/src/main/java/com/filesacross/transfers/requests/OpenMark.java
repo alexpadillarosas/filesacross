@@ -50,6 +50,7 @@ public record OpenMark(String value, Duration askAgain) {
               one.since(),
               one.days(),
               one.appointment(),
+              one.isAboutToLeave(),
               one.email(),
               one.isLocked(),
               one.isOnHold(),

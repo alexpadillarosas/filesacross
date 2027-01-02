@@ -30,6 +30,6 @@ public class ReadingPlaces {
 
   /** The same for the searches and for "Needs you". */
   public <T> T runOther(PracticeScope scope, Supplier<T> work) {
-    return work.get();
+    return ofPractice.run(scope, () -> others.run("all", () -> all.run("all", work)));
   }
 }

@@ -94,7 +94,7 @@ public class PatientCalls {
         connection.prepareStatement(
             """
             UPDATE transfers.patient_call SET told_at = ?, told_by = ?
-            WHERE request_id = ? AND id = ANY (?) RETURNING about\
+            WHERE request_id = ? AND id = ANY (?) AND told_at IS NULL RETURNING about\
             """)) {
       change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       change.setObject(2, person);
