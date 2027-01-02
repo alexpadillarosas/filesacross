@@ -36,6 +36,11 @@ public final class Upload {
           && compared != Compared.MATCHED;
     }
 
+    /** What the end of its name says. Nothing was ever begun without one that we know. */
+    public FileKind kind() {
+      return FileKind.of(name).orElseThrow();
+    }
+
     /** Never the name, because this can get into a log. */
     @Override
     public String toString() {

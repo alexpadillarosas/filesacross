@@ -77,11 +77,20 @@ public class EmailWorker {
       EnumSet.of(
           Template.REQUEST_ANSWERED,
           Template.REQUEST_ENDED,
+          Template.REQUEST_ARRIVED,
           Template.FILES_NEED_ANSWER,
           Template.FILES_NOT_ACCEPTED,
           Template.FILES_DELETED,
+          Template.FILES_GONE,
           Template.CHECK_DELAYED,
-          Template.CHECK_DELAYED_FOR_PRACTICE);
+          Template.SENDING_RECEIPT,
+          Template.SENDING_RECEIPT_INCOMPLETE,
+          Template.CHECK_DELAYED_FOR_PRACTICE,
+          Template.RECORD_ARRIVED,
+          Template.PAGE_FORM_SIGNED,
+          Template.DELIVERY_RECEIPT,
+          Template.DELIVERY_RECEIPT_COPY,
+          Template.FILES_DELETED_SOON);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -272,7 +281,8 @@ public class EmailWorker {
         var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
             isOfModule(template, grant)
-                ? new ModuleEmails.Sent(template, about, grant, answer.getObject(15, UUID.class))
+                ? new ModuleEmails.Sent(
+                    due.id(), template, about, grant, answer.getObject(15, UUID.class))
                 : null;
         var practice = PracticeStates.current(connection);
         // Before anything is asked about its time, which doesn't run meanwhile.
@@ -297,7 +307,8 @@ public class EmailWorker {
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
-          switch (validity == Validity.WAIT && email.code() != null ? Validity.NO : validity) {
+          var isCode = email.code() != null || template == Template.PAGE_CODE;
+          switch (validity == Validity.WAIT && isCode ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }
@@ -317,6 +328,10 @@ public class EmailWorker {
             return Optional.empty();
           }
         }
+        var words =
+            email == null
+                ? Optional.<Letter>empty()
+                : moduleOf(template).wordsNow(connection, email);
         take(connection, due.id(), tries, now.plus(CLAIM));
         return Optional.of(
             new Claimed(
@@ -327,8 +342,8 @@ public class EmailWorker {
                 template.audience() == Audience.REPLY_INBOX
                     ? Identities.inboxForNotices(connection).orElse(null)
                     : answer.getString(2),
-                answer.getString(3),
-                answer.getString(4),
+                words.isPresent() ? words.get().subject() : answer.getString(3),
+                words.isPresent() ? words.get().body() : answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),
                 email,
                 isLinkMade ? new Link(grant, answer.getInt(12)) : null,
@@ -596,7 +611,7 @@ public class EmailWorker {
                   WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
                   RETURNING e.template, b.report, coalesce(e.grant_id, (
                     SELECT grant_id FROM core.access_code WHERE id = e.access_code_id)),
-                    e.access_code_id, e.about_id\
+                    e.access_code_id, e.about_id, e.id\
                   """)) {
             change.setString(1, report.messageId());
             change.setString(2, report.kind().name());
@@ -614,6 +629,7 @@ public class EmailWorker {
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
+                            answer.getObject(6, UUID.class),
                             template,
                             about == null
                                 ? links.find(connection, grant).orElseThrow().subject()

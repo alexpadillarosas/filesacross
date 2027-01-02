@@ -40,7 +40,17 @@ class SuspendedActionsTest {
           PROPOSE_SHARED_ENTRY_CHANGE,
           DECIDE_SHARED_ENTRY_CHANGE,
           PREPARE_REQUEST,
-          SEND_REQUEST ->
+          REOPEN_REQUEST,
+          SEND_REQUEST,
+          ASK_FOR_FILES_AFTER_COMPLETE,
+          USE_PUBLIC_PAGE,
+          SWITCH_PUBLIC_PAGE_ON,
+          SEARCH_FROM_PUBLIC_PAGE,
+          CHECK_PUBLIC_FORM,
+          ASK_FOR_PAGE_CODE,
+          ENTER_PAGE_CODE,
+          SIGN_ON_PUBLIC_PAGE,
+          SEND_PAGE_CODE ->
           Stopped.BY_BOTH;
       case SEE_OWN_PRACTICE,
           SEE_PRACTICE_DETAILS,
@@ -105,10 +115,27 @@ class SuspendedActionsTest {
           REMIND_OLD_PRACTICES,
           EMAIL_ABOUT_UPLOADS,
           EMAIL_REQUEST_ENDS_SOON,
+          EMAIL_LINK_ENDS_SOON,
           EMAIL_REQUEST_ANSWERED,
           END_OVERDUE_REQUESTS,
           EMAIL_FORM,
-          EMAIL_FORM_TO_SIGN ->
+          EMAIL_FORM_TO_SIGN,
+          SEE_OWN_PUBLIC_PAGE,
+          SWITCH_PUBLIC_PAGE_OFF,
+          RELEASE_RECORDS,
+          EMAIL_SENDING_RECEIPT,
+          DOWNLOAD_RECORD,
+          EMAIL_RECORD_ARRIVED,
+          SEND_PAGE_FORM_SIGNED,
+          CONFIRM_FILES,
+          END_UNCONFIRMED_RECORDS,
+          EMAIL_ABOUT_RECORDS,
+          CHOOSE_CALL_AGAIN,
+          END_CALL_TO_PERSON,
+          PRINT_FORM,
+          ATTACH_PAPER_FORM,
+          RECORD_ARRIVED_ANOTHER_WAY,
+          EMAIL_REQUEST_ARRIVED ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,
@@ -130,6 +157,7 @@ class SuspendedActionsTest {
           SEE_PRACTICE_CHECKS,
           RECORD_PRACTICE_CHECK,
           SEE_PRACTICE_STOPS,
+          SEE_ARRIVALS_OF_PRACTICE,
           SUSPEND_PRACTICE,
           END_SUSPENSION,
           STOP_NEW_REQUESTS,
@@ -184,7 +212,13 @@ class SuspendedActionsTest {
           RESET_SUPER_ADMIN,
           SEE_OWN_PASSKEYS,
           CHANGE_OWN_PASSKEYS,
-          OPEN_EMAILED_FORM ->
+          OPEN_EMAILED_FORM,
+          OPEN_PUBLIC_PAGE,
+          SEE_PUBLIC_PAGE_OF_PRACTICE,
+          ADD_PUBLIC_PAGE_ADDRESS,
+          REMOVE_RELEASED_ORIGINALS,
+          SEE_RELEASE,
+          ANSWER_INVITATION ->
           Stopped.NEVER;
     };
   }
@@ -211,6 +245,8 @@ class SuspendedActionsTest {
                 new Caller.Person(id, Role.SUPER_ADMIN, null),
                 new Caller.Person(id, Role.PRACTICE_ADMIN, practice),
                 new Caller.Person(id, Role.STAFF, practice),
+                new Caller.PageVisitor(id, practice),
+                new Caller.PageVisitor(id, practice, true),
                 new Caller.Unfinished(id, Role.STAFF, Step.NEW_APP),
                 new Caller.Unfinished(id, Role.STAFF, Step.SAVE_CODES)),
             Stream.of(GrantPurpose.values())
@@ -228,7 +264,14 @@ class SuspendedActionsTest {
   void everyActionStopsOrGoesOn(Action action) {
     var stopped = stopped(action);
     var suspended = stopped == Stopped.NEVER ? ALLOWED : PRACTICE_SUSPENDED;
-    var switchedOff = stopped == Stopped.BY_BOTH ? PRODUCT_OFF : ALLOWED;
+    var switchedOff =
+        stopped != Stopped.BY_BOTH
+            ? ALLOWED
+            // Who has a public page open never learns why it stopped.
+            : action.who() == Action.Who.PAGE_VISITOR
+                    || action.who() == Action.Who.CONFIRMED_PAGE_VISITOR
+                ? NOT_POSSIBLE_NOW
+                : PRODUCT_OFF;
     var usual = callersOf(practice(false, true));
     var asked = 0;
     for (var index = 0; index < usual.size(); index++) {
@@ -239,8 +282,9 @@ class SuspendedActionsTest {
       // A visitor who hasn't confirmed anything learns only that it isn't possible.
       var said =
           suspended != ALLOWED
-                  && usual.get(index) instanceof Caller.GrantHolder holder
-                  && !holder.isConfirmed()
+                  && (usual.get(index) instanceof Caller.PageVisitor
+                      || usual.get(index) instanceof Caller.GrantHolder holder
+                          && !holder.isConfirmed())
               ? NOT_POSSIBLE_NOW
               : suspended;
       assertThat(GATE.decide(callersOf(practice(true, true)).get(index), action)).isEqualTo(said);
@@ -266,7 +310,8 @@ class SuspendedActionsTest {
               Action.END_SUSPENSION,
               Action.STOP_NEW_REQUESTS,
               Action.ALLOW_NEW_REQUESTS,
-              Action.SEE_PRACTICE_STOPS)) {
+              Action.SEE_PRACTICE_STOPS,
+              Action.SEE_ARRIVALS_OF_PRACTICE)) {
         assertThat(
                 callersOf(practice).stream()
                     .filter(caller -> GATE.decide(caller, action) == ALLOWED)

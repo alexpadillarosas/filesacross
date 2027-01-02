@@ -270,7 +270,8 @@ class EntryDecisionRulesTest {
     helper.asAdministrator(
         """
         SET session_replication_role = replica;
-        UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '%1$s';
+        UPDATE transfers.signing_pack SET signed_at = now(), frozen_at = now()
+          WHERE id = '%1$s';
         SET session_replication_role = DEFAULT\
         """
             .formatted(both.one().signingPack()));

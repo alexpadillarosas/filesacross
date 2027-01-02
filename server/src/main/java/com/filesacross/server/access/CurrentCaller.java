@@ -66,6 +66,7 @@ public class CurrentCaller {
       case Caller.FormerHelper _,
           Caller.Visitor _,
           Caller.GrantHolder _,
+          Caller.PageVisitor _,
           Caller.ServerCommand _,
           Caller.Worker _ ->
           throw new IllegalStateException("This caller has no session");

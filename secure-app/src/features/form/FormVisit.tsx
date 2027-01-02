@@ -3,11 +3,11 @@ import { useTranslation } from 'react-i18next';
 import type { FormDetails, SigningDevice, TypedSigner } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton } from '../../shared/Buttons';
+import { Confirm } from '../../shared/Confirm';
+import { Sign } from '../../shared/Sign';
 import { Warning } from '../../shared/Warning';
-import { Confirm } from './Confirm';
 import { DateOfBirth } from './DateOfBirth';
 import { ReadForm, type Help } from './ReadForm';
-import { Sign } from './Sign';
 import { SomethingWrong } from './SomethingWrong';
 import type { End, Place, Said, Visit, VisitStore } from './visit';
 import { WhoSigns } from './WhoSigns';
@@ -206,6 +206,7 @@ const NOBODY: TypedSigner = { name: '', phone: '', email: '' };
  * typed about whoever helps or signs is kept here until then, and nowhere before the signature.
  */
 function Details({ visit, details, said, status, store }: DetailsProps) {
+  const { t } = useTranslation();
   const { changes } = visit;
   const { signsFor } = details;
   const [step, setStep] = useState<Step>({ at: 'read', changes });
@@ -287,9 +288,17 @@ function Details({ visit, details, said, status, store }: DetailsProps) {
     case 'sign':
       return (
         <Sign
-          visit={visit}
           says={says}
-          isForSomeoneElse={signsFor !== undefined}
+          busy={visit.busy}
+          missing={typeof visit.notSigned === 'object' ? visit.notSigned : []}
+          otherName={t(signsFor ? 'sign.wrong.OTHER_SIGNER' : 'sign.wrong.OTHER_NAME')}
+          problem={
+            typeof visit.notSigned !== 'string'
+              ? undefined
+              : visit.notSigned === 'too-often'
+                ? t(`sign.too-often.${visit.device}`)
+                : t(`sign.${visit.notSigned}`)
+          }
           status={status}
           onSign={(signature) => {
             store.sign(says, who, signature);

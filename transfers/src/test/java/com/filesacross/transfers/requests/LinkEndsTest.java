@@ -3,6 +3,7 @@ package com.filesacross.transfers.requests;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.details.AustralianState;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -11,6 +12,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Period;
 import java.time.ZoneId;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -42,11 +44,42 @@ class LinkEndsTest {
   void nobodyExtendsALinkBeyondItsLongestLife() {
     var ends = endingAt(AustralianState.NSW, "2027-03-07T12:00");
     var lifecycle =
-        new RequestLifecycle(null, null, null, null, null, null, null, null, null, null, null);
-    assertThatThrownBy(
-            () -> lifecycle.extendLink(null, null, null, ends, ends.longestEnd().plusMillis(1)))
+        new RequestLifecycle(
+            null, null, null, null, null, null, null, null, null, null, null, null, null);
+    assertThatThrownBy(() ->
+            lifecycle.extendLink(null, null, null, ends, ends.longestEnd().plusMillis(1), SYDNEY))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("that long");
+    // Nor does anybody end one sooner with it.
+    var end = ends.end();
+    var link =
+        new UploadLinks.Link(
+            null, null, false, false, end, ends.stops(), ends.madeAt(), null, null, 0, null, 0);
+    for (var next : List.of(end, end.minusMillis(1))) {
+      assertThatThrownBy(() -> lifecycle.extendLink(null, null, link, ends, next, SYDNEY))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageContaining("later end");
+    }
+  }
+
+  /** What is left after it can be too little for another press. */
+  @Test
+  void whatIsLeftAfterAnExtensionIsKnownBefore() {
+    var made = Instant.parse("2027-01-01T00:00:00Z");
+    var times = ReminderTimes.in(AustralianState.NSW, 9);
+    for (var hours : List.of(-1, 0, 1, 23, 24, 48)) {
+      var ends =
+          ends(
+              times,
+              made,
+              made.plus(Duration.ofDays(60)).minus(Duration.ofHours(hours)),
+              Duration.ZERO,
+              90,
+              14);
+      var time = Period.ofDays(30);
+      var after = ends.movedTo(ends.extended(time));
+      assertThat(after.isLonger(after.extended(time))).as("%s hours", hours).isEqualTo(hours >= 24);
+    }
   }
 
   /**
@@ -144,6 +177,103 @@ class LinkEndsTest {
     var ends = ends(times, madeAt, end, stops, 180, 14);
     assertThat(ends.longestEnd()).isEqualTo("2027-07-03T05:00:00Z");
     assertThat(ends.latestForPause()).isEqualTo("2027-06-18");
+  }
+
+  private static Instant at(ZoneId zone, String local) {
+    return LocalDateTime.parse(local).atZone(zone).toInstant();
+  }
+
+  /**
+   * 60 days and four times 30 are the longest life, by the calendar. At the New Practice, whose
+   * clock it is, and whether the clocks change there or not. The Old Practice is in Sydney.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "Australia/Sydney, 2026-12-24T12:00, 2027-06-22T12:00",
+    "Australia/Sydney, 2027-07-01T09:30, 2027-12-28T09:30",
+    "Australia/Adelaide, 2026-12-24T12:00, 2027-06-22T12:00",
+    "Australia/Adelaide, 2027-07-01T09:30, 2027-12-28T09:30",
+    "Australia/Perth, 2026-12-24T12:00, 2027-06-22T12:00",
+    "Australia/Perth, 2027-07-01T09:30, 2027-12-28T09:30"
+  })
+  void fourExtensionsAreTheLongestLife(ZoneId practice, String made, String last) {
+    var times = ReminderTimes.in(AustralianState.NSW, 9);
+    var madeAt = at(practice, made);
+    var end = at(practice, LocalDateTime.parse(made).plusDays(60).toString());
+    for (var i = 1; i <= 4; i++) {
+      var ends = new LinkEnds(madeAt, end, Duration.ZERO, Period.ofDays(180), 14, practice, times);
+      var longer = ends.extended(Period.ofDays(30));
+      assertThat(ends.isLonger(longer)).isTrue();
+      assertThat(ends.dayOf(longer)).isEqualTo(ends.dayOf(end).plusDays(30));
+      assertThat(longer)
+          .isEqualTo(at(practice, LocalDateTime.parse(made).plusDays(60 + 30 * i).toString()));
+      end = longer;
+    }
+    assertThat(end).isEqualTo(at(practice, last));
+    var ends = new LinkEnds(madeAt, end, Duration.ZERO, Period.ofDays(180), 14, practice, times);
+    assertThat(ends.longestEnd()).isEqualTo(end);
+    assertThat(ends.extended(Period.ofDays(30))).isEqualTo(end);
+    assertThat(ends.isLonger(end)).isFalse();
+  }
+
+  /** What is left is given, when it is worth a press. */
+  @ParameterizedTest
+  @CsvSource({
+    "2027-06-01T12:00, 2027-06-22T12:00, true",
+    "2027-05-23T12:00, 2027-06-22T12:00, true",
+    "2027-05-23T11:59, 2027-06-22T11:59, true",
+    "2027-06-21T12:00, 2027-06-22T12:00, true",
+    "2027-06-21T12:01, 2027-06-22T12:00, false"
+  })
+  void theRestIsGiven(String until, String expected, boolean isWorthIt) {
+    var times = ReminderTimes.in(AustralianState.NSW, 9);
+    var ends =
+        ends(times, at(SYDNEY, "2026-12-24T12:00"), at(SYDNEY, until), Duration.ZERO, 180, 14);
+    var longer = ends.extended(Period.ofDays(30));
+    assertThat(longer).isEqualTo(at(SYDNEY, expected));
+    assertThat(ends.isLonger(longer)).isEqualTo(isWorthIt);
+  }
+
+  /** The time of a suspension is added to the end and to the longest life, and not twice. */
+  @Test
+  void anExtensionKeepsWhatWasHeldUp() {
+    var times = ReminderTimes.in(AustralianState.NSW, 9);
+    var stops = Duration.ofDays(3);
+    var madeAt = at(SYDNEY, "2026-12-24T12:00");
+    var ends = ends(times, madeAt, at(SYDNEY, "2027-02-25T12:00"), stops, 180, 14);
+    assertThat(ends.extended(Period.ofDays(30))).isEqualTo(at(SYDNEY, "2027-03-27T12:00"));
+    var last = ends(times, madeAt, at(SYDNEY, "2027-06-10T12:00"), stops, 180, 14);
+    assertThat(last.extended(Period.ofDays(30)))
+        .isEqualTo(at(SYDNEY, "2027-06-22T12:00").plus(stops))
+        .isEqualTo(last.longestEnd());
+  }
+
+  /**
+   * From Monday 1 February at noon, with 7 days of warning. The days are at the Old Practice, and a
+   * pause that is over or a day that isn't chosen counts for nothing.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    ", , 2027-02-09T12:00",
+    "2027-01-29, , 2027-02-09T12:00",
+    // 14 days after the pause, to the last minute.
+    "2027-02-10, , 2027-02-24T23:59",
+    // Shorter than the warning with its day.
+    ", 2027-02-02, 2027-02-09T12:00",
+    // A Saturday: the morning of Monday 22, and two days.
+    ", 2027-02-20, 2027-02-24T12:00",
+    "2027-02-10, 2027-02-20, 2027-02-24T23:59",
+    "2027-02-05, 2027-02-22, 2027-02-24T12:00"
+  })
+  void aShorterLifeLeavesTimeForWhatWasPromised(
+      LocalDate pausedUntil, LocalDate askedOn, String expected) {
+    var ends = endingAt(AustralianState.NSW, "2027-03-30T12:00");
+    assertThat(ends.soonest(at(SYDNEY, "2027-02-01T12:00"), Period.ofDays(7), pausedUntil, askedOn))
+        .isEqualTo(at(SYDNEY, expected));
+    if (askedOn != null) {
+      assertThat(ends.times().fits(at(SYDNEY, expected), ReminderTimes.weekdayFrom(askedOn)))
+          .isTrue();
+    }
   }
 
   /** One that works to the last minute of its longest life has that day for itself. */

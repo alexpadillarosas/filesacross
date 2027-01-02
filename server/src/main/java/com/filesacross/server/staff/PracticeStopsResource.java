@@ -12,6 +12,8 @@ import com.filesacross.server.access.SignIn;
 import com.filesacross.server.web.Problem;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
+import com.filesacross.transfers.requests.ArrivalNumbers;
+import com.filesacross.transfers.requests.Route;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.POST;
@@ -22,6 +24,7 @@ import jakarta.ws.rs.core.MediaType;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.eclipse.microprofile.openapi.annotations.enums.SchemaType;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
@@ -117,11 +120,23 @@ public class PracticeStopsResource {
   @Schema(requiredProperties = "stop")
   public record AllowNewRequestsRequest(UUID stop) {}
 
+  /**
+   * For how many Requests of the practice that still exist somebody recorded that the Record
+   * arrived this way. Each counts once, with the last way, also when more files came later by
+   * upload. It says nothing about which they were.
+   */
+  @Schema(
+      name = "ArrivalCount",
+      requiredProperties = {"route", "count"})
+  public record ArrivalCountAnswer(Route route, long count) {}
+
   private final Suspensions suspensions;
+  private final ArrivalNumbers numbers;
   private final CurrentCaller caller;
 
-  PracticeStopsResource(Suspensions suspensions, CurrentCaller caller) {
+  PracticeStopsResource(Suspensions suspensions, ArrivalNumbers numbers, CurrentCaller caller) {
     this.suspensions = suspensions;
+    this.numbers = numbers;
     this.caller = caller;
   }
 
@@ -166,6 +181,55 @@ public class PracticeStopsResource {
         .find(practice)
         .map(practiceNow -> StopsAnswer.of(practiceNow, null))
         .orElseThrow(() -> new ProblemException(ProblemCode.NOT_FOUND));
+  }
+
+  /** Here until the page with the numbers of every month exists (6.5). */
+  @GET
+  @Path("arrivals")
+  @Produces(MediaType.APPLICATION_JSON)
+  @Access(action = Action.SEE_ARRIVALS_OF_PRACTICE, signIn = SignIn.SUPER_ADMIN)
+  @APIResponse(
+      responseCode = "200",
+      description =
+          "Every route once, also with 0. Each Request that still exists counts once, with the last way in which its Record arrived, also when more files came later by upload",
+      content =
+          @Content(
+              schema = @Schema(type = SchemaType.ARRAY, implementation = ArrivalCountAnswer.class)))
+  @APIResponse(
+      responseCode = "401",
+      description = "not-signed-in",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "403",
+      description = "not-allowed, also while acting in a practice",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description = "database-unavailable",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public List<ArrivalCountAnswer> seeArrivals(@PathParam("practice") UUID practice) {
+    if (suspensions.find(practice).isEmpty()) {
+      throw new ProblemException(ProblemCode.NOT_FOUND);
+    }
+    return numbers.of(practice).entrySet().stream()
+        .map(one -> new ArrivalCountAnswer(one.getKey(), one.getValue()))
+        .toList();
   }
 
   @POST

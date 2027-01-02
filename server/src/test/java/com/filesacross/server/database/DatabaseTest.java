@@ -133,6 +133,12 @@ class DatabaseTest {
         .containsExactly("{TimeZone=UTC}");
   }
 
+  /** For our questions it takes longer than the answer. */
+  @Test
+  void noQuestionIsCompiled() throws SQLException {
+    assertThat(asApplication("SHOW jit")).containsExactly("off");
+  }
+
   @Test
   void theRolesDoNotShareAPassword() {
     for (var role : List.of(TestDatabase.MIGRATOR, TestDatabase.DISPOSAL)) {

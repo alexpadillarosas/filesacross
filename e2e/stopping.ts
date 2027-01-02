@@ -2,7 +2,7 @@ import { expect, type Browser, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, open, type Mode } from './screens';
-import { expectHeading, STAFF } from './steps';
+import { expectHeading, inDatabase, STAFF } from './steps';
 import { enter, newSent, OPENED } from './uploads';
 
 const SUSPENDED = "Your practice's account is suspended";
@@ -34,6 +34,10 @@ export async function stopPractices(browser: Browser, page: Page, mode: Mode, la
   const otherStaff = newPerson(other, `Nia ${label}`, 'STAFF');
   checkCompletely(practice, admin);
   const sent = await newSent(browser, practice.id, staff, `Held ${label}`);
+  // Files were asked for since, so it still counts.
+  inDatabase(
+    `UPDATE transfers.request SET arrived_by = 'USB', arrived_at = now() WHERE id = '${sent.request}'`,
+  );
 
   const clinic = await open(browser, mode);
   await signInAs(clinic.context, staff);
@@ -52,6 +56,18 @@ export async function stopPractices(browser: Browser, page: Page, mode: Mode, la
   await page.goto(`${STAFF}/practices`);
   await link(page, `Suspend or stop ${practice.name}`).press('Enter');
   await expect(page.getByText("It isn't suspended.")).toBeVisible();
+  // How many records arrived another way, and nothing that leads to one (Story 5.7).
+  const numbers = page.getByRole('table', { name: 'Arrived another way' });
+  await expect(numbers.getByRole('row')).toHaveText([
+    'USB stick1',
+    'Paper0',
+    'Secure messaging0',
+    'Another way0',
+    'Total1',
+  ]);
+  await expect(numbers.getByRole('link')).toHaveCount(0);
+  await expect(page.getByRole('main')).not.toContainText(sent.reference);
+  await expectUsableOnPhone(page);
   await expectScreen(page, 'Suspend or stop a practice', mode);
   await button(page, 'Stop new requests…').press('Enter');
   await expectScreen(page, 'Stop new requests of this practice?', mode);

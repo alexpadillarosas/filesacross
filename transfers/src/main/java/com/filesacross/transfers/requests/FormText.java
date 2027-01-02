@@ -54,7 +54,8 @@ public record FormText(
   public record WhoPart(String heading, List<Detail> details, String text) {}
 
   /**
-   * @param entry of the Directory
+   * @param entry of the Directory, or the ID of an Old Practice that somebody typed: see {@link
+   *     NamedPractice}
    */
   public record Paragraph(UUID entry, String text) {}
 
@@ -75,6 +76,10 @@ public record FormText(
     all.add(knowHeading);
     all.addAll(know);
     all.addAll(List.of(question, yes, agreement, ownSignature));
+    return fingerprintOf(all);
+  }
+
+  static String fingerprintOf(List<String> all) {
     var bytes = new ByteArrayOutputStream();
     try {
       for (var text : all) {

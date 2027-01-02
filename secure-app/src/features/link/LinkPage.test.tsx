@@ -77,6 +77,8 @@ const STAY = `POST links/${ONE}/active`;
 const LEAVE = `POST links/${ONE}/leave`;
 const REQUEST = `POST links/${ONE}/request`;
 const COPY = `POST links/${ONE}/signed-form`;
+const SCAN = `POST links/${ONE}/paper-form`;
+const RELEASED = `POST links/${ONE}/released`;
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
@@ -153,6 +155,7 @@ beforeEach(() => {
     [STAY]: () => Response.json(HOUR),
     [LEAVE]: () => new Response(null, { status: 204 }),
     [REQUEST]: () => request(),
+    [RELEASED]: () => Response.json({ released: false, files: [], leftOut: [] }),
   };
   server.mockImplementation(async (request) => {
     // The token never stands in an address.
@@ -201,6 +204,8 @@ describe('a link', () => {
   it.each([
     ['LOCKED', RED_GUM, 'This link is locked', '(02) 5550 1234'],
     ['ENDED', RED_GUM, "This link doesn't work any more", '(02) 5550 1234'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'The time to send these records is over.'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', RED_GUM, 'This request has ended', "Please don't send anything for it."],
     ['STOPPED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', null, 'This request is on hold', "It can't be used for now."],
@@ -809,6 +814,28 @@ describe('what was sent', () => {
     );
   });
 
+  it('says what is still missing, as text and never anywhere else', async () => {
+    const message = 'Page 2 for <b>Zoë</b>\nand the blood test';
+    answers[REQUEST] = () => request({ asked: { message, at: '2026-12-26T01:00:00Z' } });
+    await opened();
+    expect(screen.getByRole('heading', { level: 2, name: 'Red Gum Clinic needs more files' }));
+    const shown = screen.getByText((_, element) => element?.textContent === message, {
+      selector: 'bdi',
+    });
+    expect(shown.children).toHaveLength(0);
+    expect(text()).toContain('Asked on 26 December 2026.Please send only what is asked for here.');
+    // The practice can be without what came before, and the page doesn't say that anything did.
+    expect(text()).not.toContain('sent before');
+    expect(document.title).not.toContain('Page 2');
+    expect(
+      JSON.stringify([here(), window.history.state, localStorage, sessionStorage]),
+    ).not.toContain('blood');
+    cleanup();
+    answers[REQUEST] = () => request();
+    await opened();
+    expect(text()).not.toContain('more files');
+  });
+
   it('says less when less is known', async () => {
     answers[REQUEST] = () =>
       request({
@@ -1122,6 +1149,7 @@ describe('what was sent', () => {
   describe('leaves nothing on the page', () => {
     it.each([
       ['ENDED', "This link doesn't work any more"],
+      ['EXPIRED', 'This request has ended'],
       ['STOPPED', 'This request has ended'],
       ['ON_HOLD', 'This request is on hold'],
       ['LOCKED', 'This link is locked'],
@@ -1292,6 +1320,209 @@ describe('what was sent', () => {
       slow.give(pdf());
       await pass(0);
       expect(saved).toEqual([]);
+    });
+  });
+
+  describe('signed on paper', () => {
+    const SHOW = 'Show the signed form';
+    const CHECKED = 'Red Gum Clinic checked the scan.';
+    const scan = () =>
+      new Response('scan', { headers: { 'Content-Type': 'application/octet-stream' } });
+    const paper = (more = {}) => ({
+      ...{ oldPractice: 'Possum Rooms', signedOn: '2026-12-21', kind: 'PNG', size: 4 },
+      ...more,
+    });
+    const onPaper = (more = {}, rest = {}) => request({ form: null, paper: paper(more), ...rest });
+    const place = () => screen.queryByRole('group', { name: 'The picture, which can be moved' });
+    let drawn: { type: string; closed: boolean }[];
+    let pen: { mockReturnValue: (canvas: CanvasRenderingContext2D) => unknown };
+
+    beforeEach(() => {
+      drawn = [];
+      // jsdom draws nothing. The browsers show that the picture is seen.
+      vi.stubGlobal('createImageBitmap', (content: Blob) => {
+        const one = { type: content.type, closed: false };
+        drawn.push(one);
+        const close = () => {
+          one.closed = true;
+        };
+        return Promise.resolve({ width: 40, height: 60, close });
+      });
+      pen = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+      answers[REQUEST] = () => onPaper();
+      answers[SCAN] = scan;
+    });
+
+    it('says what the practice says, and is not asked for by itself', async () => {
+      await opened();
+      expect(screen.getByRole('heading', { name: 'Signed on paper' })).toBeTruthy();
+      expect(text()).toContain(
+        `Red Gum Clinic says: signed on paper by Zoë Nguyễn on 21 December 2026. ${CHECKED}`,
+      );
+      expect(text()).not.toContain('signed the form.');
+      expect(screen.queryByRole('button', { name: DOWNLOAD })).toBeNull();
+      expect(screen.getByRole('button', { name: SHOW })).toBeTruthy();
+      expect(bodies(SCAN)).toEqual([]);
+      expect(place()).toBeNull();
+    });
+
+    it('with help says who helped', async () => {
+      answers[REQUEST] = () => onPaper({}, { helper: 'Hal Helper' });
+      await opened();
+      expect(text()).toContain(
+        `by Zoë Nguyễn on 21 December 2026, with the help of Hal Helper. ${CHECKED}`,
+      );
+    });
+
+    it.each([
+      ['PARENT', ', as a parent.'],
+      ['GUARDIAN', ', as a guardian.'],
+      ['ATTORNEY', ', as an attorney under a power of attorney.'],
+      ['OTHER', '.'],
+    ])('by somebody else as %s says so', async (authority, words) => {
+      const signer = { name: 'Sam Signer', email: 'sam@signer.example', authority };
+      answers[REQUEST] = () =>
+        onPaper({}, { signer: authority === 'OTHER' ? { ...signer, words: 'An aunt' } : signer });
+      await opened();
+      expect(text()).toContain(
+        `signed on paper by Sam Signer for Zoë Nguyễn on 21 December 2026${words} ${CHECKED}`,
+      );
+      expect(text().includes('Signs as, in their own wordsAn aunt')).toBe(authority === 'OTHER');
+    });
+
+    it('with an earlier name of the practice says so', async () => {
+      answers[REQUEST] = () => onPaper({ sameAs: 'Possum Medical' });
+      await opened();
+      expect(text()).toContain(
+        'The form has the name Possum Rooms. That is another name for Possum Medical.',
+      );
+    });
+
+    it.each([
+      ['PNG', 'image/png', 'png'],
+      ['JPG', 'image/jpeg', 'jpg'],
+    ])('as a %s is shown here, and saved only when asked', async (kind, type, ending) => {
+      answers[REQUEST] = () => onPaper({ kind });
+      await opened();
+      const slow = late();
+      answers[SCAN] = slow.answer;
+      await press(SHOW);
+      await press('Getting the signed form');
+      expect(bodies(SCAN)).toHaveLength(1);
+      slow.give(scan());
+      await pass(0);
+      expect(place()).toBeTruthy();
+      expect(screen.getByRole('img', { name: 'Scan of the signed form' })).toBeTruthy();
+      expect(text()).toContain(
+        "a screen reader can't say what is on it. If you can't see it, please ask a colleague, or phone Red Gum Clinic on (02) 5550 1234.",
+      );
+      expect(drawn.at(-1)).toEqual({ type, closed: false });
+      expect(saved).toEqual([]);
+      await press('Save');
+      expect(saved.map(({ name }) => name)).toEqual([`7KQ-4TX-form.${ending}`]);
+      expect(text()).toContain('Your browser has the signed form.');
+      // It was recorded once, when it came.
+      expect(bodies(SCAN)).toHaveLength(1);
+      await press('Save');
+      expect(held).toHaveLength(1);
+    });
+
+    it('can be made larger and turned', async () => {
+      await opened();
+      await press(SHOW);
+      const larger = () => screen.getByRole('button', { name: 'Larger' });
+      expect(larger().getAttribute('aria-pressed')).toBe('false');
+      await press('Larger');
+      expect(larger().getAttribute('aria-pressed')).toBe('true');
+      await press('Larger');
+      expect(larger().getAttribute('aria-pressed')).toBe('false');
+      const canvas = () => screen.getByRole<HTMLCanvasElement>('img');
+      pen.mockReturnValue({
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        drawImage: vi.fn(),
+      } as unknown as CanvasRenderingContext2D);
+      await press('Turn');
+      expect([canvas().width, canvas().height]).toEqual([60, 40]);
+      await press('Turn');
+      expect([canvas().width, canvas().height]).toEqual([40, 60]);
+    });
+
+    it('that the browser can not draw can still be saved', async () => {
+      vi.stubGlobal('createImageBitmap', () => Promise.reject(new Error('invented')));
+      await opened();
+      await press(SHOW);
+      expect(text()).toContain("This browser can't show the picture. You can still save it.");
+      expect(place()).toBeNull();
+      await press('Save');
+      expect(saved).toHaveLength(1);
+    });
+
+    it('as a PDF is only ever saved', async () => {
+      answers[REQUEST] = () => onPaper({ kind: 'PDF' });
+      await opened();
+      expect(screen.queryByRole('button', { name: SHOW })).toBeNull();
+      await press('Save the signed form');
+      expect(saved.map(({ name }) => name)).toEqual(['7KQ-4TX-form.pdf']);
+      expect(place()).toBeNull();
+      expect(drawn).toEqual([]);
+    });
+
+    it.each([
+      [unreachable, "We couldn't get the signed form."],
+      [() => problem(503, 'temporarily-unavailable'), "We couldn't get the signed form."],
+      [() => tooMany(), "The signed form wasn't opened, because there's too much traffic"],
+      [
+        () => problem(429, 'copy-limit', { nextAt: new Date(2026, 11, 24, 9, 5).toISOString() }),
+        'This form was opened too often. You can open it again at 9:05',
+      ],
+    ])('that did not come says why, and can be tried again', async (answer, words) => {
+      await opened();
+      answers[SCAN] = answer;
+      await press(SHOW);
+      expect(text()).toContain(words);
+      expect(place()).toBeNull();
+      answers[SCAN] = scan;
+      await press(SHOW);
+      expect(text()).not.toContain(words);
+      expect(place()).toBeTruthy();
+    });
+
+    it.each([
+      ['closed', () => press('Close the request')],
+      ['left', goElsewhere],
+    ])('leaves no picture when the page is %s', async (_, leave) => {
+      await opened();
+      await press(SHOW);
+      expect(place()).toBeTruthy();
+      await leave();
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(drawn.every(({ closed }) => closed)).toBe(true);
+      expectNothingOfThePatient();
+      expect(localStorage).toHaveLength(0);
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('that comes after the request was closed is not shown', async () => {
+      await opened();
+      const slow = late();
+      answers[SCAN] = slow.answer;
+      await press(SHOW);
+      await press('Close the request');
+      slow.give(scan());
+      await pass(0);
+      expect(drawn).toEqual([]);
+      expectNothingOfThePatient();
+    });
+
+    it('that changed shows that', async () => {
+      await opened();
+      answers[SCAN] = () => problem(409, 'signed-form-changed');
+      answers[REQUEST] = () =>
+        request({ formState: 'CHANGED', patient: null, software: null, form: null });
+      await press(SHOW);
+      expect(heading()).toBe("This request can't be shown");
+      expectNothingOfThePatient();
     });
   });
 });
@@ -1894,4 +2125,76 @@ describe('a day for a reminder', () => {
     expect(text()).toContain(SAID);
     expect(has('See signed form') || text().includes('Copy of the signed form')).toBe(true);
   });
+});
+
+describe('after the practice received what was sent', () => {
+  const yes = (leftOut: string[] = [], files = ['one']) =>
+    Response.json({
+      ...{ released: true, at: '2026-12-24T01:20:00Z', files, leftOut },
+      address: 'records@possum.example',
+    });
+
+  it('says so in a browser that had it open, with nothing about the patient or the files', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes();
+    await visit(`/upload#open=${ONE}`);
+    expect(heading()).toBe('Sent. No USB, no post office.');
+    expect(document.activeElement?.textContent).toBe('Sent. No USB, no post office.');
+    expect(text()).toContain(
+      "Red Gum Clinic has your files now. We're emailing a receipt to your practice's inbox.",
+    );
+    expect(text()).toContain('You can close this page.');
+    expect(text()).not.toMatch(/What you sent|Left out|May we email you|@/);
+    expect(document.title).not.toContain('Sent');
+    // Loaded again, it says the same.
+    expect(here()).toBe(`/upload#open=${ONE}`);
+  });
+
+  it('says the same when the practice has confirmed them and none is kept any more', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes([], []);
+    await visit(`/upload#open=${ONE}`);
+    expect(heading()).toBe('Sent. No USB, no post office.');
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|Left out|0 files|deleted/);
+  });
+
+  it('also says what is missing, without a name', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes(['VIRUS', 'PASSWORD', 'OTHER_PERSON']);
+    await visit(`/upload#open=${ONE}`);
+    expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
+      'One file Not accepted: we found a virus',
+      'One file Not accepted: this file has a password',
+      'A file about somebody else Not accepted: this file seems to be for a different patient',
+    ]);
+    expect(text()).toContain('Red Gum Clinic knows that 3 files were left out.');
+  });
+
+  it('asks again only when somebody wants it while the server does not answer', async () => {
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = unreachable;
+    await visit(`/upload#${TOKEN}`);
+    expect(text()).not.toContain("This link doesn't work any more");
+    answers[RELEASED] = () => yes();
+    await press('Try again');
+    expect(heading()).toBe('Sent. No USB, no post office.');
+  });
+
+  it('says to everybody else that the link has ended', async () => {
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    await visit(`/upload#${TOKEN}`);
+    expect(heading()).toBe("This link doesn't work any more");
+    expect(bodies(RELEASED).length).toBeGreaterThan(0);
+  });
+
+  it.each(['LOCKED', 'STOPPED', 'ON_HOLD'])(
+    'is not asked about a link that is %s',
+    async (state) => {
+      answers[OPEN] = () => shown({ state });
+      await visit(`/upload#${TOKEN}`);
+      expect(bodies(RELEASED)).toEqual([]);
+    },
+  );
 });

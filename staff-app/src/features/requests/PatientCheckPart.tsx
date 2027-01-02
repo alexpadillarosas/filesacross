@@ -37,6 +37,8 @@ interface PatientCheckProps {
   /** Not after something was sent, or when everything has ended. */
   canCheck: boolean;
   isSigned: boolean;
+  /** Another Request of the form is signed, so that nobody can change it. */
+  isFrozen?: boolean;
   /**
    * Of the Signed Form. When it was signed with an emailed link, nobody of the practice saw whoever
    * signed. So what can be chosen depends on whether the Patient was known before.
@@ -92,7 +94,7 @@ type Outcome =
  */
 export function PatientCheckPart(props: PatientCheckProps) {
   const { practice, pack, packVersion, name, dateOfBirth, isNotBelieved, email } = props;
-  const { check, canCheck, isSigned, signed, reload } = props;
+  const { check, canCheck, isSigned, isFrozen = false, signed, reload } = props;
   const { onChecked, onChanged, onSessionChanged } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
@@ -306,7 +308,13 @@ export function PatientCheckPart(props: PatientCheckProps) {
             </div>
           )}
           <p className="text-soft">
-            {t(isSigned ? 'patientCheck.differsSigned' : 'patientCheck.differs')}
+            {t(
+              isSigned
+                ? 'patientCheck.differsSigned'
+                : isFrozen
+                  ? 'patientCheck.differsWaiting'
+                  : 'patientCheck.differs',
+            )}
           </p>
           {counts && (
             <TextButton
