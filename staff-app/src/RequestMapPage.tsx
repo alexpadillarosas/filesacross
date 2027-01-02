@@ -2,11 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { findOwnPractice } from './api/practices';
-import type { OpenRequest } from './api/openRequests';
+import { keyOf, type OpenRequest } from './api/openRequests';
 import { keepSlots, keptSlots } from './features/map/keptMap';
 import type { Slots } from './features/map/layout';
 import { MAP_BOX, type OnMap } from './features/map/look';
 import { RequestMap } from './features/map/RequestMap';
+import { EVERYTHING } from './features/needs-you/keptTask';
 import { forgetPlace } from './features/requests/keptPlace';
 import { FoundRequests } from './features/requests/FoundRequests';
 import { RequestList } from './features/requests/RequestList';
@@ -155,6 +156,9 @@ function MapOrList(props: RequestMapPageProps) {
             {t('requests.start')}
           </Link>
         )}
+        <Link to={EVERYTHING} className={LINK}>
+          {t('needsYou.title')}
+        </Link>
         <Link to="/requests" className={LINK}>
           {t('requests.title')}
         </Link>
@@ -163,7 +167,8 @@ function MapOrList(props: RequestMapPageProps) {
       <UnseenFailures
         failures={failures}
         onOpen={(boat) => {
-          onOpen({ boat, island: requests?.find(({ id }) => id === boat)?.oldPractice.id });
+          const row = requests?.find(({ id }) => id === boat);
+          onOpen({ boat, island: row && keyOf(row.oldPractice) });
         }}
         onForget={forget}
       />

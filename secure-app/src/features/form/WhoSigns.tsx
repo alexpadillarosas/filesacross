@@ -1,14 +1,13 @@
 import { useId, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Authority, SignsFor, TypedSigner, WrongSigner } from '../../api/forms';
+import type { SignsFor, TypedSigner, WrongSigner } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
 import { TextField } from '../../shared/TextField';
-import { useFirstWrong } from './useFirstWrong';
+import { WhyTheySign } from '../../shared/WhyTheySign';
+import { useFirstWrong } from '../../shared/useFirstWrong';
 import type { Visit } from './visit';
-
-const AUTHORITIES: readonly Authority[] = ['PARENT', 'GUARDIAN', 'ATTORNEY', 'OTHER'];
 
 interface WhoSignsProps {
   visit: Visit;
@@ -46,7 +45,6 @@ export function WhoSigns(props: WhoSignsProps) {
     ids: `${id}-contact ${id}-no-contact`,
     isWrong: noContact !== undefined,
   };
-  const noAuthority = wrong('AUTHORITY_MISSING');
   return (
     <Page title={t('who.title')} status={status} startsAtNotice={isNews}>
       <Notice text={changes > 0 ? t('who.changed') : undefined} time={changes} takesFocus />
@@ -85,55 +83,19 @@ export function WhoSigns(props: WhoSignsProps) {
           shared={contact}
         />
         <Notice id={`${id}-no-contact`} text={noContact} />
-        {/* No fieldset: Safari doesn't break the lines of a long legend anew when the page gets narrower. */}
-        <div
-          role="radiogroup"
-          aria-labelledby={`${id}-label`}
-          aria-invalid={noAuthority !== undefined}
-          aria-describedby={`${id}-problem`}
-          className="grid gap-2"
-        >
-          <p id={`${id}-label`} className="font-semibold">
-            {t('who.authority', { name })}
-          </p>
-          {AUTHORITIES.map((one) => (
-            <label
-              key={one}
-              className="flex cursor-pointer items-center gap-3 rounded-xl border border-soft px-4 py-3"
-            >
-              <input
-                type="radio"
-                name={id}
-                value={one}
-                checked={typed.authority === one}
-                // What is on its way can't change any more.
-                disabled={busy && typed.authority !== one}
-                onChange={() => {
-                  type({ authority: one });
-                }}
-                className="size-5 shrink-0 accent-act"
-              />
-              {t(`who.${one}`)}
-            </label>
-          ))}
-          <Notice id={`${id}-problem`} text={noAuthority} />
-        </div>
-        {typed.authority === 'OTHER' && (
-          <TextField
-            label={t('who.words')}
-            help={t('who.wordsHelp')}
-            value={typed.words ?? ''}
-            onChange={(words) => {
-              type({ words });
-            }}
-            readOnly={busy}
-            problem={wrong(
-              'AUTHORITY_WORDS_MISSING',
-              'AUTHORITY_WORDS_TOO_LONG',
-              'AUTHORITY_WORDS_LIKE_NUMBER',
-            )}
-          />
-        )}
+        <WhyTheySign
+          name={name}
+          authority={typed.authority}
+          words={typed.words}
+          onType={type}
+          readOnly={busy}
+          noAuthority={wrong('AUTHORITY_MISSING')}
+          wrongWords={wrong(
+            'AUTHORITY_WORDS_MISSING',
+            'AUTHORITY_WORDS_TOO_LONG',
+            'AUTHORITY_WORDS_LIKE_NUMBER',
+          )}
+        />
         <Notice text={problem && t('who.not-sent')} />
         <MainButton label={t(busy ? 'who.busy' : 'who.next')} busy={busy} />
       </form>

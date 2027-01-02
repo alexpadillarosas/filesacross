@@ -41,6 +41,19 @@ public final class SentEmails {
     return in(FOLDER);
   }
 
+  /**
+   * All but those that only tell a private person what became of a Request. They leave beside
+   * others, so whoever looks for a link or a code doesn't want them.
+   */
+  public static List<Email> withoutNewsToPeople() {
+    return all().stream().filter(email -> !isNewsToPerson(email)).toList();
+  }
+
+  /** All four have the same subject. */
+  public static boolean isNewsToPerson(Email email) {
+    return email.subject().startsWith("A message from ");
+  }
+
   /** In no order. */
   public static List<Email> in(Path folder) {
     return files(folder).stream().map(SentEmails::read).toList();

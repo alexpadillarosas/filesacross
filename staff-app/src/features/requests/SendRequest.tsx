@@ -24,6 +24,7 @@ import { AddressNews } from './AddressNews';
 import { MissingForOne, useReasonText } from './Missing';
 import { PauseReminders } from './PauseReminders';
 import { RemindersSoFar } from './RemindersSoFar';
+import { ifTooLate, useWhenItCloses } from './round';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
 
@@ -73,6 +74,9 @@ export function SendRequest(props: SendRequestProps) {
   const canBeSentNow = sending?.missing.length === 0;
   /** The page doesn't know yet that it was undone. */
   const isUndone = pending !== undefined && sending?.version === undone;
+  useWhenItCloses(request, () => {
+    setOutcome(ifTooLate);
+  });
   const [wasPending, setWasPending] = useState(false);
   if (pending && !wasPending) {
     setWasPending(true);
@@ -355,7 +359,8 @@ function Ready(props: ReadyProps) {
               />
             </div>
           )}
-          <p>{t(isAgain ? 'sending.helpAgain' : 'sending.help')}</p>
+          {/* One that was opened again goes its first way, but the Old Practice had a link before. */}
+          <p>{t(isAgain || request.sent ? 'sending.helpAgain' : 'sending.help')}</p>
           {isAgain && sending.deletesUnsentFiles && <p>{t('sending.deletesUnsent')}</p>}
           <Tick
             label={t('sending.urgent')}

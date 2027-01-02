@@ -898,7 +898,15 @@ class AddressChangeTest {
     postIn(
             as(otherStaff),
             path(both.other(), "requests/%s/withdraw".formatted(theirs.request())),
-            Map.of("status", "OPENED", "telling", "EMAIL", "pressedBy", otherStaff.email()))
+            Map.of(
+                "status",
+                "OPENED",
+                "since",
+                helper.sinceOf(theirs.request()),
+                "telling",
+                "EMAIL",
+                "pressedBy",
+                otherStaff.email()))
         .then()
         .statusCode(204);
     assertThat(states()).containsExactly("PENDING");
@@ -1206,7 +1214,7 @@ class AddressChangeTest {
     clock.stopAt(stored.plus(held).minusMillis(1));
     assertThat(stateOf(theirs)).isEqualTo("WORKS");
     clock.stopAt(stored.plus(held));
-    assertThat(stateOf(theirs)).isEqualTo("ENDED");
+    assertThat(stateOf(theirs)).isEqualTo("EXPIRED");
     // Nobody hears of it.
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
@@ -1233,11 +1241,11 @@ class AddressChangeTest {
   void onlyWhatWasStillGoodLivesLonger() {
     var end = endOf(own);
     clock.stopAt(end);
-    assertThat(stateOf(own)).isEqualTo("ENDED");
+    assertThat(stateOf(own)).isEqualTo("EXPIRED");
     var change = proposed(NEW);
     clock.forward(DAY);
     takeBack(admin, change).then().statusCode(200);
-    assertThat(stateOf(own)).isEqualTo("ENDED");
+    assertThat(stateOf(own)).isEqualTo("EXPIRED");
     // The end itself stays too. A hold after it could never bring the link back, only move the end.
     var same =
         """
@@ -1247,7 +1255,7 @@ class AddressChangeTest {
             .formatted(own.link(), clock.instant());
     assertThat(numberFor(PracticeScope.of(practice.id()), same)).isOne();
     clock.stopAt(end.plus(Duration.ofMillis(1)));
-    assertThat(stateOf(own)).isEqualTo("ENDED");
+    assertThat(stateOf(own)).isEqualTo("EXPIRED");
   }
 
   @Test
@@ -1265,12 +1273,12 @@ class AddressChangeTest {
     clock.stopAt(end.plus(DAY.multipliedBy(3)).minusMillis(1));
     assertThat(stateOf(own)).isEqualTo("WORKS");
     clock.stopAt(end.plus(DAY.multipliedBy(3)));
-    assertThat(stateOf(own)).isEqualTo("ENDED");
+    assertThat(stateOf(own)).isEqualTo("EXPIRED");
     // One that begins afterwards brings nothing back.
     var third = proposed(NEW);
     clock.forward(DAY);
     takeBack(admin, third).then().statusCode(200);
-    assertThat(stateOf(own)).isEqualTo("ENDED");
+    assertThat(stateOf(own)).isEqualTo("EXPIRED");
   }
 
   /** A moment that is in both counts once. */
@@ -1290,7 +1298,7 @@ class AddressChangeTest {
     clock.stopAt(end.plus(DAY.multipliedBy(3)).minusMillis(1));
     assertThat(stateOf(theirs)).isEqualTo("WORKS");
     clock.stopAt(end.plus(DAY.multipliedBy(3)));
-    assertThat(stateOf(theirs)).isEqualTo("ENDED");
+    assertThat(stateOf(theirs)).isEqualTo("EXPIRED");
   }
 
   private void suspend(Practice which) {
@@ -1342,7 +1350,7 @@ class AddressChangeTest {
     clock.stopAt(end.plus(DAY).minusMillis(1));
     assertThat(stateOf(theirs)).isEqualTo("WORKS");
     clock.stopAt(end.plus(DAY));
-    assertThat(stateOf(theirs)).isEqualTo("ENDED");
+    assertThat(stateOf(theirs)).isEqualTo("EXPIRED");
   }
 
   /** Only for the practice that proposed it, and only by whoever did. */
@@ -2250,6 +2258,7 @@ class AddressChangeTest {
     proposed(NEW);
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(own.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {
@@ -2273,7 +2282,15 @@ class AddressChangeTest {
     postIn(
             as(staff),
             path(practice, "requests/%s/withdraw".formatted(own.request())),
-            Map.of("status", "OPENED", "telling", telling, "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "OPENED",
+                "since",
+                helper.sinceOf(own.request()),
+                "telling",
+                telling,
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     emails.sendDue();
@@ -2298,7 +2315,15 @@ class AddressChangeTest {
     postIn(
             as(staff),
             path(practice, "requests/%s/withdraw".formatted(own.request())),
-            Map.of("status", "SENT", "telling", "PHONE_EARLIER", "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "SENT",
+                "since",
+                helper.sinceOf(own.request()),
+                "telling",
+                "PHONE_EARLIER",
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     clock.forward(Duration.ofHours(1));
@@ -2871,7 +2896,7 @@ class AddressChangeTest {
     clock.stopAt(end.plus(DAY.multipliedBy(3)).minusMillis(1));
     assertThat(stateOf(theirs)).isEqualTo("WORKS");
     clock.stopAt(end.plus(DAY.multipliedBy(3)));
-    assertThat(stateOf(theirs)).isEqualTo("ENDED");
+    assertThat(stateOf(theirs)).isEqualTo("EXPIRED");
   }
 
   // One mailbox for two Old Practices (25)

@@ -4,6 +4,7 @@ import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestResource.OpenRequest;
@@ -58,6 +59,7 @@ public class SigningPackResource {
    * @param reference for people, such as 7KQ-4TX
    * @param status left out when this version doesn't know it
    * @param closedReason only of a closed one
+   * @param closing only of one that is signed and not sent
    */
   @Schema(
       name = "PreparedRequest",
@@ -67,7 +69,26 @@ public class SigningPackResource {
       String reference,
       Status status,
       ClosedReason closedReason,
-      OldPracticeAnswer oldPractice) {}
+      AskedOldPracticeAnswer oldPractice,
+      ClosingAnswer closing) {}
+
+  /**
+   * What to know before closing one because a corrected form takes its place.
+   *
+   * @param since when it got its status. It goes back with the button
+   * @param reopening whether it can be opened again afterwards
+   */
+  @Schema(
+      name = "RequestToClose",
+      requiredProperties = {"since", "reopening"})
+  public record ClosingAnswer(Instant since, RequestResource.ReopeningAnswer reopening) {
+
+    static ClosingAnswer of(SigningPack.Closing one) {
+      return one == null
+          ? null
+          : new ClosingAnswer(one.since(), RequestResource.ReopeningAnswer.of(one.reopening()));
+    }
+  }
 
   /**
    * Only for the practice itself.
@@ -138,7 +159,8 @@ public class SigningPackResource {
                       request.reference(),
                       request.status(),
                       request.reason(),
-                      OldPracticeAnswer.of(request.oldPractice())))
+                      AskedOldPracticeAnswer.of(request.oldPractice()),
+                      ClosingAnswer.of(request.closing())))
               .toList());
     }
   }
@@ -215,14 +237,18 @@ public class SigningPackResource {
       name = "ExistingRequest",
       requiredProperties = {"id", "pack", "reference", "oldPractice", "preparedAt"})
   public record ExistingRequestAnswer(
-      UUID id, UUID pack, String reference, OldPracticeAnswer oldPractice, Instant preparedAt) {
+      UUID id,
+      UUID pack,
+      String reference,
+      AskedOldPracticeAnswer oldPractice,
+      Instant preparedAt) {
 
     static ExistingRequestAnswer of(ExistingRequest request) {
       return new ExistingRequestAnswer(
           request.id(),
           request.pack(),
           request.reference(),
-          OldPracticeAnswer.of(request.oldPractice()),
+          AskedOldPracticeAnswer.of(request.oldPractice()),
           request.preparedAt());
     }
   }
@@ -613,7 +639,11 @@ public class SigningPackResource {
   }
 
   static Response openingLimit(Instant nextAt) {
-    var problem = ProblemCode.OPENING_LIMIT;
+    return limit(ProblemCode.OPENING_LIMIT, nextAt);
+  }
+
+  /** Something about a Request that is possible again only then. */
+  static Response limit(ProblemCode problem, Instant nextAt) {
     return problem(
         problem, new RequestLimitProblem(ABOUT, problem.status(), problem.code(), nextAt));
   }

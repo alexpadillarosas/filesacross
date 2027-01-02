@@ -134,7 +134,43 @@ final class ShorterTimes {
         Setting.REMEMBERED_BROWSER,
         Of.PRACTICE,
         Statements.heldLinks("core.remembered_browser", "v.length = interval '0'")
-            + " DELETE FROM core.remembered_browser s USING held WHERE s.grant_id = held.id");
+            + " DELETE FROM core.remembered_browser s USING held WHERE s.grant_id = held.id"),
+    /**
+     * From now, as a form. One that its visitor is using at this moment gets its next end with the
+     * new value anyway, so no practice waits for a stranger.
+     */
+    PUBLIC_PAGES(
+        Setting.PHONE_IDLE,
+        Of.PRACTICE,
+        """
+        , held AS (SELECT p.id FROM core.page_visit p, v
+          WHERE p.ends_at > v.now + v.length FOR UPDATE OF p SKIP LOCKED)
+         UPDATE core.page_visit p SET ends_at = v.now + v.length FROM held, v
+        WHERE p.id = held.id\
+        """),
+    /** The same for those that began long ago. One that is over ends now. */
+    PUBLIC_PAGES_FOR_LONG(
+        Setting.SIGNING_LONGEST,
+        Of.PRACTICE,
+        """
+        , held AS (SELECT p.id FROM core.page_visit p, v
+          WHERE p.ends_at > greatest(p.started_at + v.length, v.now) FOR UPDATE OF p SKIP LOCKED)
+         UPDATE core.page_visit p SET ends_at = greatest(p.started_at + v.length, v.now)
+        FROM held, v WHERE p.id = held.id\
+        """),
+    /**
+     * One that somebody uses at this moment ends with that, so no practice waits for a stranger.
+     */
+    CODES_OF_PUBLIC_PAGES(
+        Setting.PAGE_CODE,
+        Of.PRACTICE,
+        """
+        , held AS (SELECT c.id FROM core.page_code c, v
+          WHERE c.ended_at IS NULL AND c.ends_at > c.made_at + v.length
+          FOR UPDATE OF c SKIP LOCKED)
+         UPDATE core.page_code c SET ends_at = c.made_at + v.length FROM held, v
+        WHERE c.id = held.id\
+        """);
 
     private final Setting setting;
     private final Of of;

@@ -9,12 +9,14 @@ import {
   type FocusEvent,
   type RefObject,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import { MainButton, TextButton } from '../../../shared/Buttons';
 import { Notice } from '../../../shared/Notice';
 import { momentOf } from '../time';
 import { Incomplete, LeaveOut, News, OneRefused } from './Refused';
+import { RemoveForGood } from './RemoveForGood';
 import { SendForm } from './SendForm';
 import { Sent } from './Sent';
 import { resultOf, type People } from './result';
@@ -56,9 +58,14 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
   useEffect(() => {
     if (view.turnedTo !== turnedTo.current) {
       turnedTo.current = view.turnedTo;
-      // What was pressed is gone. At the same file there is what can be done now.
+      // What was pressed is gone. At the same file there is what can be done now. Whoever went on
+      // to something else while the answer was on its way stays there.
       const files = draft.current?.querySelectorAll<HTMLElement>('[data-file]') ?? [];
       const at = [...files].find(({ dataset }) => dataset.file === view.turnedTo?.key);
+      const now = document.activeElement;
+      if (now && now !== document.body && !at?.contains(now)) {
+        return;
+      }
       const place = at?.querySelector<HTMLElement>('[data-whose]');
       (place?.querySelector<HTMLElement>(':scope > button') ?? place)?.focus();
     }
@@ -85,6 +92,7 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
           sent={known.sent}
           answerBy={known.answerBy}
           limits={known.limits}
+          isTimeOver={known.timeOver}
           view={view}
           store={store}
           people={people}
@@ -112,20 +120,22 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
         <Notice takesFocus={view.cameBack} text={t(`upload.returned.${returned}`)} />
       )}
       <Notice takesFocus text={stopped && t(`upload.problem.${stopped}`)} />
-      {returned && open.length > 0 && <p>{t('upload.returned.each')}</p>}
+      {returned && !known.timeOver && open.length > 0 && <p>{t('upload.returned.each')}</p>}
       <ConfirmProblems view={view} />
       <Adding
         view={view}
         store={store}
         limits={known.limits}
         keptUntil={known.keptUntil}
+        isTimeOver={known.timeOver}
         people={people}
-        others={isNoneLeft ? others : undefined}
+        others={isNoneLeft && !known.timeOver ? others : undefined}
       />
       <Incomplete
         files={view.refused.filter(({ leftOut }) => leftOut)}
         practice={practice}
         time={view.leftOut}
+        isTimeOver={known.timeOver}
       />
       {!isNoneLeft && <SendForm view={view} store={store} people={people} />}
     </div>
@@ -179,9 +189,12 @@ interface AddingProps extends FilesProps {
   keptUntil: string | undefined;
   /** Left out unless every file was somebody else's. */
   others: OtherAnswers | undefined;
+  /** Whether only what is there can be finished. */
+  isTimeOver: boolean;
 }
 
-function Adding({ view, store, limits, keptUntil, people, others }: AddingProps) {
+function Adding(props: AddingProps) {
+  const { view, store, limits, keptUntil, people, others, isTimeOver } = props;
   const { t } = useTranslation();
   const { practice } = people;
   const { files, notAdded } = view;
@@ -197,6 +210,10 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
     // Somebody else decided it. When it is asked again, that opens nothing by itself.
     setLeaving(undefined);
   }
+  const [removing, setRemoving] = useState<ShownFile>();
+  if (removing && !files.some(({ key }) => key === removing.key)) {
+    setRemoving(undefined);
+  }
   const [isOver, setIsOver] = useState(false);
   useNothingElseTakesFiles();
   const focused = useKeptFocus(section, refused);
@@ -204,6 +221,9 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
     return <p>{t('upload.noKinds', practice)}</p>;
   }
   const isSending = files.some(({ state }) => state === 'sending');
+  /** After the time of the Request, only the rest of a file can come that was begun before. */
+  const canChoose =
+    !isTimeOver || files.some(({ state }) => state === 'unfinished' || state === 'changed');
   const list = new Intl.ListFormat('en-AU', { type: 'disjunction' });
   /** The keyboard goes on at the next file, or at the button for another one. */
   function remove(key: string) {
@@ -241,15 +261,25 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
       className={`grid gap-3 rounded-xl border-2 border-dashed p-4 ${isOver ? 'border-act' : 'border-soft'}`}
     >
       {isFirst && <p className="font-semibold">{t('upload.drop')}</p>}
-      <p id={`${id}-kinds`}>
-        {t('upload.limits', {
-          endings: list.format(limits.endings.map((ending) => ending.toUpperCase())),
-          size: sizeOf(limits.size),
-          most: limits.files,
-        })}
-      </p>
+      {!isTimeOver && (
+        <p id={`${id}-kinds`}>
+          {t('upload.limits', {
+            endings: list.format(limits.endings.map((ending) => ending.toUpperCase())),
+            size: sizeOf(limits.size),
+            most: limits.files,
+          })}
+        </p>
+      )}
       <MainButton
-        label={t(others ? 'upload.another' : isFirst ? 'upload.choose' : 'upload.more')}
+        label={t(
+          isTimeOver
+            ? 'upload.same'
+            : others
+              ? 'upload.another'
+              : isFirst
+                ? 'upload.choose'
+                : 'upload.more',
+        )}
         busy={view.sending}
         onClick={() => {
           open();
@@ -278,7 +308,7 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
   if (others) {
     return (
       <div ref={section} className="grid gap-3">
-        <NotAddedOnes notAdded={notAdded} limits={limits} practice={practice} />
+        <NotAddedOnes notAdded={notAdded} files={files} limits={limits} practice={practice} />
         <LastOne
           people={people}
           others={others}
@@ -291,6 +321,11 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
   }
   return (
     <div ref={section} className="grid gap-3" onFocus={focused}>
+      <Notice
+        text={
+          isTimeOver && keptUntil ? t('upload.timeOver', { time: momentOf(keptUntil) }) : undefined
+        }
+      />
       {shown.length > 0 && (
         <ul aria-label={t('upload.files')} className="grid gap-3">
           {shown.map((file) =>
@@ -301,7 +336,7 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
                   file={file}
                   people={people}
                   hasOthers={files.length > 0}
-                  onReplace={open}
+                  onReplace={isTimeOver ? undefined : open}
                   onGoOn={store.leaveOut}
                 />
               ) : (
@@ -311,7 +346,7 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
                   endings={limits.endings}
                   people={people}
                   hasOthers={files.length > 0}
-                  onReplace={open}
+                  onReplace={isTimeOver ? undefined : open}
                   onLeaveOut={setLeaving}
                 />
               )
@@ -323,7 +358,14 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
                 store={store}
                 people={people}
                 isAsked={refused.length > 0}
-                onRemove={remove}
+                isTimeOver={isTimeOver}
+                onRemove={(key) => {
+                  if (isTimeOver) {
+                    setRemoving(file);
+                  } else {
+                    remove(key);
+                  }
+                }}
               />
             ),
           )}
@@ -333,16 +375,36 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
         <LeaveOut
           files={[leaving]}
           practice={practice}
-          onReplace={() => {
-            setLeaving(undefined);
-            open(leaving.id);
-          }}
+          onReplace={
+            isTimeOver
+              ? undefined
+              : () => {
+                  setLeaving(undefined);
+                  open(leaving.id);
+                }
+          }
           onLeaveOut={() => {
             setLeaving(undefined);
             store.leaveOut(leaving.id);
           }}
           onClose={() => {
             setLeaving(undefined);
+          }}
+        />
+      )}
+      {removing && (
+        <RemoveForGood
+          name={removing.name}
+          isLast={files.length === 1}
+          onRemove={() => {
+            // First the dialog gives the keyboard back, and then that goes on at the next file.
+            flushSync(() => {
+              setRemoving(undefined);
+            });
+            remove(removing.key);
+          }}
+          onClose={() => {
+            setRemoving(undefined);
           }}
         />
       )}
@@ -353,7 +415,7 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
             arrived: files.filter(isArrived).length,
           })}
       </p>
-      {files.length > 0 && (
+      {files.length > 0 && !isTimeOver && (
         <p>
           {keptUntil
             ? t('upload.notYetUntil', { time: momentOf(keptUntil) })
@@ -362,8 +424,8 @@ function Adding({ view, store, limits, keptUntil, people, others }: AddingProps)
       )}
       <Notice text={view.waiting ? t('upload.waiting') : undefined} />
       {isSending && <p>{t('upload.keepOpen')}</p>}
-      <NotAddedOnes notAdded={notAdded} limits={limits} practice={practice} />
-      {place}
+      <NotAddedOnes notAdded={notAdded} files={files} limits={limits} practice={practice} />
+      {canChoose && place}
     </div>
   );
 }
@@ -395,10 +457,12 @@ interface OneFileProps extends FilesProps {
   view: UploadView;
   /** Whether somebody must decide about another one, so that there is something to do. */
   isAsked: boolean;
+  isTimeOver: boolean;
   onRemove: (key: string) => void;
 }
 
-function OneFile({ file, view, store, people, isAsked, onRemove }: OneFileProps) {
+function OneFile(props: OneFileProps) {
+  const { file, view, store, people, isAsked, isTimeOver, onRemove } = props;
   const { t } = useTranslation();
   const { key, name, size, sent, state, compared } = file;
   // Never "100%" while something is missing.
@@ -412,7 +476,9 @@ function OneFile({ file, view, store, people, isAsked, onRemove }: OneFileProps)
         {state === 'sending'
           ? t('upload.state.sending', { percent })
           : t(
-              `upload.state.${state === 'question' || state === 'confirmed' ? 'passed' : state}`,
+              state === 'changed' && isTimeOver
+                ? 'upload.state.changedOver'
+                : `upload.state.${state === 'question' || state === 'confirmed' ? 'passed' : state}`,
               people.practice,
             )}
       </p>
@@ -451,14 +517,18 @@ function OneFile({ file, view, store, people, isAsked, onRemove }: OneFileProps)
 /** What was chosen and isn't sent, each with its reason. The others go on. */
 function NotAddedOnes({
   notAdded,
+  files,
   limits,
   practice,
 }: {
   notAdded: NotAdded[];
+  files: ShownFile[];
   limits: Limits;
   practice: SentRequest['practice'];
 }) {
   const { t } = useTranslation();
+  /** Whether anything is there but the file of this ID, which waits for its rest. */
+  const hasOthers = (id: string | undefined) => files.some((file) => file.id !== id);
   return (
     <div
       role="alert"
@@ -466,9 +536,9 @@ function NotAddedOnes({
     >
       {notAdded.length > 0 && (
         <ul className="grid gap-2">
-          {notAdded.map(({ name, why, nextAt }, i) => (
+          {notAdded.map(({ name, why, nextAt, id }, i) => (
             <li key={i}>
-              {t(`upload.not.${why}`, {
+              {t(`upload.not.${why === 'TIME_OVER' && !hasOthers(id) ? 'TIME_OVER_ALONE' : why}`, {
                 ...practice,
                 file: name,
                 size: sizeOf(limits.size),

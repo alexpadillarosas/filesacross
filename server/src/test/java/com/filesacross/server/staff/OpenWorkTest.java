@@ -607,7 +607,8 @@ class OpenWorkTest {
     count(admin, own(), TO_SIGN).then().statusCode(200).body("count", equalTo(1));
     count(superAdmin, ALL, TO_SIGN).then().statusCode(200).body("count", equalTo(2));
     count(superAdmin, ALL, Setting.SESSION_LENGTH).then().statusCode(400);
-    count(admin, own(), Setting.UPLOAD_LINK).then().statusCode(400);
+    count(admin, own(), Setting.UPLOAD_LINK).then().statusCode(200).body("count", equalTo(0));
+    count(admin, own(), Setting.UPLOAD_LINK_EXTENSION).then().statusCode(400);
     // As for a setting that doesn't exist.
     count(admin, own(), TO_SEND).then().statusCode(400).body("code", equalTo("bad-request"));
   }

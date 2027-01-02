@@ -328,11 +328,11 @@ public class OpenedRequests {
     return opened;
   }
 
-  /** The only email that waits. */
+  /** The only email that waits, beside news to the Patient. */
   private Email newEmail() {
     SentEmails.clear();
     emails.sendDue();
-    return SentEmails.all().getLast();
+    return SentEmails.withoutNewsToPeople().getLast();
   }
 
   /** With the code that its email shows, which is the only one that waits. */

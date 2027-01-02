@@ -8,6 +8,7 @@ import { App } from './App';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 /** Suspending a practice, and stopping its new Requests (Story 6.2). */
 
@@ -149,6 +150,7 @@ describe('the people of a suspended practice', () => {
       ...['/', '/practice', '/practice/history', '/settings', '/old-practices', '/prepare'],
       ...[`/prepare/${STOP}`, '/requests', '/requests/finished', `/requests/${STOP}`],
       ...['/people', '/people/history', `/stops/${PRACTICE}`, '/practices', '/unknown'],
+      ...['/practice/poster', `/public-pages/${PRACTICE}`],
     ]) {
       await open(address);
       expect(heading(), address).toBe("Your practice's account is suspended");
@@ -211,12 +213,13 @@ describe('a practice without new Requests', () => {
         ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', status: 'READY_TO_SEND' },
         ...{ since: '2026-12-20T13:30:00Z', days: 4, pack: PACK, packVersion: 1, missing: [] },
         ...{ canCheckPatient: false, notBelieved: false, oldPractice: entry, moreHistory: false },
+        waiting,
         ...{ dateOfBirth: '1961-04-03', phone: '0491570006', someoneElseSigns: false, history: [] },
         sending: {
           ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
         },
         answers: [],
-        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [] },
+        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [], ended: [] },
         ...more,
       });
   /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */
