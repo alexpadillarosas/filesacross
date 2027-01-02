@@ -172,7 +172,7 @@ CREATE OR REPLACE FUNCTION transfers.check_signed_recipient() RETURNS trigger
         SELECT FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
         WHERE (r.pack_id, r.entry_id) = (NEW.pack_id, NEW.entry_id)
           AND r.status IN ('WAITING_FOR_SIGNATURE', 'NEW_FROM_WEBSITE') AND p.signed_at IS NOT NULL
-          ) THEN
+          AND NOT EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id)) THEN
       RAISE EXCEPTION 'Only a signature names an Old Practice'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'signed_recipient_at_signature';
     END IF;
@@ -192,8 +192,6 @@ CREATE FUNCTION transfers.check_signed_request() RETURNS trigger
     END IF;
     RETURN NEW;
   END $$;
-CREATE TRIGGER check_signed_request AFTER INSERT OR UPDATE OF status ON transfers.request
-  FOR EACH ROW WHEN (NEW.status IN ('READY_TO_SEND', 'SENT')) EXECUTE FUNCTION transfers.check_signed_request();
 
 -- As in V35. A form on paper names the entry for which it was printed.
 CREATE OR REPLACE FUNCTION transfers.check_moved_request() RETURNS trigger
