@@ -163,9 +163,7 @@ public record SigningPack(
    * has ended, only to ask for more files.
    */
   public boolean canCheckPatient() {
-    return state() == State.ENDED
-        ? isOnlyForMoreFiles() && !isPatientChecked()
-        : !isNewFromWebsite() && !(wasSent && isPatientChecked());
+    return state() != State.ENDED && !isNewFromWebsite() && !(wasSent && isPatientChecked());
   }
 
   /**
