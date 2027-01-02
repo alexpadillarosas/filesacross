@@ -1266,7 +1266,7 @@
       },
       "Field" : {
         "type" : "string",
-        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "CONFIRMED_AT", "BLOCKED_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK" ]
+        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "CONFIRMED_AT", "BLOCKED_FILES", "UNUSED_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK" ]
       },
       "FileDownload" : {
         "required" : [ "address", "firstDownloadedAt" ],
@@ -1891,7 +1891,7 @@
         }
       },
       "MoreFilesRequest" : {
-        "required" : [ "pressedBy", "press", "status", "address", "message" ],
+        "required" : [ "pressedBy", "press", "status", "since", "address", "message" ],
         "type" : "object",
         "properties" : {
           "pressedBy" : {
@@ -1903,7 +1903,13 @@
           "status" : {
             "$ref" : "#/components/schemas/Status"
           },
+          "since" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
           "newest" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "asked" : {
             "$ref" : "#/components/schemas/UUID"
           },
           "address" : {
@@ -2898,7 +2904,7 @@
       },
       "OtherArrival" : {
         "type" : "object",
-        "required" : [ "at" ],
+        "required" : [ "at", "toldOfEnd" ],
         "properties" : {
           "route" : {
             "$ref" : "#/components/schemas/Route"
@@ -2908,6 +2914,9 @@
           },
           "by" : {
             "type" : "string"
+          },
+          "toldOfEnd" : {
+            "type" : "boolean"
           }
         }
       },
@@ -4336,6 +4345,9 @@
         "properties" : {
           "telling" : {
             "$ref" : "#/components/schemas/Telling"
+          },
+          "earlier" : {
+            "$ref" : "#/components/schemas/Told"
           },
           "heldUntil" : {
             "$ref" : "#/components/schemas/LocalDate"
@@ -9160,7 +9172,7 @@
         } ],
         "responses" : {
           "200" : {
-            "description" : "Every route once, also with 0. Each Request counts once, with the last way in which its Record arrived",
+            "description" : "Every route once, also with 0. Each Request that still exists counts once, with the last way in which its Record arrived, also when more files came later by upload",
             "content" : {
               "application/json" : {
                 "schema" : {
@@ -13833,7 +13845,7 @@
             }
           },
           "409" : {
-            "description" : "request-changed when nobody can ask now, or the status is another one than the page showed, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed",
+            "description" : "request-changed when nobody can ask now, the status is another one than the page showed, or somebody asked since then, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

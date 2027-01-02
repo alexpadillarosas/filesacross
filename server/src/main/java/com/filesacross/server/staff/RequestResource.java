@@ -718,14 +718,18 @@ public class RequestResource {
    * What somebody must know before recording that the Record arrived another way.
    *
    * @param telling what the Old Practice will hear, as for an end. It goes back with the button
+   * @param earlier what became of telling it before, when it hears nothing now. Left out otherwise,
+   *     and when it never got the Request
    * @param heldUntil the day on which the last files are deleted that the practice has and nobody
    *     has confirmed. Until then, nothing can be recorded. Left out when there are none
    */
   @Schema(name = "RequestArriving", requiredProperties = "telling")
-  public record ArrivingAnswer(Telling telling, LocalDate heldUntil) {
+  public record ArrivingAnswer(Telling telling, Told earlier, LocalDate heldUntil) {
 
     static ArrivingAnswer of(OpenedRequest.Arriving arriving) {
-      return arriving == null ? null : new ArrivingAnswer(arriving.telling(), arriving.heldUntil());
+      return arriving == null
+          ? null
+          : new ArrivingAnswer(arriving.telling(), arriving.earlier(), arriving.heldUntil());
     }
   }
 
@@ -734,14 +738,19 @@ public class RequestResource {
    *
    * @param route left out when this version doesn't know it
    * @param by the name of whoever recorded it, also when they have left since. Left out without one
+   * @param toldOfEnd whether what the Old Practice was told is about an end before it, and not
+   *     about this
    */
-  @Schema(name = "OtherArrival", requiredProperties = "at")
-  public record OtherArrivalAnswer(Route route, Instant at, String by) {
+  @Schema(
+      name = "OtherArrival",
+      requiredProperties = {"at", "toldOfEnd"})
+  public record OtherArrivalAnswer(Route route, Instant at, String by, boolean toldOfEnd) {
 
     static OtherArrivalAnswer of(OpenedRequest.OtherArrival arrival) {
       return arrival == null
           ? null
-          : new OtherArrivalAnswer(arrival.route(), arrival.at(), arrival.by());
+          : new OtherArrivalAnswer(
+              arrival.route(), arrival.at(), arrival.by(), arrival.isToldOfEnd());
     }
   }
 

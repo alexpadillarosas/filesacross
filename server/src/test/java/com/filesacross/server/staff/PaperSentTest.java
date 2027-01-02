@@ -422,6 +422,8 @@ class PaperSentTest extends PaperCase {
                 UUID.randomUUID(),
                 "status",
                 "COMPLETE",
+                "since",
+                page.getString("since"),
                 "newest",
                 page.getString("moreFiles.newest"),
                 "address",
@@ -440,6 +442,65 @@ class PaperSentTest extends PaperCase {
     scan.then().statusCode(200);
     assertThat(scan.asByteArray()).isEqualTo(SignedPapers.SCAN);
     assertThat(one("SELECT count(*) FROM transfers.paper_form")).isEqualTo("1");
+  }
+
+  /**
+   * It arrived another way, and then a page was missing. The scan is the signature and no file that
+   * came, so nothing deletes or counts it, and nobody signs again.
+   */
+  @Test
+  void aPaperStaysWhenTheRecordArrivedAnotherWay() {
+    signed(harbour);
+    var opened = openedThere(by, harbour);
+    var rows =
+        """
+        SELECT f::text || p::text FROM transfers.paper_form p
+          JOIN core.stored_file f ON f.subject_id = p.request_id\
+        """;
+    var before = helper.asAdministrator(rows);
+    assertThat(before).isNotEmpty();
+    var page = page(by);
+    assertThat(page.getString("arriving.heldUntil")).isNull();
+    assertDone(
+        press(
+            "arrived",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "route",
+                "PAPER",
+                "status",
+                page.getString("status"),
+                "since",
+                page.getString("since"),
+                "telling",
+                page.getString("arriving.telling"))));
+    assertThat(statusOf(by)).isEqualTo("COMPLETE");
+    assertThat(page(by).getBoolean("filesDeleted")).isFalse();
+    assertRefused(opened.post("/paper-form", null), 401, "not-signed-in");
+    assertThat(helper.asAdministrator(rows)).isEqualTo(before);
+    emails.sendDue();
+    SentEmails.clear();
+
+    assertDone(
+        press(
+            "more-files",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "press",
+                UUID.randomUUID(),
+                "status",
+                "COMPLETE",
+                "since",
+                page(by).getString("since"),
+                "address",
+                page(by).getString("moreFiles.address"),
+                "message",
+                "An invented page")));
+    var scan = requests.openNewest(opened).post("/paper-form", null);
+    scan.then().statusCode(200);
+    assertThat(scan.asByteArray()).isEqualTo(SignedPapers.SCAN);
   }
 
   private void tell(Desk about) {

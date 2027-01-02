@@ -246,8 +246,9 @@
     "none": "Nothing was stopped here before.",
     "arrivals": {
       "heading": "Arrived another way",
-      "help": "How many records came without an upload, since the practice began. Each Request counts once, with the last way.",
+      "help": "For how many Requests somebody recorded that the record arrived another way. Only Requests that still exist count. Each counts once, with the last way, also when more files came later by upload.",
       "loading": "Loading the numbers",
+      "loaded": "The numbers are there.",
       "total": "Total"
     },
     "from": "From {{moment}}, by {{by}}",
@@ -1368,6 +1369,7 @@
       "DATE": "The day when the Request closes, the last day on which the link to a form works, or the day when received files are deleted",
       "SENT_AT": "When the files were sent, in the time zone of the practice",
       "NUMBER_OF_FILES": "How many files the practice received, or how many were confirmed",
+      "UNUSED_FILES": "A sentence that files which were still being checked weren't used and are deleted. Empty when there were none",
       "BLOCKED_FILES": "A sentence about the files that were blocked because of a virus. Empty when there were none",
       "CONFIRMED_AT": "When the files were confirmed, in the time zone of the practice",
       "LINK": "The link. It stands once in the text, on a line of its own",
@@ -2272,22 +2274,29 @@
       "OTHER": "Another way"
     },
     "missing": "Choose how it arrived.",
-    "usb": "Don't plug it into a practice computer. It can carry a virus. Ask {{name}} to upload the files instead, or give the USB stick to your IT provider.",
+    "usb": "Don't plug it into a practice computer. It can carry a virus. Give it to your IT provider. Or ask {{name}} to upload the files instead: then don't record anything here, because that stops their link.",
+    "usbStopped": "Don't plug it into a practice computer. It can carry a virus. Give it to your IT provider. Or ask {{name}} to upload the files instead: then send the Request again first.",
     "noReminders": "No more reminders are sent.",
     "unsent": "Files that {{name}} added but hasn't sent yet are deleted.",
-    "checked": "Files from {{name}} have arrived and are being checked. They are deleted if you record this. If you wait until the check is over, you can use them.",
+    "checked": "Files from {{name}} have arrived and are being checked. They are deleted if you record this. If you wait until the check is over, you can use those that pass.",
     "email": "We email {{name}} that nothing more is needed. The email doesn't say how the record arrived.",
     "toldBefore": "We don't email {{name}} now. For them, this Request had ended before somebody opened it again.",
-    "noUndo": "You can't undo this. If something is missing, you can ask {{name}} for more files.",
+    "neverGot": "{{name}} never got this Request, so nobody tells them anything.",
+    "stillKnown": "We don't email {{name}} now. They heard before that nothing more is needed, and no newer email with a link has reached them.",
+    "hadToPhone": "We don't email {{name}} now. When this Request ended before, no email told them, so somebody had to phone. If nobody has, please phone them: {{phone}}.",
+    "noUndo": "You can't undo this, and you can't change later how the record arrived. If something is missing, you can ask {{name}} for more files, as long as their email address is confirmed.",
     "record": "Record it",
     "back": "Go back",
     "held": "You can't record this yet. Your practice still has files from the Old Practice that nobody has confirmed, and once this Request is complete, nobody could. You can confirm them when more files have arrived. If nobody confirms them, they are deleted on {{day}}, and after that you can record this.",
+    "heldLink": "Until then, the link of {{name}} stays open.",
+    "heldReminders": "{{name}} may still get reminders.",
+    "heldPause": "You can pause the reminders on this page.",
     "done": "It is recorded. This Request is complete.",
     "how": {
       "USB": "Complete: the record arrived on a USB stick.",
       "PAPER": "Complete: the record arrived on paper.",
       "SECURE_MESSAGING": "Complete: the record arrived by secure messaging.",
-      "OTHER": "Complete: the record arrived another way."
+      "OTHER": "This Request is complete."
     },
     "recordedBy": "{{person}} recorded it on {{moment}}.",
     "recorded": "It was recorded on {{moment}}.",
@@ -2301,6 +2310,8 @@
       "failed": "We can't say whether it was recorded, because the server didn't answer. Please try again: it never counts twice.",
       "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
       "request-changed": "Nothing was changed, because something happened to this Request meanwhile. Look at its status. If you still want to record this, choose again, and read what that does now.",
+      "tooLate": "Nothing was recorded, because something happened to this Request meanwhile, and now it can't be recorded. Look at its status.",
+      "otherRoute": "Nothing was changed, because a colleague has recorded another way: {{route}}.",
       "request-received": "Nothing was changed. Files have arrived. Say whether they belong to this patient.",
       "files-held": "Nothing was changed, because your practice still has files that nobody has confirmed.",
       "not-found": "This Request wasn't found in your practice.",
@@ -2465,6 +2476,10 @@
   },
   "record": {
     "title": "{{patient}}'s record is here",
+    "blockedTitle_one": "One file with a virus is still here",
+    "blockedTitle_other": "{{count}} files with a virus are still here",
+    "blockedHelp_one": "Nobody can open it, and you don't need to do anything.",
+    "blockedHelp_other": "Nobody can open them, and you don't need to do anything.",
     "born": "Born {{date}}.",
     "sent": "Sent by {{sender}} at {{practice}} on {{moment}}.",
     "kind": {
@@ -2595,6 +2610,7 @@
   "history": {
     "title": "History",
     "arrived": "Arrived another way: {{route}}. The Request is complete.",
+    "arrivedOther": "Arrived another way. The Request is complete.",
     "more": "Show earlier entries",
     "when": "{{moment}}, {{who}}",
     "event": {

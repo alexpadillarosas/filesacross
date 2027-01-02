@@ -126,21 +126,31 @@ public class RequestEmails implements ModuleEmails {
       UUID request,
       Instant until)
       throws SQLException {
+    addWithoutLink(connection, outbox, subject, template, request, Map.of(), until);
+  }
+
+  /**
+   * @param more what only this kind says, in words of ours
+   */
+  static void addWithoutLink(
+      Connection connection,
+      Outbox outbox,
+      Outbox.Subject subject,
+      Template template,
+      UUID request,
+      Map<Field, String> more,
+      Instant until)
+      throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice.name());
+    values.put(Field.PHONE, FormWords.grouped(practice.phone()));
+    values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
+    values.putAll(more);
     outbox.addFromPractice(
         connection,
         subject,
-        Wordings.letter(
-            connection,
-            template,
-            Map.of(
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.REFERENCE,
-                RequestRows.referenceOf(connection, request)),
-            WORDS),
+        Wordings.letter(connection, template, values, WORDS),
         RequestRows.sentToOf(connection, request),
         new Outbox.FromPractice(
             new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), null),

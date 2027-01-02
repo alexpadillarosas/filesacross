@@ -94,6 +94,9 @@ export function RecordPart(props: RecordPartProps) {
   }
   const patient = isolated(request.patient);
   const isOnce = rounds.length === 1;
+  /** Nobody can open what is left, and nothing of it has to be checked any more. */
+  const areAllBlocked = request.status === 'COMPLETE' && files.length === 0;
+  const blocked = { count: rounds.flatMap((round) => round.files).length };
   /** What was deleted stands where it was, or somebody looks for it. */
   const all = [
     ...rounds.map((round) => ({ place: round.round, round, gone: undefined })),
@@ -116,13 +119,19 @@ export function RecordPart(props: RecordPartProps) {
         onFocus={keepsFocus}
       >
         <h2 id={RECORD} ref={title} tabIndex={-1} className="text-lg font-bold">
-          {t('record.title', { patient })}
+          {areAllBlocked ? t('record.blockedTitle', blocked) : t('record.title', { patient })}
         </h2>
-        <p>
-          {t('record.born', { date: longDate(request.dateOfBirth, i18n.language) })}{' '}
-          {isOnce && sentText(newest)}
-        </p>
-        <p className={NEED}>{t('record.warning', { patient })}</p>
+        {areAllBlocked ? (
+          <p>{t('record.blockedHelp', blocked)}</p>
+        ) : (
+          <>
+            <p>
+              {t('record.born', { date: longDate(request.dateOfBirth, i18n.language) })}{' '}
+              {isOnce && sentText(newest)}
+            </p>
+            <p className={NEED}>{t('record.warning', { patient })}</p>
+          </>
+        )}
         <Problem text={isGone ? t('record.gone') : undefined} />
         {ids.length > 1 && (
           <>

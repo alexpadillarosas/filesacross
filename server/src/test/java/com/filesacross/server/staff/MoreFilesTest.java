@@ -119,6 +119,15 @@ class MoreFilesTest {
     body.put("pressedBy", all.admin().email());
     body.put("press", UUID.randomUUID());
     body.put("status", all.status());
+    body.put("since", helper.sinceOf(all.opened().request()));
+    helper
+        .asAdministrator(
+            """
+            SELECT id FROM transfers.files_asked WHERE request_id = '%s'
+            ORDER BY after_round DESC, asked_at DESC, id DESC LIMIT 1\
+            """
+                .formatted(all.opened().request()))
+        .forEach(asked -> body.put("asked", asked));
     helper
         .asAdministrator(
             """

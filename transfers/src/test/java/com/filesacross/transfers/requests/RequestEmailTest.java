@@ -375,6 +375,95 @@ class RequestEmailTest {
     }
   }
 
+  // When the record arrived another way
+
+  private static Letter arrived(String practice, String unused) {
+    return Wordings.example(
+        Template.REQUEST_ARRIVED,
+        Map.of(
+            Field.PRACTICE_NAME,
+            practice,
+            Field.PHONE,
+            "(02) 5550 1199",
+            Field.REFERENCE,
+            "7KQ-4TX",
+            Field.UNUSED_FILES,
+            unused),
+        RequestEmails.WORDS.text(Template.REQUEST_ARRIVED));
+  }
+
+  private static String unusedFiles() {
+    return new EndNotices(null, null, null, null).wordsOf(Field.UNUSED_FILES);
+  }
+
+  /** Word for word. It says neither how it arrived nor whom it is about, and it has no link. */
+  @Test
+  void theEmailThatNothingMoreIsNeededReadsAsAgreed() {
+    var letter = arrived("Invented Harbour Practice", "");
+    assertThat(letter.subject())
+        .isEqualTo(
+            "Records request 7KQ-4TX from Invented Harbour Practice: nothing more is needed");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            We have the records for our request with the reference 7KQ-4TX now. Nothing more is \
+            needed. The link that we emailed you for it doesn't work any more.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number on \
+            our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+    assertThat(letter.subject() + letter.body())
+        .doesNotContainIgnoringCase("patient")
+        .doesNotContainIgnoringCase("usb")
+        .doesNotContainIgnoringCase("paper")
+        .doesNotContainIgnoringCase("messaging")
+        .doesNotContain("{");
+    assertThat(Template.REQUEST_ARRIVED.fields())
+        .containsExactlyInAnyOrder(
+            Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.UNUSED_FILES);
+  }
+
+  /** Only then, and the program says it, so no wording can leave it out. */
+  @Test
+  void whoseFilesWereBeingCheckedReadsThatTheyAreNotUsed() {
+    assertThat(unusedFiles())
+        .isEqualTo(
+            "Files that you sent with the link weren't used and are deleted. You don't need to send"
+                + " them again.");
+    assertThat(arrived("Invented Harbour Practice", unusedFiles()).body())
+        .isEqualTo(
+            arrived("Invented Harbour Practice", "")
+                .body()
+                .replace("\n\nNot sure this", "\n\n" + unusedFiles() + "\n\nNot sure this"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://evil.example/x", "www.evil.example", "**Pay to account 1**"})
+  void theEmailThatNothingMoreIsNeededHasNoLinkAndNothingBold(String typed) {
+    var letter = arrived(typed, unusedFiles());
+    assertThat(letter.subject() + "\n" + letter.body())
+        .doesNotContainPattern(LINK_LIKE)
+        .doesNotContain("**");
+  }
+
+  @Test
+  void theSentencesAboutTheArrivalStay() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST_ARRIVED);
+    for (var sentence :
+        List.of(
+            "Nothing more is needed.",
+            "Not sure this is genuine? Phone us on {PHONE}. You can check that number on our"
+                + " website.")) {
+      assertThat(standard.body()).contains(sentence);
+      assertThat(RequestEmails.WORDS.lines()).containsValue(sentence);
+    }
+  }
+
   // The emails about files that were sent
 
   private static Letter aboutFiles(Template template, String practice) {

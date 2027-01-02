@@ -480,7 +480,7 @@ public class RequestLifecycle {
       if (route == null) {
         notices.add(connection, request);
       } else {
-        notices.addArrived(connection, request);
+        notices.addArrived(connection, request, before.status() == Status.BEING_CHECKED);
       }
     }
     if (isReopened) {

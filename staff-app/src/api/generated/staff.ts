@@ -2964,7 +2964,7 @@ export interface components {
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNUSED_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
         FileDownload: {
             address: string;
             firstDownloadedAt: components["schemas"]["Instant"];
@@ -3192,7 +3192,9 @@ export interface components {
             pressedBy: string;
             press: components["schemas"]["UUID"];
             status: components["schemas"]["Status"];
+            since: components["schemas"]["Instant"];
             newest?: components["schemas"]["UUID"];
+            asked?: components["schemas"]["UUID"];
             address: string;
             message: string;
         };
@@ -3514,6 +3516,7 @@ export interface components {
             route?: components["schemas"]["Route"];
             at: components["schemas"]["Instant"];
             by?: string;
+            toldOfEnd: boolean;
         };
         OtherRequest: {
             id: components["schemas"]["UUID"];
@@ -3995,6 +3998,7 @@ export interface components {
         };
         RequestArriving: {
             telling: components["schemas"]["Telling"];
+            earlier?: components["schemas"]["Told"];
             heldUntil?: components["schemas"]["LocalDate"];
         };
         RequestClosing: {
@@ -7055,7 +7059,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Every route once, also with 0. Each Request counts once, with the last way in which its Record arrived */
+            /** @description Every route once, also with 0. Each Request that still exists counts once, with the last way in which its Record arrived, also when more files came later by upload */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10819,7 +10823,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed when nobody can ask now, or the status is another one than the page showed, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed */
+            /** @description request-changed when nobody can ask now, the status is another one than the page showed, or somebody asked since then, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

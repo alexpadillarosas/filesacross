@@ -1813,8 +1813,9 @@ class DeliveryWorkTest {
 
   // ENDS_MEANWHILE
 
+  /** The last one is when it arrived another way. */
   static Stream<Arguments> endings() {
-    return Stream.of(ClosedReason.WITHDRAWN, ClosedReason.CLOSED_BY_STAFF)
+    return Stream.of("WITHDRAWN", "CLOSED_BY_STAFF", "ARRIVED")
         .flatMap(reason ->
             Stream.of("CHECKING", "PASSED", "REFUSED", "LEFT_OUT", "RETURNED")
                 .map(state -> Arguments.of(reason, state)));
@@ -1823,7 +1824,7 @@ class DeliveryWorkTest {
   /** Whatever a file was: no row, no reason, no object, no email, and no later result counts. */
   @ParameterizedTest
   @MethodSource("endings")
-  void whenTheRequestEndsNothingIsLeft(ClosedReason reason, String state) {
+  void whenTheRequestEndsNothingIsLeft(String reason, String state) {
     var files = sent("a.pdf", NAME);
     clock.forward(Duration.ofHours(4));
     switch (state) {
@@ -1846,17 +1847,26 @@ class DeliveryWorkTest {
     if (!state.equals("RETURNED")) {
       say(files.get(0), "THREATS_FOUND");
     }
-    transactions.run(
-        PracticeScope.of(practice.id()),
-        connection -> {
-          PracticeLock.hold(connection);
-          lifecycle.change(
-              connection, Actor.JOB, UUID.fromString(opened.request()), Status.CLOSED, reason);
-          return null;
-        });
+    var hasArrived = reason.equals("ARRIVED");
+    if (hasArrived) {
+      arrive();
+    } else {
+      transactions.run(
+          PracticeScope.of(practice.id()),
+          connection -> {
+            PracticeLock.hold(connection);
+            lifecycle.change(
+                connection,
+                Actor.JOB,
+                UUID.fromString(opened.request()),
+                Status.CLOSED,
+                ClosedReason.valueOf(reason));
+            return null;
+          });
+    }
     // The one about late scans goes to us, and is about all files.
     assertThat(waiting())
-        .filteredOn(one -> !List.of("REQUEST_ENDED", "SCANS_LATE").contains(one))
+        .filteredOn(one -> !List.of("REQUEST_ENDED", "REQUEST_ARRIVED", "SCANS_LATE").contains(one))
         .isEmpty();
     assertThat(count("core.refused_file")).isEqualTo("0");
     var history = history();
@@ -1866,9 +1876,36 @@ class DeliveryWorkTest {
     deliveries.runDue();
     removals.runDue();
     assertThat(history()).isEqualTo(history);
-    assertThat(status()).isEqualTo("CLOSED");
+    assertThat(status()).isEqualTo(hasArrived ? "COMPLETE" : "CLOSED");
     assertThat(store.countFiles()).isZero();
     assertThat(count("core.refused_file")).isEqualTo("0");
+    assertThat(count("core.incoming_file")).isEqualTo("0");
+  }
+
+  /** As Staff record it, from a page that was loaded just now. */
+  private void arrive() {
+    var staff = practices.person(practice, "STAFF");
+    var session = practices.sessionOf(staff);
+    var path = "/api/staff/practices/%s/requests/%s/".formatted(practice.id(), opened.request());
+    var page =
+        postIn(session, path + "open", Map.of("page", UUID.randomUUID(), "openedBy", staff.email()))
+            .jsonPath();
+    postIn(
+            session,
+            path + "arrived",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "route",
+                "PAPER",
+                "status",
+                page.getString("status"),
+                "since",
+                page.getString("since"),
+                "telling",
+                page.getString("arriving.telling")))
+        .then()
+        .statusCode(204);
   }
 
   // Each email's check when it leaves

@@ -165,13 +165,17 @@ public class RequestStops {
    * Whether the person has read what is so now. After sending, the question is the same whatever
    * the Old Practice does meanwhile, so its answer never stops a withdrawal. But files that arrived
    * would be deleted, and somebody who closes it must know that. And when somebody opened it again
-   * since then, an old page doesn't undo that.
+   * since then, an old page doesn't undo that. Once it was refused, the page says that its link has
+   * stopped, which isn't so any more when it was sent again.
    */
   private static boolean isAsShown(
       Connection connection, UUID request, Held now, Shown shown, StaffClosing why)
       throws SQLException {
     if (!now.status().isAfterSending()) {
       return now.status() == shown.status() && now.since().equals(shown.since());
+    }
+    if (shown.status() == Status.REFUSED) {
+      return now.status() == Status.REFUSED && now.since().equals(shown.since());
     }
     return (now.status() == shown.status()
             || shown.status().isAfterSending()

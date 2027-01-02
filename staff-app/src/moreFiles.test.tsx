@@ -33,6 +33,7 @@ const server = vi.hoisted(() => {
 });
 
 const AT = '2026-12-24T01:00:00Z';
+const SINCE = '2026-12-20T13:30:00Z';
 const ASK = `POST practices/${PRACTICE}/requests/one/more-files`;
 const ASK_BUTTON = 'Ask for more files';
 const TITLE = 'Ask Harbour Medical for more files';
@@ -171,7 +172,7 @@ describe('before anybody asks', () => {
     await press('Send');
     expect(presses()).toEqual([
       {
-        ...{ status: 'RECEIVED', newest: 'round-1', address: 'records@old.example' },
+        ...{ status: 'RECEIVED', since: SINCE, newest: 'round-1', address: 'records@old.example' },
         ...{ pressedBy: EMAIL, message: MESSAGE, press: expect.any(String) as string },
       },
     ]);
@@ -199,7 +200,17 @@ describe('before anybody asks', () => {
     later('sent', asking());
     await press('Send');
     expect(presses()[0]).not.toHaveProperty('newest');
+    expect(presses()[0]).not.toHaveProperty('asked');
     expect(text()).toContain(DONE);
+  });
+
+  it('says what was asked for the last time', async () => {
+    const [last] = asking({ open: false }).askedFiles;
+    const askedFiles = [{ ...last, id: 'later' }, last];
+    await openForm({ moreFiles: MORE_FILES, askedFiles }, 'complete');
+    await write('Everything');
+    await press('Send');
+    expect(presses()[0]).toMatchObject({ since: SINCE, asked: 'later' });
   });
 
   it('isn’t there when nobody can ask', async () => {

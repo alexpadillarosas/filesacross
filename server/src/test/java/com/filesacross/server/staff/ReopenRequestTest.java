@@ -477,6 +477,43 @@ class ReopenRequestTest {
     assertCannot(all.reopen(other), "NEWER_REQUEST");
   }
 
+  /** What came by post completed the newer one, so nobody asks the same Old Practice again. */
+  @Test
+  void besideANewerOneThatArrivedAnotherWayItStaysClosed() {
+    var which = all.sent();
+    expire(which);
+    var other = all.sent();
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET entry_id = '%s' WHERE id = '%s'\
+        """
+            .formatted(which.entry(), other.request()));
+    var staff = practices.person(other.practice(), "STAFF");
+    var page = all.page(other);
+    var telling = page.getString("arriving.telling");
+    assertDone(
+        postIn(
+            practices.sessionOf(staff),
+            RemindedRequests.path(other, "arrived"),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "route",
+                "PAPER",
+                "status",
+                page.getString("status"),
+                "since",
+                page.getString("since"),
+                "telling",
+                telling)));
+    assertThat(all.statusOf(other)).isEqualTo("COMPLETE");
+    assertThat(all.page(which).getString("reopening.why")).isEqualTo("NEWER_REQUEST");
+    assertCannot(all.reopen(which), "NEWER_REQUEST");
+    // It isn't closed, so nobody opens it again either.
+    assertRefused(all.reopen(other), 409, "request-changed");
+  }
+
   // MISSING and ADDRESS
 
   /** From the website, and Staff haven't checked it: it was never ready to be sent. */

@@ -171,7 +171,7 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
   useLayoutEffect(() => {
     title.current?.focus();
   }, []);
-  const { moreFiles, status, rounds } = request;
+  const { moreFiles, status, since, rounds } = request;
   if (isShort && typed !== '') {
     // It can name the Patient, so it goes with the names. What comes of a press is still said.
     setTyped('');
@@ -243,9 +243,14 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
   }
   const isLooking = outcome !== undefined && reload === 'loading';
   const address = moreFiles?.missing.length === 0 ? moreFiles.address : undefined;
+  const [lastAsked] = askedFilesOf(request);
   const shown =
     status && address
-      ? { status, address, ...(moreFiles?.newest && { newest: moreFiles.newest }) }
+      ? {
+          ...{ status, since, address },
+          ...(moreFiles?.newest && { newest: moreFiles.newest }),
+          ...(lastAsked && { asked: lastAsked.id }),
+        }
       : undefined;
   /** What can still be downloaded. Nobody can confirm a blocked one. */
   const held = rounds.filter(({ files }) => files.some(({ blocked }) => !blocked));

@@ -256,6 +256,8 @@ public final class EndpointRegistry {
               new Names(List.of(new Id("practice", Practice::id)), 403)),
           // As above, in SuspensionTest.
           stopOfPractice("GET", "stops"),
+          // Only numbers. What is in them is in ArrivalNumbersTest.
+          stopOfPractice("GET", "arrivals"),
           stopOfPractice("POST", "suspend", new Id("seen", Practice::stop)),
           stopOfPractice("POST", "suspend/end", new Id("stop", Practice::stop)),
           stopOfPractice("POST", "stop-new-requests", new Id("seen", Practice::stop)),
@@ -608,7 +610,9 @@ public final class EndpointRegistry {
               Work.SENDING_AGAIN,
               new Id("request", Practice::request),
               new Id("press", practice -> UUID.randomUUID()),
-              new Id("newest", Practice::delivery)),
+              new Id("newest", Practice::delivery),
+              // Only compared with what the Request has.
+              new Id("asked", practice -> UUID.randomUUID())),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.
@@ -630,6 +634,12 @@ public final class EndpointRegistry {
               "POST", "requests/{request}/withdraw", new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/close", new Id("request", Practice::request)),
+          // And in ArrivedAnotherWayTest.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/arrived",
+              new Id("request", Practice::request),
+              new Id("asked", practice -> UUID.randomUUID())),
           newWorkOfPractice("requests/{request}/reopen", new Id("request", Practice::request)),
           // Whether a practice reaches those of another one is in SendRequestTest.
           workOfPractice(

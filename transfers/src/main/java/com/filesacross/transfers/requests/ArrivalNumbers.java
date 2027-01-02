@@ -21,7 +21,8 @@ public class ArrivalNumbers {
   }
 
   /**
-   * Each Request that still exists counts once, with its last route.
+   * Each Request that still exists counts once, with its last route, also when more files came
+   * later by upload. One that only a later release knows counts as {@link Route#OTHER}.
    *
    * @return every route, also with 0. All are 0 when there is no such practice
    */
@@ -39,7 +40,8 @@ public class ArrivalNumbers {
             question.setObject(1, practice);
             try (var answer = question.executeQuery()) {
               while (answer.next()) {
-                numbers.put(Route.valueOf(answer.getString(1)), answer.getLong(2));
+                var route = Known.of(Route.class, answer.getString(1));
+                numbers.merge(route == null ? Route.OTHER : route, answer.getLong(2), Long::sum);
               }
             }
           }

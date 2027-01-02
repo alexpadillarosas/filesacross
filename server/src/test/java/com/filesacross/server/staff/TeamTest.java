@@ -827,6 +827,7 @@ class TeamTest {
     ATTACH_PAPER_FORM,
     CONFIRM_PAPER_FORM,
     CHECK_PAPER_SIGNER,
+    RECORD_ARRIVAL,
     // Staff may not do these.
     SWITCH_PUBLIC_PAGE_ON,
     SWITCH_PUBLIC_PAGE_OFF,
@@ -1230,6 +1231,21 @@ class TeamTest {
                       "NOBODY",
                       "choice",
                       "NOT_NEEDED"));
+          case RECORD_ARRIVAL ->
+              postIn(
+                  session,
+                  own + "/requests/%s/arrived".formatted(both.one().request()),
+                  Map.of(
+                      "pressedBy",
+                      admin.email(),
+                      "status",
+                      "WAITING_FOR_SIGNATURE",
+                      "since",
+                      helper.sinceOf(both.one().request()),
+                      "telling",
+                      "NOBODY",
+                      "route",
+                      "PAPER"));
           case SEND_REQUEST ->
               postIn(
                   session,
@@ -1266,6 +1282,8 @@ class TeamTest {
                       UUID.randomUUID(),
                       "status",
                       "RECEIVED",
+                      "since",
+                      helper.sinceOf(both.one().request()),
                       "newest",
                       both.one().delivery(),
                       "address",
@@ -1486,7 +1504,8 @@ class TeamTest {
         "PRINT_PAPER_FORM",
         "ATTACH_PAPER_FORM",
         "CONFIRM_PAPER_FORM",
-        "CHECK_PAPER_SIGNER"
+        "CHECK_PAPER_SIGNER",
+        "RECORD_ARRIVAL"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

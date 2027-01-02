@@ -267,7 +267,8 @@ public class Requests {
                       arrival.get().at(),
                       History.newest(connection, request, HistoryEvent.REQUEST_STATUS_CHANGED)
                           .map(History.Done::actorName)
-                          .orElse(null)),
+                          .orElse(null),
+                      notices.isToldOfEnd(connection, request)),
               sentOthers(pack, one),
               one.status() != null && one.status().canBeSent()
                   ? sending(connection, who, pack, one, now)
@@ -590,14 +591,11 @@ public class Requests {
     if (!Arrivals.canArrive(one.status(), RequestRows.sentToOf(connection, one.id()) != null)) {
       return null;
     }
+    var telling = notices.tellingOf(connection, one.id());
     return new OpenedRequest.Arriving(
-        notices.tellingOf(connection, one.id()),
-        // The same as Arrivals.isHeld.
-        rounds.stream()
-            .filter(round -> round.files().stream().anyMatch(file -> !file.isBlocked()))
-            .map(RecordDownloads.Round::deletedOn)
-            .max(Comparator.naturalOrder())
-            .orElse(null));
+        telling,
+        telling == EndNotices.Telling.NOBODY ? notices.toldBefore(connection, one.id()) : null,
+        Arrivals.heldUntil(rounds).orElse(null));
   }
 
   private static List<SigningPack.Request> sentOthers(SigningPack pack, SigningPack.Request one) {

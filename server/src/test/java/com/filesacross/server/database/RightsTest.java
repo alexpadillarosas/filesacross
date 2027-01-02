@@ -554,7 +554,7 @@ class RightsTest {
             "transfers.paper_signer_check checked_at checked_by seen version",
             "transfers.patient_call told_at told_by",
             "transfers.patient_check checked_at checked_by kind known_before state version",
-            "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
+            "transfers.request address_noted arrived_at arrived_by closed_choice closed_note closed_reason delete_at entry_id"
                 + " is_urgent link_end_set_at link_warned_at link_warned_for named_as not_sent"
                 + " pause_reason paused_until remind_from remind_on"
                 + " reminders_ran_out_at send_by sending_at sending_by"

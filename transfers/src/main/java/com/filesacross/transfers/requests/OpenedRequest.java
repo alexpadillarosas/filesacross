@@ -145,16 +145,21 @@ public record OpenedRequest(
 
   /**
    * @param telling what the Old Practice will hear
+   * @param earlier what became of telling it before, when it hears nothing now. Null otherwise, and
+   *     when it never got the Request
    * @param heldUntil the day on which the last files are deleted that the practice has and that
    *     nobody has confirmed. Until then, nothing can be recorded. Null when there are none
    */
-  public record Arriving(EndNotices.Telling telling, LocalDate heldUntil) {}
+  public record Arriving(
+      EndNotices.Telling telling, EndNotices.Told earlier, LocalDate heldUntil) {}
 
   /**
    * @param route null when only a later release knows it
    * @param by the name as it is now, also of somebody who left, or null without one
+   * @param isToldOfEnd whether what the Old Practice was told is about an end before it, and not
+   *     about this
    */
-  public record OtherArrival(Route route, Instant at, String by) {}
+  public record OtherArrival(Route route, Instant at, String by, boolean isToldOfEnd) {}
 
   /**
    * Days are by the calendar of the practice. Either {@code to} or {@code why} is null.

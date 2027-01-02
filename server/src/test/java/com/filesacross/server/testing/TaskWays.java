@@ -563,6 +563,8 @@ public class TaskWays {
     body.put("pressedBy", staff.email());
     body.put("press", UUID.randomUUID());
     body.put("status", page.getString("status"));
+    body.put("since", page.getString("since"));
+    body.put("asked", page.getString("askedFiles[0].id"));
     body.put("address", page.getString("moreFiles.address"));
     body.put("newest", page.getString("moreFiles.newest"));
     body.put("message", remember("Invented: what is missing"));

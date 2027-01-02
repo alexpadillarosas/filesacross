@@ -587,7 +587,7 @@ A server that was prepared before this was built also needs the new programs: ru
 1. Update the stack `filesacross-records` with the new `records.yaml`, and enter `StaffHost`. It lets the page of Staff send a scan to the store of incoming files.
 2. Run `setup.sh configure` of the new commit. It brings `paper-one` and its socket.
 
-**Before the release with Story 5.7, the server needs the new `log-one`.** A release doesn't bring it. An older one refuses to write down that a record arrived another way, and the log of the server then says "refuses the entry".
+**Before the release with Story 5.7, the server needs the new `log-one`.** A release doesn't bring it. Run `setup.sh configure` of the new commit, which does. An older one refuses to write down that a record arrived another way, and the log of the server then says "refuses the entry".
 
 **Going back to a release from before Story 5.7** isn't possible any more once somebody has recorded that a record arrived another way. The older release knows neither the email that nothing more is needed nor the entry `REQUEST_ARRIVED` in the log of changes, so it can't send or write what waits. Both of these must give 0 before you go back: `SELECT count(*) FROM transfers.request WHERE arrived_at IS NOT NULL` and `SELECT count(*) FROM core.outside_entry WHERE kind = 'REQUEST_ARRIVED'`. And when somebody has changed the words of that email (`REQUEST_ARRIVED`), put the standard words back first. This was read from the code of the older release, and not tried.
 
@@ -747,7 +747,12 @@ The first backup of this new, empty database fails, because it doesn't fit the b
      - Do that before the nightly deletion runs, because a closed request that nobody has signed would be deleted.
      - **When any of its entries says that it was withdrawn, it stays ended, whatever comes later.** The patient took the permission back, and the program never opens such a request again. So a later entry that says so is wrong or false.
      - When its last entry says that it was closed or over, it stays ended.
-     - When its last entry is `REQUEST_ARRIVED`, end its link and make it Complete. Send no email about it, neither to the old practice nor to the patient: they have had it. The entry doesn't say how the record arrived, so the numbers of the practice can be too low afterwards. If the practice had asked for more files since, it must ask again.
+     - When its last entry is `REQUEST_ARRIVED`, make it Complete in one transaction, as the program does:
+       - In `transfers.request`, set `status` to `COMPLETE`, `status_since` and `arrived_at` both to the moment of the entry, and `arrived_by` to `OTHER`. The two moments must be exactly the same, or the program takes the request for one whose files were confirmed. The entry doesn't say how the record arrived, so the numbers of the practice show it under "Another way" afterwards.
+       - End its link, with every visit, code and remembered browser. End also what the old practice had added and not sent, and files that were still being checked, so that they are deleted.
+       - Send no email about it. But nobody knows whether the one from before the loss had left. So ask the practice whether the old practice was told that nothing more is needed. If it isn't sure, it must phone.
+       - If the practice had asked for more files since, it must ask again.
+     - When an entry `REQUEST_ARRIVED` comes after `REQUEST_REOPENED`, and the program refused the step back, the request is still closed. **Then it stays closed, and its link stays dead.** Don't make it Complete. Tell the practice that the record had arrived and that the request shows as closed.
      - **When the last entries of the log can be missing, leave it closed.** One that says that it was withdrawn can be among them. The practice can open it again itself.
      - The program can refuse the step back, because it asks the same as when somebody presses the button: the signature is too old by now, the same form has an open request to the same old practice, or the form was signed without this one. Then the request stays closed, and nobody forces it. Tell the practice, so that it prepares a new one.
      - The log doesn't say that a request was sent again. So a later link is dead after the restore, and the practice must send the request again.

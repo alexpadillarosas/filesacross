@@ -121,8 +121,9 @@ public class PracticeStopsResource {
   public record AllowNewRequestsRequest(UUID stop) {}
 
   /**
-   * How many Requests of the practice were completed because their Record arrived this way. It says
-   * nothing about which they were.
+   * For how many Requests of the practice that still exist somebody recorded that the Record
+   * arrived this way. Each counts once, with the last way, also when more files came later by
+   * upload. It says nothing about which they were.
    */
   @Schema(
       name = "ArrivalCount",
@@ -190,7 +191,7 @@ public class PracticeStopsResource {
   @APIResponse(
       responseCode = "200",
       description =
-          "Every route once, also with 0. Each Request counts once, with the last way in which its Record arrived",
+          "Every route once, also with 0. Each Request that still exists counts once, with the last way in which its Record arrived, also when more files came later by upload",
       content =
           @Content(
               schema = @Schema(type = SchemaType.ARRAY, implementation = ArrivalCountAnswer.class)))

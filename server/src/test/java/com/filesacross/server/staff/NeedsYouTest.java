@@ -123,6 +123,79 @@ class NeedsYouTest {
 
   // EACH_REASON
 
+  /** Before its files are here, and after it was sent. Nothing else waits once it is Complete. */
+  @ParameterizedTest
+  @EnumSource(TaskReason.class)
+  void whatArrivedAnotherWayNeedsNobody(TaskReason reason) {
+    var waiting = ways.begin(reason);
+    var canArrive =
+        switch (reason) {
+          case REFUSED,
+              CANNOT_UPLOAD,
+              LOCKED,
+              CHANGE_PROPOSED,
+              ADDRESS_REPLACED,
+              CONFIRMED_AGAIN,
+              EMAIL_RETURNED,
+              RAN_OUT,
+              NOT_OPENED,
+              TELL_PATIENT,
+              TO_SEND,
+              FILE_OF_ANOTHER,
+              FILE_OF_SEVERAL,
+              LINK_ENDS ->
+              true;
+          case RECORD_ARRIVED,
+              FILE_BLOCKED,
+              RECORD_BLOCKED,
+              NOT_COLLECTED,
+              FORM_RETURNED,
+              FORM_ADDRESS,
+              FORM_LOCKED,
+              FORM_UNSIGNED,
+              FORM_OVER,
+              SECOND_CALL,
+              DECIDE_CHANGE ->
+              false;
+        };
+    if (waiting.request() == null) {
+      assertThat(canArrive).isFalse();
+      return;
+    }
+    var staff = practices.person(waiting.practice(), "STAFF");
+    var session = practices.sessionOf(staff);
+    var path =
+        "/api/staff/practices/%s/requests/%s/"
+            .formatted(waiting.practice().id(), waiting.request());
+    var page =
+        postIn(session, path + "open", Map.of("page", UUID.randomUUID(), "openedBy", staff.email()))
+            .jsonPath();
+    assertThat(page.getMap("arriving") != null).isEqualTo(canArrive);
+    if (!canArrive) {
+      return;
+    }
+    postIn(
+            session,
+            path + "arrived",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "route",
+                "PAPER",
+                "status",
+                page.getString("status"),
+                "since",
+                page.getString("since"),
+                "telling",
+                page.getString("arriving.telling")))
+        .then()
+        .statusCode(204);
+    // A call to the Patient stays, because that is about what they must still hear.
+    assertThat(seen.ids(waiting.practice()))
+        .isEqualTo(reason == TaskReason.TELL_PATIENT ? List.of(waiting.task()) : List.of());
+    sameEverywhere(waiting.practice());
+  }
+
   @ParameterizedTest
   @EnumSource(TaskReason.class)
   void eachReasonComesAndGoesByItself(TaskReason reason) {

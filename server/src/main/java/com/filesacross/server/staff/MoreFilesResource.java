@@ -18,6 +18,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -47,13 +48,23 @@ public class MoreFilesResource {
    *     can belong to somebody else
    * @param press made by the page before its first try, and the same with each repeat, so that it
    *     counts once
+   * @param since when it got that status
    * @param newest the newest of the times that files came, by its ID. Left out when none ever did
+   * @param asked the last time that somebody asked for more files, by its ID. Left out when nobody
+   *     ever did
    * @param address the confirmed one of the Old Practice. It is sent there and nowhere else
    * @param message what is missing. The Old Practice sees it only after a code, and no email has it
    */
-  @Schema(requiredProperties = {"pressedBy", "press", "status", "address", "message"})
+  @Schema(requiredProperties = {"pressedBy", "press", "status", "since", "address", "message"})
   public record MoreFilesRequest(
-      String pressedBy, UUID press, Status status, UUID newest, String address, String message) {
+      String pressedBy,
+      UUID press,
+      Status status,
+      Instant since,
+      UUID newest,
+      UUID asked,
+      String address,
+      String message) {
 
     /** Never the message, because this can get into a log. */
     @Override
@@ -102,7 +113,7 @@ public class MoreFilesResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "request-changed when nobody can ask now, or the status is another one than the page showed, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed",
+          "request-changed when nobody can ask now, the status is another one than the page showed, or somebody asked since then, files-changed when others came since then, request-not-ready, or address-changed. Nothing was changed",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -141,7 +152,9 @@ public class MoreFilesResource {
     var shown =
         new MoreFiles.Shown(
             ProblemException.unlessPresent(asked.status()),
+            ProblemException.unlessPresent(asked.since()),
             asked.newest(),
+            asked.asked(),
             ProblemException.unlessPresent(asked.address()));
     return answer(
         moreFiles.ask(

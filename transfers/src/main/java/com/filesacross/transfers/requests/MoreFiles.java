@@ -13,6 +13,7 @@ import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -53,10 +54,12 @@ public class MoreFiles {
   /**
    * What the page showed when somebody pressed.
    *
+   * @param since when it got that status
    * @param newest the last that the practice got, or null when it got nothing
+   * @param asked the ID of the last time that somebody asked for more files, or null
    * @param address of the Old Practice
    */
-  public record Shown(Status status, UUID newest, String address) {}
+  public record Shown(Status status, Instant since, UUID newest, UUID asked, String address) {}
 
   /**
    * Counts once, however often it comes.
@@ -108,6 +111,13 @@ public class MoreFiles {
               .map(ReleaseRows.Round::delivery)
               .equals(Optional.ofNullable(shown.newest()))) {
             return new MoreFilesResult.FilesChanged();
+          }
+          // Somebody can have asked since, and then the rest came another way: nothing new is here,
+          // but what the old page asked for isn't missing any more.
+          if (!RequestRows.sinceOf(connection, request).equals(shown.since())
+              || !FilesAsked.newest(connection, request)
+                  .equals(Optional.ofNullable(shown.asked()))) {
+            return new MoreFilesResult.ChangedMeanwhile();
           }
           var moment = clock.instant();
           var pack = PackRows.read(connection, now.pack()).orElseThrow();

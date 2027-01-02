@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { findArrivals, type ArrivalCount } from '../../api/practiceStops';
 import { Problem } from '../../shared/Problem';
@@ -12,8 +12,9 @@ interface ArrivalNumbersProps {
 /** How often a Record arrived another way, and never whose. Here until the page with all numbers (6.5). */
 export function ArrivalNumbers({ practice, onSessionChanged }: ArrivalNumbersProps) {
   const { t, i18n } = useTranslation();
-  const [found, setFound] = useState<ArrivalCount[] | 'failed'>();
+  const [found, setFound] = useState<ArrivalCount[] | 'not-found' | 'failed'>();
   const [round, setRound] = useState(0);
+  const title = useRef<HTMLHeadingElement>(null);
   const id = useId();
   useEffect(() => {
     const closed = new AbortController();
@@ -26,7 +27,7 @@ export function ArrivalNumbers({ practice, onSessionChanged }: ArrivalNumbersPro
       if (answer === 'session-changed') {
         onSessionChanged();
       }
-      setFound(typeof answer === 'string' ? 'failed' : answer);
+      setFound(answer === 'session-changed' ? 'failed' : answer);
     }
     void load();
     return () => {
@@ -41,20 +42,24 @@ export function ArrivalNumbers({ practice, onSessionChanged }: ArrivalNumbersPro
       <td className="py-2 text-right">{count.toLocaleString(i18n.language)}</td>
     </tr>
   );
+  const texts = { 'not-found': t('people.notFound'), failed: t('stops.loadFailed') };
   return (
     <section aria-labelledby={id} className="grid justify-items-start gap-2">
-      <h3 id={id} className="font-semibold">
+      <h3 ref={title} id={id} tabIndex={-1} className="font-semibold">
         {t('stops.arrivals.heading')}
       </h3>
       <p className="text-sm text-soft">{t('stops.arrivals.help')}</p>
       <p aria-live="polite" className={found ? 'sr-only' : undefined}>
         {!found && t('stops.arrivals.loading')}
+        {Array.isArray(found) && t('stops.arrivals.loaded')}
       </p>
-      <Problem text={found === 'failed' ? t('stops.loadFailed') : undefined} />
+      <Problem text={typeof found === 'string' ? texts[found] : undefined} />
       {found === 'failed' && (
         <TextButton
           label={t('stops.again')}
           onClick={() => {
+            // This button goes.
+            title.current?.focus();
             setFound(undefined);
             setRound((before) => before + 1);
           }}

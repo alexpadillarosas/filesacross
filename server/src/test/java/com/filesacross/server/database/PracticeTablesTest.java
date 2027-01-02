@@ -840,6 +840,8 @@ class PracticeTablesTest {
             "core.taken_addresses(text[]) -> TABLE(found_address text)",
             // Only how many files it is about.
             "core.tell_file_alerts(text,uuid,timestamp with time zone) -> bigint",
+            // Only how often each of four ways, for the Super Admin.
+            "transfers.count_arrivals(uuid) -> TABLE(found_route text, found_count bigint)",
             // Only how many wait too long, as above.
             "transfers.count_late_ends(timestamp with time zone) -> bigint",
             "transfers.count_late_releases(timestamp with time zone)"
@@ -1039,7 +1041,7 @@ class PracticeTablesTest {
             "transfers.paper_form SELECT request_id",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
-            "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id paused_until practice_id"
+            "transfers.request SELECT address_noted arrived_by delete_at entry_id id is_urgent pack_id paused_until practice_id"
                 + " reference remind_from remind_on reminders_ran_out_at sending_next sent_mark sent_urgent status status_since",
             "transfers.request_reminder SELECT asked_on grant_id made_at made_on never_left_at request_id",
             "transfers.request_sending SELECT address entry_id grant_id mark practice_id request_id"

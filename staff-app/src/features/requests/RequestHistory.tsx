@@ -116,7 +116,9 @@ function useSentence(opened: OpenedRequest) {
       }
       const route = `arrived.route.${entry.route ?? ''}`;
       if (to === 'COMPLETE' && i18n.exists(route)) {
-        return t('history.arrived', { route: t(route as 'arrived.route.USB') });
+        return entry.route === 'OTHER'
+          ? t('history.arrivedOther')
+          : t('history.arrived', { route: t(route as 'arrived.route.USB') });
       }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {

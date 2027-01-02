@@ -281,7 +281,8 @@ public class EmailWorker {
         var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
             isOfModule(template, grant)
-                ? new ModuleEmails.Sent(template, about, grant, answer.getObject(15, UUID.class))
+                ? new ModuleEmails.Sent(
+                    due.id(), template, about, grant, answer.getObject(15, UUID.class))
                 : null;
         var practice = PracticeStates.current(connection);
         // Before anything is asked about its time, which doesn't run meanwhile.
@@ -610,7 +611,7 @@ public class EmailWorker {
                   WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
                   RETURNING e.template, b.report, coalesce(e.grant_id, (
                     SELECT grant_id FROM core.access_code WHERE id = e.access_code_id)),
-                    e.access_code_id, e.about_id\
+                    e.access_code_id, e.about_id, e.id\
                   """)) {
             change.setString(1, report.messageId());
             change.setString(2, report.kind().name());
@@ -628,6 +629,7 @@ public class EmailWorker {
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
+                            answer.getObject(6, UUID.class),
                             template,
                             about == null
                                 ? links.find(connection, grant).orElseThrow().subject()

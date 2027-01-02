@@ -3,7 +3,6 @@ package com.filesacross.transfers.requests;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
-import com.filesacross.core.files.ReleasedFiles;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
@@ -14,7 +13,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,13 +30,6 @@ import java.util.UUID;
  */
 @ApplicationScoped
 public class Arrivals {
-
-  private static final String IS_HELD =
-      """
-      SELECT EXISTS (SELECT FROM transfers.delivery d
-        WHERE d.request_id = ? AND d.released_at IS NOT NULL AND %s)\
-      """
-          .formatted(ReleasedFiles.hasOneToOpen("d.id"));
 
   private final Transactions transactions;
   private final RequestLifecycle lifecycle;
@@ -87,7 +82,7 @@ public class Arrivals {
               || notices.tellingOf(connection, request) != shown.telling()) {
             return new ArrivalResult.ChangedMeanwhile();
           }
-          if (isHeld(connection, request)) {
+          if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent()) {
             return new ArrivalResult.FilesHeld();
           }
           lifecycle.arrive(connection, Actor.person(who.person()), request, route);
@@ -113,31 +108,35 @@ public class Arrivals {
   }
 
   /**
-   * Whether the practice has files that somebody can still confirm. Once the Request is Complete,
-   * nobody could, and they would be deleted unread (D-28, open). One in which a virus was found
-   * doesn't count, because nobody can confirm it anyway.
+   * The day on which the last files are deleted that the practice has and that somebody can still
+   * confirm, or nothing when there are none. Once the Request is Complete, nobody could, and they
+   * would be deleted unread (D-28, open). One in which a virus was found doesn't count, because
+   * nobody can confirm it anyway. The page asks the same, so it never offers what is refused.
+   *
+   * @param rounds everything that the practice has for the Request
    */
-  static boolean isHeld(Connection connection, UUID request) throws SQLException {
-    try (var question = connection.prepareStatement(IS_HELD)) {
-      question.setObject(1, request);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        return answer.getBoolean(1);
-      }
-    }
+  static Optional<LocalDate> heldUntil(List<RecordDownloads.Round> rounds) {
+    return rounds.stream()
+        .filter(round -> round.files().stream().anyMatch(file -> !file.isBlocked()))
+        .map(RecordDownloads.Round::deletedOn)
+        .max(Comparator.naturalOrder());
   }
 
   /**
    * Whether the person has read what is so now. The same is said of most steps after sending. But
    * files that are being checked are deleted, and somebody must have read that about these files
-   * and not about earlier ones. And what an old page showed answers nothing that was asked since.
+   * and not about earlier ones. Once it was refused, the page says that its link has stopped, which
+   * isn't so any more when it was sent again. And what an old page showed answers nothing that was
+   * asked since.
    */
   private static boolean isAsShown(Connection connection, UUID request, Held now, Shown shown)
       throws SQLException {
     if (!FilesAsked.newest(connection, request).equals(Optional.ofNullable(shown.asked()))) {
       return false;
     }
-    if (now.status() == Status.READY_TO_SEND || now.status() == Status.BEING_CHECKED) {
+    if (now.status() == Status.READY_TO_SEND
+        || now.status() == Status.BEING_CHECKED
+        || shown.status() == Status.REFUSED) {
       return now.status() == shown.status() && now.since().equals(shown.since());
     }
     return shown.status().isAfterSending()

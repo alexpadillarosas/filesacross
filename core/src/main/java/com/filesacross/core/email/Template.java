@@ -89,7 +89,7 @@ public enum Template {
   REQUEST_ARRIVED(
       Audience.OUTSIDER,
       Action.EMAIL_REQUEST_ARRIVED,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.UNUSED_FILES)),
   /**
    * To the same business, which must say whether what it sent goes on without some files. As the
    * four below, it says nothing about the files, and has no link.

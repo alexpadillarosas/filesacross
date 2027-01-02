@@ -544,6 +544,30 @@ public class Outbox {
     }
   }
 
+  /** An email and what became of it. A later one has a later ID. */
+  public record Made(UUID id, EmailState state) {}
+
+  /** The newest one, or nothing when there is none any more. */
+  public static Optional<Made> newestOf(Connection connection, Subject subject)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT e.id, %s FROM core.email e WHERE e.%s = ? AND e.template = ?
+            ORDER BY e.id DESC LIMIT 1\
+            """
+                .formatted(EmailState.SQL, subject.kind().column))) {
+      question.setObject(1, subject.id());
+      question.setString(2, subject.kind().template.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Made(answer.getObject(1, UUID.class), EmailState.valueOf(answer.getString(2))))
+            : Optional.empty();
+      }
+    }
+  }
+
   /** How many there are of these that were made since then. One that was removed is none. */
   public static int countSince(Connection connection, Collection<Subject> subjects, Instant since)
       throws SQLException {
@@ -615,19 +639,33 @@ public class Outbox {
    */
   public Departure departureOf(Connection connection, UUID subject, UUID grant)
       throws SQLException {
+    return departureOf(connection, subject, grant, null);
+  }
+
+  /** The same for all the links, but only of the emails that were made after this one. */
+  public Departure departureAfter(Connection connection, UUID subject, UUID email)
+      throws SQLException {
+    return departureOf(connection, subject, null, email);
+  }
+
+  private Departure departureOf(Connection connection, UUID subject, UUID grant, UUID after)
+      throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT coalesce(bool_or(state = 'SENT'), false), coalesce(bool_or(%s), false),
               coalesce(bool_or(%s), false)
             FROM core.email WHERE grant_id IN (SELECT g.id FROM core.access_grant g
-              WHERE g.subject_id = ? AND (?::uuid IS NULL OR g.id = ?))\
+              WHERE g.subject_id = ? AND (?::uuid IS NULL OR g.id = ?))
+              AND (?::uuid IS NULL OR id > ?)\
             """
                 .formatted(IS_TAKEN, IS_UNCLEAR))) {
       setNow(question, 1);
       question.setObject(3, subject);
       question.setObject(4, grant, Types.OTHER);
       question.setObject(5, grant, Types.OTHER);
+      question.setObject(6, after, Types.OTHER);
+      question.setObject(7, after, Types.OTHER);
       return departureOf(question);
     }
   }

@@ -45,6 +45,11 @@ public enum Field {
   CONFIRMED_AT(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** That others were blocked because of a virus and are deleted too, when there are any. */
   BLOCKED_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /**
+   * That files which were still being checked aren't used and are deleted, in words of ours, or
+   * empty when there were none.
+   */
+  UNUSED_FILES(Audience.OUTSIDER),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
@@ -76,12 +81,12 @@ public enum Field {
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */
   boolean isNeededOnce() {
-    return isSecret() || this == SO_FAR || this == BLOCKED_FILES;
+    return isSecret() || this == SO_FAR || this == BLOCKED_FILES || this == UNUSED_FILES;
   }
 
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
-    return this == URGENT || this == USB || this == BLOCKED_FILES;
+    return this == URGENT || this == USB || this == BLOCKED_FILES || this == UNUSED_FILES;
   }
 
   public boolean isFor(Audience audience) {

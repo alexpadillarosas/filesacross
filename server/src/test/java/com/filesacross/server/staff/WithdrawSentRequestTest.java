@@ -961,6 +961,113 @@ class WithdrawSentRequestTest {
     assertThat(page(other).getString("stop.telling")).isEqualTo("EMAIL");
   }
 
+  // The same after its Record arrived another way
+
+  private Response arrive() {
+    var page = page(opened);
+    return postIn(
+        session,
+        path(opened, "arrived"),
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "route",
+            "PAPER",
+            "status",
+            page.getString("status"),
+            "since",
+            page.getString("since"),
+            "telling",
+            page.getString("arriving.telling")));
+  }
+
+  private List<String> newsOfArrival() {
+    return helper.asAdministrator(
+        "SELECT state FROM core.email WHERE template = 'REQUEST_ARRIVED' ORDER BY id");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"RETURNED", "NO_MAILBOX", "NOT_TRIED"})
+  void whenTheNewsOfTheArrivalComesBackSomebodyMustPhone(String kind) {
+    arrive().then().statusCode(204);
+    emails.sendDue();
+    assertThat(page(opened).getString("told")).isEqualTo("EMAILED");
+    clock.forward(Duration.ofSeconds(1));
+    report(opened, "REQUEST_ARRIVED", EmailReports.Kind.valueOf(kind));
+    // A second report of it says nothing new.
+    report(opened, "REQUEST_ARRIVED", EmailReports.Kind.NO_MAILBOX);
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+    assertThat(history(opened)).hasSize(2).last().isEqualTo(NOT_DELIVERED);
+    assertThat(page(opened).getString("otherArrival.route")).isEqualTo("PAPER");
+    assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
+  }
+
+  /** Somebody asked for more since, and that Request ended. What failed isn't about that end. */
+  @Test
+  void aLateFailureOfTheNewsIsNoneOfALaterEnd() {
+    arrive().then().statusCode(204);
+    emails.sendDue();
+    clock.forward(Duration.ofMinutes(1));
+    var page = page(opened);
+    postIn(
+            session,
+            path(opened, "more-files"),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "press",
+                UUID.randomUUID(),
+                "status",
+                "COMPLETE",
+                "since",
+                page.getString("since"),
+                "address",
+                page.getString("moreFiles.address"),
+                "message",
+                "An invented page"))
+        .then()
+        .statusCode(204);
+    requests.openNewest(opened);
+    end(opened, "close", "OPENED", "NOT_NEEDED").then().statusCode(204);
+    emails.sendDue();
+    clock.forward(Duration.ofSeconds(1));
+    report(opened, "REQUEST_ARRIVED", EmailReports.Kind.RETURNED);
+    assertThat(history(opened)).doesNotContain(NOT_DELIVERED);
+    assertThat(page(opened).getString("told")).isEqualTo("EMAILED");
+    reopen();
+    assertThat(page(opened).getString("arriving.telling")).isEqualTo("NOBODY");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"REPLACED", "RETURNED", "NO_MAILBOX", "COMPLAINT"})
+  void theNewsOfTheArrivalGoesToNoAddressThatIsGone(String what) {
+    arrive().then().statusCode(204);
+    gone(what);
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(newsOfArrival()).isEmpty();
+    assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+  }
+
+  @ParameterizedTest
+  @CsvSource({"6, true", "7, false"})
+  void aSuspensionMakesTheNewsOfTheArrivalWaitForSevenDaysAtMost(int days, boolean leaves) {
+    arrive().then().statusCode(204);
+    practices.suspend(practice);
+    emails.sendDue();
+    clock.forward(Duration.ofDays(days));
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    helper.asAdministrator("UPDATE core.practice SET status = 'ACTIVE'");
+    clock.forward(Duration.ofMinutes(15));
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(leaves ? 1 : 0);
+    if (!leaves) {
+      assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    }
+  }
+
   // LOG_DOWN
 
   /** The store outside the database is away. The end counts at once, and its entry follows. */
