@@ -398,7 +398,8 @@ class ArrivedAnotherWayTest {
     assertThat(after.getString("otherArrival.route")).isEqualTo(route);
     assertThat(after.getString("otherArrival.at")).isEqualTo(after.getString("since"));
     assertThat(after.getString("otherArrival.by")).isNotBlank();
-    assertThat(after.getString("history[0].route")).isEqualTo(route);
+    // The newest can be that the Patient is emailed.
+    assertThat(after.getList("history.findAll { it.route != null }.route")).containsExactly(route);
 
     // Of everything that waited, only this leaves, and it is the last that the Old Practice gets.
     assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
@@ -1157,7 +1158,7 @@ class ArrivedAnotherWayTest {
     assertThat(leaving()).hasSize(1);
     assertThat(people.left()).isEmpty();
     assertThat(all.history("PERSON_EMAILED")).hasSize(1);
-    assertThat(all.count("transfers.patient_call")).isEqualTo("0");
+    assertThat(all.count("transfers.patient_call WHERE about = 'ARRIVED'")).isEqualTo("0");
   }
 
   /** As long as nothing can be recorded, the page doesn't say what somebody would hear of it. */

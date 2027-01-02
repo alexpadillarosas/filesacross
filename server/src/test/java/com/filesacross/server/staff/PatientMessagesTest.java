@@ -1333,7 +1333,8 @@ class PatientMessagesTest {
     var which = told();
     assertThat(says(which, "stop.onClosing")).isEqualTo("EMAIL PATIENT");
     assertThat(says(which, "stop.onWithdrawal")).isEqualTo("EMAIL PATIENT");
-    assertThat(says(which, "arrival")).isNull();
+    // It can also be recorded that it arrived another way.
+    assertThat(says(which, "arrival")).isEqualTo("EMAIL PATIENT");
     all.close(which);
     assertThat(leave()).hasSize(1);
     reopen(which);

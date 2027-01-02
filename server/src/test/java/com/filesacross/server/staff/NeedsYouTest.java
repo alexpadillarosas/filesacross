@@ -193,9 +193,8 @@ class NeedsYouTest {
                 page.getString("arriving.telling")))
         .then()
         .statusCode(204);
-    // A call to the Patient stays, because that is about what they must still hear.
-    assertThat(seen.ids(waiting.practice()))
-        .isEqualTo(reason == TaskReason.TELL_PATIENT ? List.of(waiting.task()) : List.of());
+    // Nor a call that it was sent: the Patient is emailed that it arrived.
+    assertThat(seen.ids(waiting.practice())).isEmpty();
     sameEverywhere(waiting.practice());
   }
 

@@ -361,6 +361,8 @@ for (const mode of MODES) {
       await expect(field(page, 'Their full name')).toHaveValue('');
     });
     expect(mistakes).toEqual([]);
+    // The page can be asking just now, and a changed answer would come too late.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   });
 
@@ -404,6 +406,7 @@ for (const mode of MODES) {
     await page.getByRole('option', { name: `${old}, Dubbo, NSW` }).click();
     await says('You can name only 1 old practice on one form.');
     expect(mistakes).toEqual([]);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   });
 }

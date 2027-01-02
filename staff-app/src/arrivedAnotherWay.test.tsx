@@ -217,7 +217,9 @@ describe('the question', () => {
 
   it('says nothing of the Patient when the server says nothing', async () => {
     await openQuestion();
-    expect(text()).not.toMatch(/the patient|who signed/);
+    expect(text()).not.toMatch(
+      /that the records have arrived|asks somebody at your practice to phone/,
+    );
   });
 
   it('warns of a USB stick, and of nothing for the other ways', async () => {

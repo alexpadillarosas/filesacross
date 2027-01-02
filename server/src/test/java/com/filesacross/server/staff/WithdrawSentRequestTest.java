@@ -852,24 +852,24 @@ class WithdrawSentRequestTest {
       down.sendDue();
     }
     session = practices.sessionOf(staff);
-    assertNeitherIsEmailedAnyMore();
+    assertNeitherIsEmailedAnyMore("WITHDRAWN");
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
   }
 
   /** Each of them is phoned. The two emails are given up in no order. */
-  private void assertNeitherIsEmailedAnyMore() {
+  private void assertNeitherIsEmailedAnyMore(String news) {
     var entries = history(opened);
     assertThat(entries).hasSize(4);
     assertThat(entries.subList(2, 4))
         .containsExactlyInAnyOrder(
             NOT_DELIVERED,
-            "PERSON_NOT_EMAILED JOB {\"CHOICE\": \"WITHDRAWN\", \"REASON\": \"NOT_DELIVERED\","
-                + " \"SIGNER\": \"PATIENT\"}");
+            "PERSON_NOT_EMAILED JOB {\"CHOICE\": \"%s\", \"REASON\": \"NOT_DELIVERED\", \"SIGNER\": \"PATIENT\"}"
+                .formatted(news));
     assertThat(
             helper.asAdministrator(
                 "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
                     .formatted(opened.request())))
-        .containsExactly("WITHDRAWN");
+        .containsExactly(news);
   }
 
   /** As long as the practice is suspended, nothing of it leaves. After seven days it is no news. */
@@ -890,7 +890,7 @@ class WithdrawSentRequestTest {
       assertBothHearOfTheEnd();
     } else {
       assertThat(SentEmails.all()).isEmpty();
-      assertNeitherIsEmailedAnyMore();
+      assertNeitherIsEmailedAnyMore("WITHDRAWN");
     }
   }
 
@@ -1042,7 +1042,8 @@ class WithdrawSentRequestTest {
     // A second report of it says nothing new.
     report(opened, "REQUEST_ARRIVED", EmailReports.Kind.NO_MAILBOX);
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
-    assertThat(history(opened)).hasSize(2).last().isEqualTo(NOT_DELIVERED);
+    // The arrival, and that the Patient is emailed.
+    assertThat(history(opened)).hasSize(3).last().isEqualTo(NOT_DELIVERED);
     assertThat(page(opened).getString("otherArrival.route")).isEqualTo("PAPER");
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
   }
@@ -1089,7 +1090,7 @@ class WithdrawSentRequestTest {
     arrive().then().statusCode(204);
     gone(what);
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertOnlyThePatientHearsOfTheEnd();
     assertThat(newsOfArrival()).isEmpty();
     assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
@@ -1107,9 +1108,14 @@ class WithdrawSentRequestTest {
     helper.asAdministrator("UPDATE core.practice SET status = 'ACTIVE'");
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(leaves ? 1 : 0);
-    if (!leaves) {
-      assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    if (leaves) {
+      assertThat(people.others())
+          .singleElement()
+          .satisfies(email -> assertThat(email.to()).isEqualTo(address));
+      assertThat(people.left()).hasSize(1);
+    } else {
+      assertThat(SentEmails.all()).isEmpty();
+      assertNeitherIsEmailedAnyMore("ARRIVED");
     }
   }
 

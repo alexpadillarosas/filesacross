@@ -614,14 +614,16 @@ class StopRequestTest {
 
   /**
    * What the page showed and what it is now, both after sending: the question is the same, so it
-   * goes on. Only files that arrived are news for whoever closes it.
+   * goes on. Only files that arrived are news for whoever closes it. And a page that showed Refused
+   * said that the link has stopped, which isn't so once it was sent again.
    */
   @ParameterizedTest
   @CsvSource({
     "SENT, OPENED, true, true",
     "SENT, REFUSED, true, true",
     "OPENED, CANNOT_UPLOAD, true, true",
-    "REFUSED, SENT, true, true",
+    "REFUSED, REFUSED, true, true",
+    "REFUSED, SENT, false, false",
     "OPENED, BEING_CHECKED, true, false",
     "BEING_CHECKED, OPENED, true, true",
     "BEING_CHECKED, BEING_CHECKED, true, true",
