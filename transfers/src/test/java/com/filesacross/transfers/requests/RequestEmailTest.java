@@ -585,20 +585,15 @@ class RequestEmailTest {
   }
 
   private static Letter confirmed(Template template, String practice, String blocked) {
-    return Wordings.example(
-        template,
-        Map.of(
-            Field.PRACTICE_NAME,
-            practice,
-            Field.REFERENCE,
-            "7KQ-4TX",
-            Field.CONFIRMED_AT,
-            "5 January 2027, 10:07 am Australian Eastern Daylight Time",
-            Field.NUMBER_OF_FILES,
-            "3",
-            Field.BLOCKED_FILES,
-            blocked),
-        RequestEmails.WORDS.text(template));
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice);
+    values.put(Field.REFERENCE, "7KQ-4TX");
+    values.put(Field.CONFIRMED_AT, "5 January 2027, 10:07 am Australian Eastern Daylight Time");
+    values.put(Field.NUMBER_OF_FILES, "3");
+    values.put(Field.BLOCKED_FILES, blocked);
+    // The practice's own copy doesn't name it.
+    values.keySet().retainAll(template.fields());
+    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
   }
 
   /** So that a smaller number than in the first receipt isn't a riddle. */

@@ -839,6 +839,7 @@ class PracticeTablesTest {
             // Only how many files it is about.
             "core.tell_file_alerts(text,uuid,timestamp with time zone) -> bigint",
             // Only how many wait too long, as above.
+            "transfers.count_late_ends(timestamp with time zone) -> bigint",
             "transfers.count_late_releases(timestamp with time zone)"
                 + " -> TABLE(found_kind text, found_count bigint)",
             // A number without any name. The program tells nobody.
@@ -992,7 +993,7 @@ class PracticeTablesTest {
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
             "core.access_grant SELECT id practice_id token_hash",
-            "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
+            "core.email SELECT about_id due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
             "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"
                 + " id next_check next_try original_gone_at passed_at practice_id removing_since"
@@ -1023,7 +1024,7 @@ class PracticeTablesTest {
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
             "transfers.delivery SELECT answered_at copy_next_at copy_until copying_since delay_told_at"
-                + " id practice_id question_told_at released_at request_id round sent_at state"
+                + " id last_warned_at practice_id question_told_at released_at request_id round sent_at state"
                 + " trying trying_since",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",

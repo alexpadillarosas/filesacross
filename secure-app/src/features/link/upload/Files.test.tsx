@@ -3309,6 +3309,17 @@ describe('the page once the practice has the files', () => {
     expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/letters|Zoë|Priya/);
   });
 
+  /** An empty list beside "has Zoë's record now" would look as if nothing had come. */
+  it('shows no list when the practice has confirmed the files and none is kept', async () => {
+    await send();
+    end(() => released([]));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('You can close this page.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|letters|scan|deleted/);
+  });
+
   it('has no way to open, download, change or remove a file', async () => {
     await send();
     end(() => released());

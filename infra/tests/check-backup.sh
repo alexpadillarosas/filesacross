@@ -333,6 +333,10 @@ END
   check "the right one restores" box filesacross-restore
   same "every row is as it was last" "$expected" "$(content)"
   [ "$expected" != "$other" ] || problem "the comparison proves nothing"
+  # Every file in the store is encrypted, so only what comes out of a backup shows what is in it.
+  check "the invented text is in what was restored" box grep -rqa "$TEXT" /data/postgresql
+  same "but not what stands in a file that was sent" searched \
+    "$(box sh -c 'grep -rla "$1" /data; echo searched' - "$RECORD" 2>&1 | xargs)"
   refuses "no backup before it is opened" "FAILED" filesacross-backup
   check "it can be opened" box filesacross-restore --open
   same "with a new full copy" 5 "$(kinds full)"

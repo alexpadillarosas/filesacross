@@ -296,7 +296,8 @@ class TemplateTest {
             Field.MINUTES,
             Field.SENT_AT,
             Field.CONFIRMED_AT,
-            Field.NUMBER_OF_FILES);
+            Field.NUMBER_OF_FILES,
+            Field.BLOCKED_FILES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(

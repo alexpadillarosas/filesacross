@@ -7,6 +7,7 @@ import static com.filesacross.server.testing.TestUploads.sha256;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.UploadLinks;
@@ -648,7 +649,7 @@ class RightPatientTest {
       delimiter = '|',
       value = {
         "403 | practice-suspended | UPDATE core.practice SET status = 'SUSPENDED'",
-        "409 | request-changed | UPDATE transfers.request SET status = 'SENT'",
+        "409 | request-changed | UPDATE transfers.request SET status = 'SENT', sent_mark = gen_random_uuid()",
         "409 | files-not-downloaded | UPDATE core.incoming_file SET first_downloaded_at = NULL",
         "409 | files-changed | UPDATE core.incoming_file SET virus_found_at = now()",
         "409 | files-changed | UPDATE core.incoming_file SET state = 'REMOVING', name = NULL, removing_since = now(), next_try = now() WHERE id = (SELECT min(id::text)::uuid FROM core.incoming_file)",
@@ -738,8 +739,8 @@ class RightPatientTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void theEndOfTheTimeAndAConfirmation(boolean isConfirmedFirst) throws Exception {
-    all.withoutInbox();
     var files = all.downloaded(2);
+    all.withoutInbox();
     clock.stopAt(all.endOf(files.getFirst()));
     all.signInAgain();
     var press = all.press(all.admin(), files);
@@ -1104,8 +1105,9 @@ class RightPatientTest {
   /** NO_INBOX: nothing goes to an address that nobody checked. */
   @Test
   void withoutAReplyInboxOnlyTheOldPracticeGetsOne() {
-    all.withoutInbox();
     var files = all.downloaded(1);
+    emails.sendDue();
+    all.withoutInbox();
     all.confirm(files).then().statusCode(204);
     assertThat(all.waiting("DELIVERY_RECEIPT")).hasSize(1);
     assertThat(all.count("core.email WHERE template = 'DELIVERY_RECEIPT_COPY'")).isEqualTo("0");
@@ -1254,8 +1256,11 @@ class RightPatientTest {
     SentEmails.clear();
     emails.sendDue();
     assertThat(ReceivedFiles.sent())
-        .hasSize(2)
-        .allSatisfy(email -> assertThat(email.subject()).startsWith("Receipt for "));
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.to()).isEqualTo(all.address());
+          assertThat(email.subject()).isEqualTo("Receipt for 7KQ-4TX: files confirmed");
+        });
   }
 
   @Test
@@ -1276,7 +1281,7 @@ class RightPatientTest {
       delimiter = '|',
       value = {
         "receipt_delivery_id_kind_key | INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at) SELECT gen_random_uuid(), r.request_id, r.delivery_id, 'DELIVERY', f.file_id, now() FROM transfers.receipt r, transfers.signed_form f WHERE r.kind = 'DELIVERY' LIMIT 1",
-        "incoming_file_steps | UPDATE core.incoming_file SET state = 'PASSED' WHERE state = 'REMOVING'",
+        "incoming_file_stays_given_up | UPDATE core.incoming_file SET state = 'PASSED' WHERE state = 'REMOVING'",
         "request_status_table | UPDATE transfers.request SET status = 'RECEIVED' WHERE status = 'COMPLETE'"
       })
   void whatWasConfirmedStaysConfirmed(String rule, String change) {
@@ -1304,6 +1309,31 @@ class RightPatientTest {
         "UPDATE core.incoming_file SET state = 'REMOVING', removing_since = now(), next_try = now() WHERE id = '%s'"
             .formatted(file));
     assertThat(all.of(file, "state, name IS NULL")).isEqualTo("REMOVING t");
+  }
+
+  /** Its page may still be open. It hears that they came, and not what became of them. */
+  @Test
+  void theOldPracticeStillHearsThatTheyCame() {
+    var files = all.downloaded(2);
+    var before = all.opened().post("/released", null);
+    before.then().statusCode(200).body("released", equalTo(true));
+    assertThat(before.jsonPath().getList("files", String.class))
+        .containsExactlyInAnyOrderElementsOf(files);
+    all.confirm(files).then().statusCode(204);
+    for (var isGone : new boolean[] {false, true}) {
+      if (isGone) {
+        removals.runDue();
+      }
+      var after = all.opened().post("/released", null);
+      after.then().statusCode(200).body("released", equalTo(true)).body("files", hasSize(0));
+      for (var same : List.of("at", "address", "leftOut")) {
+        assertThat(after.jsonPath().<Object>get(same))
+            .as(same)
+            .isEqualTo(before.jsonPath().get(same));
+      }
+      assertThat(after.jsonPath().getMap("").keySet())
+          .isEqualTo(before.jsonPath().getMap("").keySet());
+    }
   }
 
   /** What is over stays over: it can only be asked for again (Story 4.9). */

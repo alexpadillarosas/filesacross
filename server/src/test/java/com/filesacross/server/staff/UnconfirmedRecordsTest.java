@@ -4,6 +4,8 @@ import static com.filesacross.server.testing.ReceivedFiles.INBOX;
 import static com.filesacross.server.testing.ReceivedFiles.SYDNEY;
 import static com.filesacross.server.testing.ReceivedFiles.moment;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.email.EmailSender.Email;
@@ -70,6 +72,8 @@ class UnconfirmedRecordsTest {
 
   /** What came, with the emails about it out of the way. */
   private List<String> received(int count) {
+    // Each upload takes a millisecond of this clock, and the release is at the full hour.
+    clock.stopAt(START.minusMillis(count));
     var files = all.receive(count);
     emails.sendDue();
     SentEmails.clear();
@@ -173,6 +177,9 @@ class UnconfirmedRecordsTest {
     assertThat(page.getMap("signedForm")).isNotNull();
     assertThat(page.getList("history.event", String.class)).contains("FILES_RECEIVED", GONE);
     assertThat(all.count("transfers.receipt WHERE kind = 'DELIVERY'")).isEqualTo("0");
+    // Nobody tells the Old Practice, whose visit ended weeks ago.
+    var asked = all.opened().post("/released", null);
+    asked.then().statusCode(200).body("released", equalTo(false)).body("files", hasSize(0));
   }
 
   /** Thirty days by the calendar, also when one of them has an hour more or less. */
@@ -245,7 +252,7 @@ class UnconfirmedRecordsTest {
   void theEndIsGivenByTheCalendarAtTheRelease() {
     clock.stopAt(moment("2027-03-20T12:00"));
     helper.asAdministrator(
-        "SET LOCAL session_replication_role = replica; UPDATE core.access_grant SET expires_at = '2027-06-01'");
+        "SET LOCAL session_replication_role = replica; UPDATE core.access_grant SET expires_at = '2027-06-01'; UPDATE core.link_visit SET ends_at = '2027-06-01'");
     var later = all.receive(1);
     assertThat(all.endOf(later.getFirst())).isEqualTo(moment("2027-04-19T12:00"));
   }

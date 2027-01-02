@@ -312,10 +312,14 @@ public class ReceivedFiles {
             .formatted(opened.request(), String.join("', '", types)));
   }
 
-  /** What goes to the log outside the database, the kinds with their subjects. */
+  /**
+   * What goes to the log outside the database, the kinds with their subjects. Not that the other
+   * Request ran out meanwhile, which nobody answers in these tests.
+   */
   public List<String> outside() {
     return helper.asAdministrator(
-        "SELECT concat_ws(' ', kind, subject_id, mark) FROM core.outside_entry ORDER BY kind, subject_id");
+        "SELECT concat_ws(' ', kind, subject_id, mark) FROM core.outside_entry WHERE subject_id <> '%s' ORDER BY kind, subject_id"
+            .formatted(other.request()));
   }
 
   public List<String> waiting(String template) {

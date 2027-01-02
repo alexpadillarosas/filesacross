@@ -39,7 +39,9 @@ class RepeatedListsTest {
   /**
    * Words that a later migration took out on purpose, as "constraint word", each with its reason.
    */
-  private static final Set<String> TAKEN_OUT = Set.of();
+  private static final Set<String> TAKEN_OUT =
+      // This rule isn't a list. Since V37 it names the states that it isn't about.
+      Set.of("incoming_file_finished_check SCANNING");
 
   @Inject SignInHelper helper;
 
