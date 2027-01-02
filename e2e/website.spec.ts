@@ -1,16 +1,11 @@
 /** The public website in every browser. No server runs, and nothing outside may be asked. */
 import AxeBuilder from '@axe-core/playwright';
-import {
-  expect,
-  test,
-  type Browser,
-  type BrowserContextOptions,
-  type Page,
-} from '@playwright/test';
+import { expect, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { readFirstPages, readPages } from '../config/website';
 import { WEBSITE_HEADERS } from '../config/page-headers';
 import { builtPalettes } from './builtPalettes';
 import { expectReadable } from './contrast';
+import { test } from './test';
 
 const SITE = process.env.FILESACROSS_WEBSITE ?? 'http://127.0.0.1:15213';
 const NEXT = 'https://secure.filesacross.com/';

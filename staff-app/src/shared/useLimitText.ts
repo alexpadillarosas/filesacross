@@ -19,7 +19,12 @@ export function useLimitText(
     | 'patientCheck.limit'
     | 'sending.limit'
     | 'note.limit'
-    | 'pause.limit',
+    | 'record.limit'
+    | 'pause.limit'
+    | 'needsYou.limit'
+    | 'publicPage.limit'
+    | 'paper.limit'
+    | 'wrong.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

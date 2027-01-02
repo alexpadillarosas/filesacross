@@ -2,6 +2,7 @@ package com.filesacross.core.files;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,4 +40,13 @@ public interface UploadOwner {
    * @param subject what they belonged to. One that isn't of this module is nothing to it
    */
   void gaveUp(Connection connection, UUID subject, int files) throws SQLException;
+
+  /**
+   * The time of these blocked files was over, so they were given up in this transaction. The
+   * practice is held.
+   *
+   * @param subject as above
+   */
+  default void endedBlocked(Connection connection, UUID subject, List<UUID> files)
+      throws SQLException {}
 }

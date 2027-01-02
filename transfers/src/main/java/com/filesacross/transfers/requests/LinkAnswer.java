@@ -20,6 +20,8 @@ public sealed interface LinkAnswer {
    * @param visit the time that is left. Null unless this browser has the link open, after the code
    *     or because it was remembered
    * @param issued what the browser must keep from now on
+   * @param isForMissingFile whether the link has become one that is only for adding a missing file,
+   *     and works. Nobody without the visit may hear that, because it says that something arrived
    */
   record Shown(
       UUID link,
@@ -31,7 +33,8 @@ public sealed interface LinkAnswer {
       int rememberDays,
       boolean isSent,
       TimeLeft visit,
-      Issued issued)
+      Issued issued,
+      boolean isForMissingFile)
       implements LinkAnswer {}
 
   /**

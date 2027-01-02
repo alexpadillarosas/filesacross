@@ -19,6 +19,7 @@ import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -79,6 +80,8 @@ class AnsweredRequestTest {
   @Inject OpenedRequests requests;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
+  @Inject EmailSender recording;
   @Inject Transactions transactions;
   @Inject Outbox outbox;
   @Inject SendingAddress from;
@@ -271,7 +274,30 @@ class AnsweredRequestTest {
     answered("NEEDS_HELP");
     switch (state) {
       case WORKS -> {}
-      case ENDED -> helper.asAdministrator(SignInHelper.endingLink());
+      case ENDED ->
+          helper.asAdministrator(
+              """
+              SET LOCAL session_replication_role = replica;
+              UPDATE core.access_grant SET ended_at = made_at, end_reason = 'NOT_POSSIBLE'
+              WHERE purpose = 'UPLOAD'\
+              """);
+      case EXPIRED -> helper.asAdministrator(SignInHelper.endingLink());
+      // They had begun to send a file all the same.
+      case FINISHING -> {
+        opened
+            .post(
+                "/files/add",
+                Map.of("press", UUID.randomUUID(), "name", "a.pdf", "size", 9, "modified", 1))
+            .then()
+            .statusCode(200);
+        helper.asAdministrator(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE core.access_grant SET expires_at = '%s' WHERE purpose = 'UPLOAD'\
+            """
+                .formatted(clock.instant().plusSeconds(1)));
+        clock.forward(Duration.ofSeconds(2));
+      }
       case LOCKED ->
           helper.asAdministrator(
               "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'");
@@ -283,10 +309,21 @@ class AnsweredRequestTest {
         assertRefused(resume(newest()), 409, "request-ended");
         return;
       }
+      // Only once the practice has the record, so there is nothing to resume either.
+      case ADDING -> {
+        helper.asAdministrator(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE transfers.request SET status = 'RECEIVED'\
+            """);
+        assertThat(page().getString("resume")).isNull();
+        assertRefused(resume(newest()), 409, "request-changed");
+        return;
+      }
     }
     // The page says of each what the Old Practice can do with it.
     assertThat(page().getString("resume.link")).isEqualTo(state.name());
-    if (state != LinkState.ENDED) {
+    if (List.of(LinkState.WORKS, LinkState.LOCKED, LinkState.ON_HOLD).contains(state)) {
       resume(newest()).then().statusCode(204);
     } else {
       var before = everything();
@@ -698,7 +735,11 @@ class AnsweredRequestTest {
     answered(kind);
     var asked = new AtomicInteger();
     EmailSender slow =
-        _ -> {
+        email -> {
+          // The Patient hears beside it that there is a problem.
+          if (email.to().equals(OpenedRequests.EMAIL)) {
+            return recording.send(email);
+          }
           if (asked.incrementAndGet() == 1) {
             var shown = status();
             (switch (what) {
@@ -717,7 +758,9 @@ class AnsweredRequestTest {
       clock.forward(Duration.ofMinutes(15));
       emails.sendDue();
     }
-    assertThat(SentEmails.all())
+    // The Old Practice and the Patient hear of an end, each once.
+    assertThat(SentEmails.all()).hasSize(what.equals("resume") ? 0 : 2);
+    assertThat(people.others())
         .extracting(EmailSender.Email::subject)
         .allMatch(subject -> subject.endsWith(" has ended"))
         .hasSize(what.equals("resume") ? 0 : 1);
@@ -744,6 +787,7 @@ class AnsweredRequestTest {
   private Response close(String shown) {
     var body = new HashMap<String, Object>();
     body.put("status", shown);
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     body.put("choice", "NOT_NEEDED");
@@ -754,7 +798,15 @@ class AnsweredRequestTest {
     return postIn(
         session,
         path("withdraw"),
-        Map.of("status", shown, "telling", "EMAIL", "pressedBy", staff.email()));
+        Map.of(
+            "status",
+            shown,
+            "since",
+            helper.sinceOf(opened.request()),
+            "telling",
+            "EMAIL",
+            "pressedBy",
+            staff.email()));
   }
 
   @ParameterizedTest
@@ -767,8 +819,11 @@ class AnsweredRequestTest {
     afterTheSeconds();
     emails.sendDue();
     assertThat(status()).isEqualTo("CLOSED");
-    // The first email had left, so the Old Practice hears of the end, and of nothing else.
-    assertThat(SentEmails.all())
+    // The first email had left, so the Old Practice hears of the end, and of nothing else. The
+    // Patient has one about the problem or about the withdrawal.
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.left()).hasSize(1);
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(address);
@@ -819,6 +874,8 @@ class AnsweredRequestTest {
       // The page changes at once.
       opened.post("/request", null).then().statusCode(200).body("usbRefused", equalTo(isOn));
     }
+    // It goes four times on one day here.
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('request.sent-per-day', 4)");
     for (var isOn : List.of(true, false, true)) {
       refuseUsbSticks(isOn);
       assertThat(emailSentWith()).as("With the setting " + isOn).isEqualTo(isOn);
@@ -854,8 +911,11 @@ class AnsweredRequestTest {
   private boolean emailSentWith() {
     // The rows of the status table aren't what this is about.
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
-    helper.asAdministrator("UPDATE transfers.request SET status = 'REFUSED'");
-    helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    try {
+      helper.asAdministrator("UPDATE transfers.request SET status = 'REFUSED'");
+    } finally {
+      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    }
     sendAgain(version()).then().statusCode(204);
     afterTheSeconds();
     SentEmails.clear();

@@ -35,16 +35,45 @@ import java.util.UUID;
 @ApplicationScoped
 public class ReminderEmails implements ModuleEmails {
 
-  private static final String NOT_OPENED = RequestEmails.WORDS.line("so-far.sent");
-  private static final String OPENED = RequestEmails.WORDS.line("so-far.opened");
-  private static final String ASKED = RequestEmails.WORDS.line("so-far.asked");
   private static final String MORE_TIME = RequestEmails.WORDS.line("so-far.more-time");
 
-  /** Its files came back. Neither why nor how many, as in every email about files. */
-  private static final String SENT_BEFORE = RequestEmails.WORDS.line("so-far.returned");
+  /**
+   * How it stands, for what the Old Practice was asked for last.
+   *
+   * @param returned its files came back. Neither why nor how many, as in every email about files
+   * @param takenBack it took them back itself. The page says nothing about that
+   */
+  private record SoFar(
+      String notOpened, String opened, String asked, String returned, String takenBack) {
 
-  /** The Old Practice took them back itself. The page says nothing about that. */
-  private static final String TAKEN_BACK = RequestEmails.WORDS.line("so-far.taken-back");
+    /**
+     * @param kind as the words call it, with its point, or nothing for the Record itself
+     */
+    private static SoFar of(String kind) {
+      var words = RequestEmails.WORDS;
+      var start = "so-far." + kind;
+      return new SoFar(
+          words.line(start + "sent"),
+          words.line(start + "opened"),
+          words.line(start + "asked"),
+          words.line(start + "returned"),
+          words.line(start + "taken-back"));
+    }
+
+    private String line(boolean wasOpened, boolean isAsked, ReturnedWhy why) {
+      if (why != null) {
+        return why.isBySender() ? takenBack : returned;
+      }
+      if (isAsked) {
+        return asked;
+      }
+      return wasOpened ? opened : notOpened;
+    }
+  }
+
+  private static final SoFar FIRST = SoFar.of("");
+  private static final SoFar MORE = SoFar.of("more-");
+  private static final SoFar REPLACE = SoFar.of("replace-");
 
   private final Outbox outbox;
   private final UploadLinks links;
@@ -94,10 +123,13 @@ public class ReminderEmails implements ModuleEmails {
     // Never who chose the day. Whoever sent files that we don't have hears that first.
     var returned =
         plan.wasOpened() ? DeliveryRows.returned(connection, request).orElse(null) : null;
-    var soFar =
-        returned == null
-            ? isAsked ? ASKED : plan.wasOpened() ? OPENED : NOT_OPENED
-            : returned.why().isBySender() ? TAKEN_BACK : SENT_BEFORE;
+    var lines =
+        switch (FilesAsked.openKind(connection, request).orElse(null)) {
+          case MORE -> MORE;
+          case REPLACEMENT -> REPLACE;
+          case null -> FIRST;
+        };
+    var soFar = lines.line(plan.wasOpened(), isAsked, returned == null ? null : returned.why());
     values.put(
         Field.SO_FAR,
         ReminderPlans.canChooseDay(connection, plan) ? soFar + " " + MORE_TIME : soFar);
@@ -120,7 +152,7 @@ public class ReminderEmails implements ModuleEmails {
 
   @Override
   public String wordsOf(Field field) {
-    return field == Field.SO_FAR ? NOT_OPENED : RequestEmails.exampleOf(field);
+    return field == Field.SO_FAR ? FIRST.notOpened() : RequestEmails.exampleOf(field);
   }
 
   @Override
@@ -185,7 +217,7 @@ public class ReminderEmails implements ModuleEmails {
     return switch (LinkConditions.of(connection, gate, link.get(), now).state()) {
       case WORKS -> request.get().isAboutToLeave() ? Validity.WAIT : Validity.YES;
       case LOCKED, ON_HOLD -> Validity.WAIT;
-      case ENDED, STOPPED -> Validity.NO;
+      case ENDED, STOPPED, EXPIRED, FINISHING, ADDING -> Validity.NO;
     };
   }
 

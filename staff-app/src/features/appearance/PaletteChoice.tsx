@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PaletteChoice as Choice } from '../../api/palette';
 import { PalettePicture } from '../../shared/PalettePicture';
-import { Radio } from './Radio';
+import { Radio } from '../../shared/Radio';
 
 interface PaletteChoiceProps {
   choice: Choice | undefined;

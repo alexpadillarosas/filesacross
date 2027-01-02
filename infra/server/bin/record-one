@@ -1,0 +1,159 @@
+#!/usr/bin/env -S python3 -I
+"""Copies one incoming file to the store of the Records, moves one from there to the store of blocked files, or deletes
+a copy in both. The server asks for it through filesacross-records.socket, because it can't reach AWS itself. One line comes in:
+  copy <name> <tag> <size>   gives "ok" when exactly the file with this tag and size lies in the other store now,
+                             under the same name, "changed" when the first store has another one by now, or
+                             "missing" when it has none
+  find <name>                gives "found <size>" of the file that the store of the Records has under this name, or
+                             "missing" when it has none
+  lock <name>                moves a file from the store of the Records to the one of blocked files, and deletes what is
+                             left of it where it arrived. Gives "ok" when neither of the first two stores has it any
+                             more, also when it was moved before
+  remove <name>              gives "ok" when the store of the Records has no such file, whether or not it had one, and
+                             the one of blocked files was told to delete it
+Every other answer is "failed", and says nothing about whether it happened. After anything but "ok", a copy can lie
+there. Neither a name nor an address is ever in the log.
+
+Amazon S3 copies by itself: no part of a file comes through this computer, and nothing here can read one. It compares
+the tag at the moment of the copy, so nobody can exchange the file between a question and the copy.
+
+The store of blocked files says nothing about what it has: this computer has no right to look there. So what counts is
+its answer to the copy itself.
+"""
+
+import os
+import re
+import signal
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from types import ModuleType
+from urllib.parse import urlsplit
+
+sys.dont_write_bytecode = True
+# How to ask a store.
+uploads = ModuleType("uploads")
+SourceFileLoader("uploads", str(Path(__file__).resolve().with_name("upload-one"))).exec_module(uploads)
+Failed = uploads.Failed
+
+COPY = re.compile(f"copy ({uploads.NAME}) ({uploads.TAG}) ([1-9][0-9]{{0,12}})")
+FIND = re.compile(f"find ({uploads.NAME})")
+LOCK = re.compile(f"lock ({uploads.NAME})")
+REMOVE = re.compile(f"remove ({uploads.NAME})")
+# filesacross-records@.service ends it after 300 seconds. A large file takes its time, and the store says little until
+# it is done.
+LONGEST = 290
+# Of a removal and a look, which move nothing.
+SHORT = 20
+
+
+def store_at(address):
+    store = uploads.Store()
+    store.address = os.environ[address]
+    return store
+
+
+def records():
+    return store_at("RECORDS_ADDRESS")
+
+
+def place_of(address):
+    """The store's own name, which comes first in an address of Amazon S3 and last in one on this computer."""
+    parts = urlsplit(address)
+    return parts.path.strip("/") or parts.netloc.split(".s3.")[0]
+
+
+def copy_to(store, source, name, tag):
+    answer = store.ask("PUT", name, {}, {
+        "x-amz-copy-source": f"{place_of(os.environ[source])}/{name}",
+        "x-amz-copy-source-if-match": f'"{tag}"',
+        # The scanner can have left tags, which are no business of whoever downloads the file. Without this, the
+        # copy would also need the right to read them.
+        "x-amz-tagging-directive": "REPLACE",
+    })
+    if answer is None or not uploads.every(answer, "ETag"):
+        raise Failed("the store didn't say that it copied the file")
+
+
+def copy(name, tag, size):
+    store = records()
+    try:
+        copy_to(store, "INCOMING_ADDRESS", name, tag)
+    except uploads.Refused as refusal:
+        if refusal.status == 412:
+            return "changed"
+        if refusal.code == "NoSuchKey":
+            return "missing"
+        raise
+    # Its tag can be another one: that depends on how many parts a file came in.
+    found = uploads.find(store, name)
+    if found == "missing":
+        raise Failed("a copy isn't there")
+    return "ok" if found.split(" ")[1] == size else "changed"
+
+
+def find(name):
+    found = uploads.find(records(), name)
+    return found if found == "missing" else f"found {found.split(' ')[1]}"
+
+
+def delete(store, name):
+    store.ask("DELETE", name, {})
+    if uploads.find(store, name) != "missing":
+        raise Failed("a copy is still there")
+
+
+def lock(name):
+    store = records()
+    found = uploads.find(store, name)
+    # After a stop it can be moved already. Then only the rest is done.
+    if found != "missing":
+        copy_to(store_at("LOCKED_ADDRESS"), "RECORDS_ADDRESS", name, found.split(" ")[2])
+        delete(store, name)
+    delete(uploads.Store(), name)
+    return "ok"
+
+
+def remove(name):
+    try:
+        delete(records(), name)
+    finally:
+        # Also when the first one doesn't work. This one never says what it has.
+        store_at("LOCKED_ADDRESS").ask("DELETE", name, {})
+    return "ok"
+
+
+def main():
+    signal.signal(signal.SIGALRM, uploads.took_too_long)
+    # Whoever asks and then says nothing doesn't keep the place.
+    signal.alarm(2)
+    line = sys.stdin.readline(500)
+    longest = int(os.environ.get("RECORD_SECONDS", LONGEST if line.startswith(("copy ", "lock ")) else SHORT))
+    signal.alarm(longest)
+    # One question to the store can be as long as the whole.
+    uploads.PATIENCE = longest
+    asked = line.removesuffix("\n")
+    if line.endswith("\n"):
+        if question := COPY.fullmatch(asked):
+            return copy(*question.groups())
+        if question := FIND.fullmatch(asked):
+            return find(question[1])
+        if question := LOCK.fullmatch(asked):
+            return lock(question[1])
+        if question := REMOVE.fullmatch(asked):
+            return remove(question[1])
+    raise Failed("this is not a question")
+
+
+if __name__ == "__main__":
+    said = "failed"
+    try:
+        said = main()
+    except Failed as problem:
+        print(problem, file=sys.stderr)
+    except uploads.Refused as refusal:
+        print(f"Amazon S3 refused: {refusal.status} {refusal.code}", file=sys.stderr)
+    except Exception as problem:  # Its text can hold an address.
+        print(f"a file could not be copied: {type(problem).__name__}", file=sys.stderr)
+    signal.alarm(0)
+    print(said)

@@ -64,7 +64,8 @@ record ReminderPlan(
         && switch (shown.why()) {
           case LAST_SENT, NONE_WANTED -> true;
           case NOT_POSSIBLE -> !isKeyMissing;
-          case LEAVING, RAN_OUT, TIME_OVER, LOCKED, ON_HOLD, SUSPENDED, ADDRESS -> false;
+          // With a link whose time is over, the Request closes by itself.
+          case LEAVING, RAN_OUT, TIME_OVER, LOCKED, ON_HOLD, SUSPENDED, ADDRESS, LINK_OVER -> false;
         };
   }
 

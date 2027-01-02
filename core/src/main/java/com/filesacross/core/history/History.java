@@ -85,6 +85,48 @@ public class History {
     }
   }
 
+  /** Whether this person did this with this file. */
+  public static boolean has(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, UUID file)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND actor_id = ?
+              AND details ->> 'FILE' = ? LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, file.toString());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /** When this person did this the last time with this number. */
+  public static Optional<Instant> last(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, int number)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT max(happened_at) FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ? AND details ->> 'NUMBER' = ?\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, Integer.toString(number));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Optional.ofNullable(answer.getObject(1, OffsetDateTime.class))
+            .map(OffsetDateTime::toInstant);
+      }
+    }
+  }
+
   /** When the last entry of this kind with one of these reasons was written. */
   public static Optional<Instant> lastWith(
       Connection connection,
@@ -107,6 +149,47 @@ public class History {
         return answer.next()
             ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
             : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * An entry about something that somebody chose from a short list, or that we chose.
+   *
+   * @param reason or null when there is none
+   * @param signer which kind of person it is about, or null
+   */
+  public record Chosen(
+      UUID subject, HistoryEvent event, String choice, String reason, String signer, Instant at) {}
+
+  /** Every entry of these kinds about any of these, the oldest first. Only kinds with a choice. */
+  public static List<Chosen> chosen(
+      Connection connection, Collection<UUID> subjects, Collection<HistoryEvent> events)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT subject_id, type, details ->> 'CHOICE', details ->> 'REASON',
+              details ->> 'SIGNER', happened_at
+            FROM core.history WHERE subject_id = ANY (?) AND type = ANY (?)
+            ORDER BY happened_at, id\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      question.setArray(
+          2, connection.createArrayOf("text", events.stream().map(Enum::name).toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Chosen>();
+        while (answer.next()) {
+          found.add(
+              new Chosen(
+                  answer.getObject(1, UUID.class),
+                  HistoryEvent.valueOf(answer.getString(2)),
+                  answer.getString(3),
+                  answer.getString(4),
+                  answer.getString(5),
+                  answer.getObject(6, OffsetDateTime.class).toInstant()));
+        }
+        return found;
       }
     }
   }
@@ -141,6 +224,35 @@ public class History {
       question.setObject(1, subject);
       try (var answer = question.executeQuery()) {
         return answer.next() ? Optional.ofNullable(answer.getString(1)) : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * @param into how often it got the status
+   * @param outOf how often it had it no more afterwards
+   */
+  public record Turns(int into, int outOf) {}
+
+  /** What happened with one status of this from a moment on. */
+  public static Turns turns(Connection connection, UUID subject, Enum<?> status, Instant from)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*) FILTER (WHERE details #>> '{STATUS,NEW}' = ?),
+              count(*) FILTER (WHERE details #>> '{STATUS,OLD}' = ?)
+            FROM core.history
+            WHERE subject_id = ? AND happened_at >= ?
+              AND details #>> '{STATUS,OLD}' IS DISTINCT FROM details #>> '{STATUS,NEW}'\
+            """)) {
+      question.setString(1, status.name());
+      question.setString(2, status.name());
+      question.setObject(3, subject);
+      question.setObject(4, from.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Turns(answer.getInt(1), answer.getInt(2));
       }
     }
   }
@@ -216,6 +328,122 @@ public class History {
     }
   }
 
+  /** The same for one kind, and only what this person did. */
+  public static Optional<Instant> nthLast(
+      Connection connection, UUID subject, HistoryEvent event, UUID person, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ?
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setInt(4, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Who did something last, and when.
+   *
+   * @param actorName as it is now, also of somebody who left. Null when there is none
+   */
+  public record Done(Instant at, String actorName) {}
+
+  /** The last entry of this kind, or nothing when there is none. */
+  public static Optional<Done> newest(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.happened_at, p.name FROM core.history h
+              LEFT JOIN core.person p ON p.id = h.actor_id
+            WHERE h.subject_id = ? AND h.type = ? ORDER BY h.happened_at DESC, h.id DESC LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Done(
+                    answer.getObject(1, OffsetDateTime.class).toInstant(), answer.getString(2)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Files that came together and ended.
+   *
+   * @param round with which time they came
+   * @param files how many
+   * @param blocked how many of those nobody could open, because of a virus
+   */
+  public record EndedFiles(Instant at, int round, int files, int blocked) {}
+
+  /** What every entry of this kind says, the newest first. Only for one that has all of this. */
+  public static List<EndedFiles> endedFiles(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at, (details ->> 'ROUND')::integer, (details ->> 'FILES')::integer,
+              (details ->> 'NUMBER')::integer
+            FROM core.history WHERE subject_id = ? AND type = ? ORDER BY happened_at DESC, id DESC\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<EndedFiles>();
+        while (answer.next()) {
+          found.add(
+              new EndedFiles(
+                  answer.getObject(1, OffsetDateTime.class).toInstant(),
+                  answer.getInt(2),
+                  answer.getInt(3),
+                  answer.getInt(4)));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
+   * Everybody who did this with one of these files, by the name as it is now, also of somebody who
+   * left. In the order of the names, and nobody twice.
+   */
+  public static List<String> whoDid(
+      Connection connection, UUID subject, HistoryEvent event, Collection<UUID> files)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT p.name FROM core.person p WHERE p.id IN (SELECT h.actor_id FROM core.history h
+              WHERE h.subject_id = ? AND h.type = ? AND h.details ->> 'FILE' = ANY (?))
+            ORDER BY p.name, p.id\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      question.setArray(
+          3, connection.createArrayOf("text", files.stream().map(UUID::toString).toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<String>();
+        while (answer.next()) {
+          found.add(answer.getString(1));
+        }
+        return found;
+      }
+    }
+  }
+
   /**
    * What entries are about.
    *
@@ -265,7 +493,9 @@ public class History {
               CASE jsonb_typeof(h.details -> 'FILES') WHEN 'number'
                 THEN (h.details ->> 'FILES')::integer END,
               CASE jsonb_typeof(h.details -> 'NUMBER') WHEN 'number'
-                THEN (h.details ->> 'NUMBER')::integer END
+                THEN (h.details ->> 'NUMBER')::integer END,
+              CASE jsonb_typeof(h.details -> 'ROUND') WHEN 'number'
+                THEN (h.details ->> 'ROUND')::integer END
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -305,6 +535,7 @@ public class History {
                   answer.getObject(18, LocalDate.class),
                   answer.getObject(19, LocalDate.class),
                   answer.getObject(21, Integer.class),
+                  answer.getObject(22, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;

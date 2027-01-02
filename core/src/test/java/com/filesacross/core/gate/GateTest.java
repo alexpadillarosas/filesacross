@@ -404,6 +404,21 @@ class GateTest {
           entry(Action.REMOVE_UPLOAD, LINK_HOLDER),
           entry(Action.SEND_RECORDS, LINK_HOLDER),
           entry(Action.REMOVE_UNSENT_UPLOADS, WORKER),
+          entry(Action.RELEASE_RECORDS, WORKER),
+          entry(Action.REMOVE_RELEASED_ORIGINALS, WORKER),
+          entry(Action.EMAIL_SENDING_RECEIPT, WORKER),
+          entry(Action.DOWNLOAD_RECORD, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_RECORD_ARRIVED, WORKER),
+          entry(Action.CONFIRM_FILES, PERSON_OF_PRACTICE),
+          entry(Action.END_UNCONFIRMED_RECORDS, WORKER),
+          entry(Action.BLOCK_FILES, PERSON_OF_PRACTICE),
+          entry(Action.MOVE_AND_DELETE_BLOCKED_FILES, WORKER),
+          entry(Action.EMAIL_FILES_BLOCKED, WORKER),
+          entry(Action.EMAIL_FILES_BLOCKED_TO_SUPER_ADMIN, WORKER),
+          entry(Action.EMAIL_ABOUT_RECORDS, WORKER),
+          entry(Action.ASK_FOR_FILES_AFTER_COMPLETE, PERSON_OF_PRACTICE),
+          entry(Action.SEE_RELEASE, ANYONE),
+          entry(Action.ANSWER_INVITATION, ANYONE),
           entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
           entry(Action.TAKE_BACK_UPLOADS, LINK_HOLDER),
           entry(Action.CONFIRM_FILE, LINK_HOLDER),
@@ -413,7 +428,11 @@ class GateTest {
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.REOPEN_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.CHOOSE_CALL_AGAIN, PERSON_OF_PRACTICE),
+          entry(Action.END_CALL_TO_PERSON, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
+          entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
           entry(Action.EMAIL_REQUEST_ENDED, WORKER),
           entry(Action.EMAIL_REQUEST_REMINDER, WORKER),
@@ -428,7 +447,26 @@ class GateTest {
           entry(Action.CREATE_SUPER_ADMIN, COMMAND),
           entry(Action.RESET_SUPER_ADMIN, COMMAND),
           entry(Action.SEE_OWN_PASSKEYS, SUPER_ADMIN),
-          entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN));
+          entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN),
+          entry(Action.OPEN_PUBLIC_PAGE, ANYONE),
+          // None of these has a page open.
+          entry(Action.USE_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.SEE_OWN_PUBLIC_PAGE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.SWITCH_PUBLIC_PAGE_ON, PRACTICE_ADMIN),
+          entry(Action.SWITCH_PUBLIC_PAGE_OFF, PRACTICE_ADMIN),
+          entry(Action.SEE_PUBLIC_PAGE_OF_PRACTICE, SUPER_ADMIN),
+          entry(Action.ADD_PUBLIC_PAGE_ADDRESS, SUPER_ADMIN),
+          // As above: only whoever has the page open.
+          entry(Action.SEARCH_FROM_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.CHECK_PUBLIC_FORM, LINK_HOLDER),
+          entry(Action.ASK_FOR_PAGE_CODE, LINK_HOLDER),
+          entry(Action.ENTER_PAGE_CODE, LINK_HOLDER),
+          entry(Action.SIGN_ON_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.SEND_PAGE_CODE, WORKER),
+          entry(Action.SEND_PAGE_FORM_SIGNED, WORKER),
+          entry(Action.PRINT_FORM, PERSON_OF_PRACTICE),
+          entry(Action.ATTACH_PAPER_FORM, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_PRIVATE_PERSON, WORKER));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
@@ -662,6 +700,35 @@ class GateTest {
     };
   }
 
+  /**
+   * Whoever may open a Request sees the names, sizes and hints of its files, and has the buttons
+   * for them. So nobody may get one without the other.
+   */
+  @Test
+  void whoeverOpensARequestMayDownloadItsFilesAndNobodyElse() {
+    for (var suspended : List.of(false, true)) {
+      var practice = practice(suspended, TRANSFERS);
+      var callers = new ArrayList<>(CALLERS);
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice));
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.STAFF, practice));
+      callers.add(new Caller.Worker(practice));
+      callers.add(signer(practice, true));
+      callers.add(helperOf(practice));
+      // With the product switched off, and before anybody checked the practice.
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(suspended)));
+      callers.add(
+          new Caller.Person(
+              UUID.randomUUID(),
+              Role.STAFF,
+              new PracticeState(UUID.randomUUID(), suspended, Set.of(), true, Set.of(TRANSFERS))));
+      for (var caller : callers) {
+        assertThat(gate.decide(caller, Action.DOWNLOAD_RECORD))
+            .as("%s, suspended: %s", caller, suspended)
+            .isEqualTo(gate.decide(caller, Action.SEE_REQUEST));
+      }
+    }
+  }
+
   /** The table of AD-4: normal, product switched off, suspended, and suspended with it off. */
   @ParameterizedTest
   @EnumSource(Work.class)
@@ -669,7 +736,7 @@ class GateTest {
     var expected =
         switch (work) {
           case NOT_OF_A_PRACTICE, CLEAN_UP -> List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED);
-          case NEW, SENDING ->
+          case NEW, SENDING, NEW_FROM_VISITORS ->
               List.of(ALLOWED, PRODUCT_OFF, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
           case OPEN, SENDING_AGAIN, SHOWN_TO_VISITORS ->
               List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
@@ -685,7 +752,10 @@ class GateTest {
     var unchecked = checkedWith(Set.of());
     assertThat(work.decide(unchecked))
         .isEqualTo(
-            work == Work.SENDING || work == Work.SENDING_AGAIN || work == Work.SHOWN_TO_VISITORS
+            work == Work.SENDING
+                    || work == Work.SENDING_AGAIN
+                    || work == Work.SHOWN_TO_VISITORS
+                    || work == Work.NEW_FROM_VISITORS
                 ? PRACTICE_NOT_CHECKED
                 : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
@@ -704,13 +774,17 @@ class GateTest {
             Action.CHANGE_REQUEST,
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
+            Action.REOPEN_REQUEST,
             Action.CHECK_PRIVATE_PERSON,
             Action.CHECK_SIGNER,
             Action.ADD_NOTE)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
-          .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
+          .isEqualTo(
+              action == Action.PREPARE_REQUEST || action == Action.REOPEN_REQUEST
+                  ? PRODUCT_OFF
+                  : ALLOWED);
     }
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));
@@ -749,6 +823,65 @@ class GateTest {
       assertThat(gate.decide(signer(practice, false), Action.GO_ON_SIGNING))
           .isEqualTo(Decision.NOT_POSSIBLE_NOW);
     }
+  }
+
+  /** It is no session of a person and no grant, so it opens nothing else. */
+  @ParameterizedTest
+  @EnumSource(Action.class)
+  void whoeverHasAPublicPageOpenMayDoOnlyWhatThePageIsFor(Action action) {
+    var visitor = new Caller.PageVisitor(UUID.randomUUID(), practice(false, TRANSFERS));
+    assertThat(gate.decide(visitor, action))
+        .isEqualTo(
+            switch (action.who()) {
+              case ANYONE, PAGE_VISITOR -> ALLOWED;
+              default -> NOT_ALLOWED;
+            });
+    // The right code for the address opens one thing more.
+    var confirmed = new Caller.PageVisitor(UUID.randomUUID(), practice(false, TRANSFERS), true);
+    assertThat(gate.decide(confirmed, action))
+        .isEqualTo(
+            switch (action.who()) {
+              case ANYONE, PAGE_VISITOR, CONFIRMED_PAGE_VISITOR -> ALLOWED;
+              default -> NOT_ALLOWED;
+            });
+  }
+
+  /** G-21: whatever the reason, and also for an address that nobody has, it is the same answer. */
+  @Test
+  void whoeverHasAPublicPageOpenNeverLearnsWhatIsTheMatter() {
+    var never = new PracticeState(UUID.randomUUID(), false, Set.of(ABN), false, Set.of(TRANSFERS));
+    for (var practice :
+        Stream.of(never, practice(true, TRANSFERS), practice(false), practice(true), null)
+            .toList()) {
+      for (var action :
+          List.of(
+              Action.USE_PUBLIC_PAGE,
+              Action.SEARCH_FROM_PUBLIC_PAGE,
+              Action.CHECK_PUBLIC_FORM,
+              Action.ASK_FOR_PAGE_CODE,
+              Action.ENTER_PAGE_CODE,
+              Action.SIGN_ON_PUBLIC_PAGE)) {
+        for (var isConfirmed : List.of(true, false)) {
+          var visitor = new Caller.PageVisitor(UUID.randomUUID(), practice, isConfirmed);
+          // Whoever confirmed nothing can't sign anywhere, and that says nothing about the page.
+          var isNeverAllowed = action == Action.SIGN_ON_PUBLIC_PAGE && !isConfirmed;
+          assertThat(gate.decide(visitor, action))
+              .isEqualTo(isNeverAllowed ? NOT_ALLOWED : Decision.NOT_POSSIBLE_NOW);
+        }
+      }
+    }
+    // One check of all three is enough, also when it doesn't count any more.
+    var changedSince =
+        new PracticeState(UUID.randomUUID(), false, Set.of(), true, Set.of(TRANSFERS));
+    assertThat(
+            gate.decide(
+                new Caller.PageVisitor(UUID.randomUUID(), changedSince), Action.USE_PUBLIC_PAGE))
+        .isEqualTo(ALLOWED);
+    assertThat(
+            gate.decide(
+                new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, changedSince),
+                Action.SWITCH_PUBLIC_PAGE_ON))
+        .isEqualTo(PRACTICE_NOT_CHECKED);
   }
 
   private static Caller whoDoes(Action action, PracticeState practice) {

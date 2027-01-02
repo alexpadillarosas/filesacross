@@ -8,6 +8,8 @@ import { Warning } from '../../shared/Warning';
 import { TYPE_REFERENCE } from './address';
 import { EnterCode } from './EnterCode';
 import { RequestPage } from './RequestPage';
+import { AddingPage } from './upload/AddingPage';
+import { Received } from './upload/Received';
 import { SendingProblem } from './SendingProblem';
 import { createLink, type LinkStore, type LinkView } from './store';
 
@@ -67,6 +69,16 @@ export function LinkPage() {
         </Page>
       );
     }
+    case 'received':
+      return (
+        <Received
+          practice={place.practice}
+          record={place.sent?.record}
+          missing={place.missing}
+          invitation={place.sent?.invitation}
+          {...{ ending: place.ending, added: place.added }}
+        />
+      );
     case 'closed':
       return (
         <Page title={t('link.timedOut.title')}>
@@ -126,7 +138,7 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
     return (
       <Page title={t('link.hold.title')}>
         {kept}
-        <p>{t('link.hold.text')}</p>
+        <p>{t(view.wasMissing > 0 && !practice ? 'link.hold.adding' : 'link.hold.text')}</p>
         {practice && <p>{t('link.hold.phone', practice)}</p>}
       </Page>
     );
@@ -141,6 +153,19 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
       <Words title={t('link.ended.title')} text={t('link.ended.text', practice)} news={kept} />
     );
   }
+  if (link.state === 'EXPIRED') {
+    return (
+      <Words
+        title={t('link.expired.title')}
+        text={
+          view.wasMissing > 0
+            ? t('link.expired.adding', { ...practice, count: view.wasMissing })
+            : t('link.expired.text', practice)
+        }
+        news={kept}
+      />
+    );
+  }
   if (link.state === 'STOPPED') {
     return (
       <Page title={t('link.stopped.title')}>
@@ -153,7 +178,11 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
   if (link.visit) {
     return (
       <>
-        <RequestPage view={view} store={store} />
+        {link.state === 'FOR_MISSING_FILE' && view.uploads ? (
+          <AddingPage practice={practice} view={view} store={store} uploads={view.uploads} />
+        ) : (
+          <RequestPage view={view} store={store} />
+        )}
         {view.warning !== undefined && (
           <Warning
             title={t('link.warning.title')}

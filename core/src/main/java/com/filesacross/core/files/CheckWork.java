@@ -225,11 +225,7 @@ public class CheckWork {
       change.executeUpdate();
     }
     var inside = EnumSet.noneOf(FileKind.class);
-    for (var kind : FileKind.values()) {
-      if (kind.isAccepted(connection)) {
-        inside.add(kind);
-      }
-    }
+    inside.addAll(file.purpose().kinds(connection));
     if (inside.isEmpty()) {
       // Nobody can add a file any more. Those that are there go on by what they are.
       inside.addAll(EnumSet.allOf(FileKind.class));
@@ -252,6 +248,7 @@ public class CheckWork {
             SettingValues.time(connection, Setting.CHECK_TIME),
             isLast ? 0 : SettingValues.count(connection, Setting.SEARCHED_PAGES),
             SettingValues.count(connection, Setting.SEARCHED_LETTERS),
+            file.purpose().dots(),
             wanted));
   }
 

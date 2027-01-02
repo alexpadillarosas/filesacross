@@ -30,6 +30,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -100,6 +101,7 @@ class ReferenceTest {
   @Inject RequestLifecycle lifecycle;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Outbox outbox;
   @Inject UploadLinks uploadLinks;
   @Inject LinkVisits visits;
@@ -249,12 +251,15 @@ class ReferenceTest {
     }
   }
 
-  /** What the server does by itself within a few seconds. Gives the codes that left. */
+  /**
+   * What the server does by itself within a few seconds. Gives the codes that left. What the
+   * Patient hears of the Request can leave too, and it is no code.
+   */
   private List<String> later() {
     var before = SentEmails.all();
     work.runDue();
     emails.sendDue();
-    return SentEmails.all().stream()
+    return people.others().stream()
         .filter(email -> !before.contains(email))
         .map(SentEmails::codeIn)
         .toList();
@@ -284,6 +289,13 @@ class ReferenceTest {
   private static final String HOLD_ENDED = "HELD FOR TWO DAYS, AND WORKS AGAIN";
   private static final String TRIED_BY_LINK = "WRONG CODES BY LINK";
   private static final String TWENTY = "TWENTY WRONG CODES BY LINK, NOT LOCKED YET";
+
+  /** The time of the link is over, and what was sent before is being checked. */
+  private static final String FINISHING =
+      "UPDATE core.access_grant SET expires_at = made_at + interval '1 minute'"
+          + " WHERE purpose = 'UPLOAD'; UPDATE transfers.request SET status = 'BEING_CHECKED'"
+          + " WHERE status = 'SENT'";
+
   private static final String STATUS = "STATUS ";
   private static final String SUSPENDED = "SUSPENDED BY THE SUPER ADMIN";
   private static final String SUSPENSION_ENDED = "SUSPENDED FOR TEN DAYS, AND WORKS AGAIN";
@@ -302,6 +314,7 @@ class ReferenceTest {
                 + " WHERE purpose = 'UPLOAD'",
             "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED'"
                 + " WHERE purpose = 'UPLOAD'",
+            FINISHING,
             ANOTHER_ADDRESS,
             HELD,
             HOLD_ENDED,
@@ -969,6 +982,7 @@ class ReferenceTest {
         kind.equals("OPEN")
             || kind.equals(TRIED_BY_LINK)
             || kind.equals(SUSPENSION_ENDED)
+            || kind.equals(FINISHING)
             || kind.equals(HOLD_ENDED)
             || kind.contains("unlocked_at")
             || Stream.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED)
@@ -2127,7 +2141,8 @@ class ReferenceTest {
   void anEmailWithACodeThatWaitsNeverLeaves() {
     new Browser().ask(reference).then().statusCode(200);
     work.runDue();
-    assertThat(count("core.email WHERE state = 'WAITING'")).isEqualTo("1");
+    assertThat(count("core.email WHERE state = 'WAITING' AND left(template, 7) <> 'PERSON_'"))
+        .isEqualTo("1");
     suspend();
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();

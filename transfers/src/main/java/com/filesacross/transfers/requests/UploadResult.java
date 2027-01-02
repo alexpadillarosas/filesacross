@@ -84,4 +84,7 @@ public sealed interface UploadResult {
   record NameMissing() implements UploadResult {}
 
   record NameTooLong() implements UploadResult {}
+
+  /** Nobody said what it is that they send. */
+  record KindMissing() implements UploadResult {}
 }

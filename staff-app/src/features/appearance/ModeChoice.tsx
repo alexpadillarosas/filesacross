@@ -1,7 +1,7 @@
 import { MODES, type Mode } from '@filesacross/ui-tokens/modes';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Radio } from './Radio';
+import { Radio } from '../../shared/Radio';
 
 interface ModeChoiceProps {
   mode: Mode | undefined;

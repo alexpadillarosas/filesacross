@@ -13,13 +13,15 @@ interface PageProps {
   isWide?: boolean;
   /** For the Map, which needs all the room there is. */
   isWidest?: boolean;
+  /** Only what the page brings is printed, and not the title or the product. */
+  isPoster?: boolean;
   children?: ReactNode;
 }
 
 /** One card in the middle of the page, under the product name. */
 export function Page(props: PageProps) {
   const { title, step, status = '', statusKind = 'neutral', children } = props;
-  const { isWide = false, isWidest = false } = props;
+  const { isWide = false, isWidest = false, isPoster = false } = props;
   const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   const practice = useContext(Helping);
@@ -44,13 +46,17 @@ export function Page(props: PageProps) {
   const colours = statusKind === 'problem' ? 'bg-needbg text-need' : 'bg-sea text-ink';
   return (
     <main
-      className={`grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink ${practice ? '[&_*]:scroll-mt-40' : ''}`}
+      className={`grid min-h-dvh content-center justify-items-center gap-4 bg-sea p-4 text-ink ${isPoster ? '[page:poster] print:block print:min-h-0 print:bg-codebg print:p-0' : ''} ${practice ? '[&_*]:scroll-mt-40' : ''}`}
     >
-      <p className="text-lg font-bold">{t('product')}</p>
+      <p className={`text-lg font-bold ${isPoster ? 'print:hidden' : ''}`}>{t('product')}</p>
       <section
-        className={`grid w-full ${isWidest ? 'max-w-7xl sm:p-6' : `${isWide ? 'max-w-5xl' : 'max-w-md'} sm:p-8`} gap-5 rounded-3xl border border-line bg-paper p-6`}
+        className={`grid w-full ${isWidest ? 'max-w-7xl sm:p-6' : `${isWide ? 'max-w-5xl' : 'max-w-md'} sm:p-8`} gap-5 rounded-3xl border border-line bg-paper p-6 ${isPoster ? 'print:block print:max-w-none print:rounded-none print:border-0 print:bg-codebg print:p-0' : ''}`}
       >
-        <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold outline-none">
+        <h1
+          ref={heading}
+          tabIndex={-1}
+          className={`text-2xl font-bold outline-none ${isPoster ? 'print:hidden' : ''}`}
+        >
           {title}
         </h1>
         <p

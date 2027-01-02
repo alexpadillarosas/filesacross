@@ -78,6 +78,21 @@ final class DeliveryRows {
     }
   }
 
+  /** Which time it was that something was sent last. It was sent before. */
+  static int newestRound(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT max(round) FROM transfers.delivery WHERE request_id = ? AND sent_at IS NOT NULL\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getInt(1);
+      }
+    }
+  }
+
   /** What was added and not sent yet, if anything ever was. */
   static Optional<UUID> draft(Connection connection, UUID request) throws SQLException {
     return of(connection, request).stream().filter(Row::isDraft).map(Row::id).findFirst();
@@ -242,7 +257,8 @@ final class DeliveryRows {
         connection.prepareStatement(
             """
             UPDATE transfers.delivery SET state = 'SENT', kind = ?, sender_name = ?, press = ?,
-              sent_at = ?, returned_at = NULL, returned_why = NULL, refused_whys = '{}'
+              sent_at = ?, returned_at = NULL, returned_why = NULL, refused_whys = '{}',
+              copy_tries = 0, copy_next_at = NULL
             WHERE id = ?\
             """)) {
       change.setString(1, kind.name());

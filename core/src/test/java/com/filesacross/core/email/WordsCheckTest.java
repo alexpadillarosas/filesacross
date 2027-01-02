@@ -81,9 +81,24 @@ class WordsCheckTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE",
-        "FORM_TO_SIGN"
+        "FORM_TO_SIGN",
+        "SENDING_RECEIPT",
+        "SENDING_RECEIPT_INCOMPLETE",
+        "RECORD_ARRIVED",
+        "PAGE_FORM_SIGNED",
+        "DELIVERY_RECEIPT",
+        "DELIVERY_RECEIPT_COPY",
+        "FILES_DELETED_SOON",
+        "PERSON_SENT",
+        "PERSON_ARRIVED",
+        "PERSON_PROBLEM",
+        "PERSON_WITHDRAWN",
+        "FILES_BLOCKED",
+        "FILES_BLOCKED_FOR_PRACTICE",
+        "FILES_BLOCKED_FOR_SUPER_ADMIN"
       })
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
@@ -206,7 +221,7 @@ class WordsCheckTest {
     var lines = new Properties();
     lines.setProperty("REQUEST.keep.1", FEE);
     lines.setProperty("REQUEST.keep.2", GENUINE);
-    var body = "{PRACTICE_NAME}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n" + GENUINE + "\n\n";
+    var body = "{PRACTICE_NAME}\n\n{SO_FAR}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n" + GENUINE + "\n\n";
     return WordsCheck.of(
         Template.REQUEST,
         new Letter.Words(lines),
@@ -240,7 +255,7 @@ class WordsCheckTest {
 
   @Test
   void theLinkForAnOldPracticeStandsAlone() {
-    var rest = "{PRACTICE_NAME}\n\n" + FEE + "\n\n" + GENUINE + "\n\n";
+    var rest = "{PRACTICE_NAME}\n\n{SO_FAR}\n\n" + FEE + "\n\n" + GENUINE + "\n\n";
     assertThat(wrongRequest(REQUEST_SUBJECT, rest + "{UPLOAD_LINK}")).isEmpty();
     for (var link : List.of("Open {UPLOAD_LINK}", "{UPLOAD_LINK}x")) {
       assertThat(wrongRequest(REQUEST_SUBJECT, rest + link))
@@ -280,7 +295,7 @@ class WordsCheckTest {
   /** Lines that somebody pasted end elsewhere. Beside the sentence, an address is still one. */
   @Test
   void ourOwnAddressStaysWhereverTheLineEnds() {
-    var rest = "{PRACTICE_NAME}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n";
+    var rest = "{PRACTICE_NAME}\n\n{SO_FAR}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n";
     for (var end : List.of("\n", " \n", "\r\n", "  ")) {
       var broken = GENUINE.replace("Go to ", "Go to" + end).replace(" phone", end + "phone");
       assertThat(wrongRequest(REQUEST_SUBJECT, rest + broken)).isEmpty();
@@ -341,9 +356,24 @@ class WordsCheckTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE",
-        "FORM_TO_SIGN"
+        "FORM_TO_SIGN",
+        "SENDING_RECEIPT",
+        "SENDING_RECEIPT_INCOMPLETE",
+        "RECORD_ARRIVED",
+        "PAGE_FORM_SIGNED",
+        "DELIVERY_RECEIPT",
+        "DELIVERY_RECEIPT_COPY",
+        "FILES_DELETED_SOON",
+        "PERSON_SENT",
+        "PERSON_ARRIVED",
+        "PERSON_PROBLEM",
+        "PERSON_WITHDRAWN",
+        "FILES_BLOCKED",
+        "FILES_BLOCKED_FOR_PRACTICE",
+        "FILES_BLOCKED_FOR_SUPER_ADMIN"
       })
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);

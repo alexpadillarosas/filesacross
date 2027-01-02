@@ -55,10 +55,11 @@ export default {
       },
       to: {
         path: `${ANY}staff-app/src/features/requests/`,
-        // The lists and the search, how a status is called, and what is kept in the memory of the page.
+        // The lists and the search, how a status is called, what is kept in the memory of the page, and
+        // the paper to print, which is a page of its own. The link to it is in the shared part.
         pathNot: `/(${[
           ...['RequestList', 'FoundRequests', 'SearchFields', 'useSearch', 'useStatusText'],
-          ...['withoutNames', 'keptNote', 'keptPlace', 'keptSearch'],
+          ...['withoutNames', 'keptNote', 'keptPlace', 'keptSearch', 'PaperPrint'],
         ].join('|')})\\.tsx?$`,
       },
     },

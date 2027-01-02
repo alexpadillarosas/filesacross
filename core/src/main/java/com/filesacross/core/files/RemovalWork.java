@@ -29,6 +29,12 @@ import org.jboss.logging.Logger;
  * from the database. It is repeated until the store says twice that nothing is left: a part or a
  * completion that was on its way the first time can still have made something. It goes on while a
  * practice is suspended.
+ *
+ * <p>A file that is being released can have a copy in the store of the practice, also one that is
+ * still being written. So both stores are emptied. Of a file that the practice has, only the
+ * original goes, where it arrived, and only once the store of the practice said that the copy is
+ * there. Otherwise a deletion that began before the release, and was late, could take both. One
+ * that was blocked before it was given up lies in a third store, and goes from there too.
  */
 @ApplicationScoped
 public class RemovalWork {
@@ -46,6 +52,12 @@ public class RemovalWork {
   /** After a try that failed, or that nobody heard of. */
   static final Duration NEXT_TRY = Duration.ofHours(1);
 
+  /**
+   * How long the original stays after the release. Longer than any run of a release can own it, and
+   * so longer than one that was overtaken can still delete a copy.
+   */
+  public static final Duration ORIGINAL_KEPT = Duration.ofHours(1);
+
   /** From then on, somebody must look at it. */
   static final Duration TOO_LONG = Duration.ofHours(24);
 
@@ -55,6 +67,7 @@ public class RemovalWork {
   private final Transactions transactions;
   private final IncomingFiles files;
   private final UploadStore store;
+  private final RecordStore records;
   private final Instance<UploadOwner> owners;
   private final Gate gate;
   private final Clock clock;
@@ -65,12 +78,14 @@ public class RemovalWork {
       Transactions transactions,
       IncomingFiles files,
       UploadStore store,
+      RecordStore records,
       Instance<UploadOwner> owners,
       Gate gate,
       Clock clock) {
     this.transactions = transactions;
     this.files = files;
     this.store = store;
+    this.records = records;
     this.owners = owners;
     this.gate = gate;
     this.clock = clock;
@@ -141,10 +156,19 @@ public class RemovalWork {
 
   /**
    * @param uploadId or null when none was ever noted
-   * @param cancelled when the store first said that nothing is left, or null
+   * @param cancelled when the stores first said that nothing is left, or null
+   * @param isReleased whether the practice has it, so that only the original goes
+   * @param tag which object was scanned, or null when none arrived
    */
   private record Removing(
-      UUID id, UUID storedName, String uploadId, Instant since, Instant cancelled) {
+      UUID id,
+      UUID storedName,
+      String uploadId,
+      Instant since,
+      Instant cancelled,
+      boolean isReleased,
+      String tag,
+      long size) {
 
     /** Never the ID of the upload. */
     @Override
@@ -163,7 +187,10 @@ public class RemovalWork {
     var asked = clock.instant();
     try {
       // Outside a transaction, because the store can be slow.
-      store.cancel(file.storedName(), file.uploadId());
+      if (file.isReleased() && !isReceived(practice, file)) {
+        return true;
+      }
+      removeCopies(file);
     } catch (TemporarilyUnavailableException e) {
       if (Duration.between(file.since(), asked).compareTo(TOO_LONG) >= 0) {
         LOG.errorf(
@@ -171,20 +198,92 @@ public class RemovalWork {
       }
       return true;
     }
-    transactions.run(practice, connection -> note(connection, file, asked));
+    transactions.run(
+        practice,
+        connection ->
+            file.isReleased() ? noteGone(connection, file, asked) : note(connection, file, asked));
     return true;
+  }
+
+  /**
+   * The copy of a file that the practice has stays. Otherwise both go, and a store that doesn't
+   * work never keeps what is in the other one.
+   *
+   * @throws TemporarilyUnavailableException when one of them doesn't work. Then it isn't over
+   */
+  private void removeCopies(Removing file) {
+    try {
+      if (!file.isReleased()) {
+        records.remove(file.storedName());
+      }
+    } finally {
+      store.cancel(file.storedName(), file.uploadId());
+    }
+  }
+
+  /**
+   * Whether the practice has the whole copy. Without it, the original is the only one that is left:
+   * it stays, and is copied again. The next try, an hour later, looks whether that one is there.
+   *
+   * <p>Not when the practice has given it up meanwhile. Then both must go, and the copy can be
+   * missing because that has begun. One that is given up while it is copied again is deleted all
+   * the same: the stores are asked once more after {@link #ONCE_MORE}, and no copy takes so long.
+   */
+  private boolean isReceived(PracticeScope practice, Removing file) {
+    var found = records.find(file.storedName());
+    if (found.isPresent() && found.getAsLong() == file.size()) {
+      return true;
+    }
+    // First this, because the copy can take long, or fail.
+    var isMissing =
+        transactions.run(
+            practice,
+            connection -> {
+              if (!isStillReceived(connection, file)) {
+                return false;
+              }
+              LateAlert.note(connection, LateAlert.Kind.RECORD_MISSING, file.id());
+              return true;
+            });
+    if (!isMissing) {
+      return false;
+    }
+    LOG.errorf("The file %s was released, and its copy isn't there", file.id());
+    var copied = records.copy(file.storedName(), file.tag(), file.size());
+    if (copied != RecordStore.Copied.YES) {
+      LOG.errorf("The file %s couldn't be copied again: %s", file.id(), copied);
+    }
+    return false;
+  }
+
+  private static boolean isStillReceived(Connection connection, Removing file) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT 1 FROM core.incoming_file WHERE id = ? AND state = 'PASSED' FOR SHARE")) {
+      question.setObject(1, file.id());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
   }
 
   /** Whatever becomes of this try, there is another one later. */
   private Optional<Removing> claim(Connection connection) throws SQLException {
+    var worker = new Caller.Worker(PracticeStates.current(connection));
+    if (gate.decide(worker, Action.REMOVE_UNSENT_UPLOADS) != Decision.ALLOWED
+        || gate.decide(worker, Action.REMOVE_RELEASED_ORIGINALS) != Decision.ALLOWED) {
+      throw new IllegalStateException("The gate refuses to remove files");
+    }
     var now = clock.instant();
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.incoming_file SET next_try = ? WHERE id = (
-              SELECT id FROM core.incoming_file WHERE state = 'REMOVING' AND next_try <= ?
+              SELECT id FROM core.incoming_file
+              WHERE state IN ('REMOVING', 'PASSED') AND next_try <= ?
               ORDER BY next_try, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-            RETURNING id, stored_name, removing_since, cancelled_at, upload_id\
+            RETURNING id, stored_name, coalesce(removing_since, passed_at), cancelled_at, upload_id,
+              state = 'PASSED', etag, size\
             """)) {
       change.setObject(1, now.plus(NEXT_TRY).atOffset(ZoneOffset.UTC));
       change.setObject(2, now.atOffset(ZoneOffset.UTC));
@@ -199,9 +298,28 @@ public class RemovalWork {
                 answer.getObject(2, UUID.class),
                 answer.getString(5),
                 answer.getObject(3, OffsetDateTime.class).toInstant(),
-                cancelled == null ? null : cancelled.toInstant()));
+                cancelled == null ? null : cancelled.toInstant(),
+                answer.getBoolean(6),
+                answer.getString(7),
+                answer.getLong(8)));
       }
     }
+  }
+
+  /** Once is enough: no part of a file that arrived whole can be on its way any more. */
+  private static Void noteGone(Connection connection, Removing file, Instant asked)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET original_gone_at = ?, next_try = NULL
+            WHERE id = ? AND state = 'PASSED'\
+            """)) {
+      change.setObject(1, asked.atOffset(ZoneOffset.UTC));
+      change.setObject(2, file.id());
+      change.executeUpdate();
+    }
+    return null;
   }
 
   private static Void note(Connection connection, Removing file, Instant asked)

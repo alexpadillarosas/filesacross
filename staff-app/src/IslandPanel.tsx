@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import type { OpenRequest } from './api/openRequests';
+import { isOnForm, type OpenRequest } from './api/openRequests';
 import { findOldPractice, type Hidden, type OldPracticeOverview } from './api/oldPracticeCalls';
 import { useBoatText, type StatusText } from './features/map/Boat';
 import { boatsTo } from './features/map/layout';
@@ -17,10 +17,11 @@ import { Problem } from './shared/Problem';
 import { TextButton } from './shared/TextButton';
 import { Updates } from './shared/updates';
 import { useNamesHidden } from './shared/useNamesHidden';
+import { usePlaceText } from './shared/usePlaceText';
 
 interface IslandPanelProps {
   practice: string;
-  /** The entry of the Old Practice in the Directory. */
+  /** The entry of the Old Practice in the Directory, or where a patient wrote it. */
   entry: string;
   /** Of whoever is signed in. */
   email: string;
@@ -40,6 +41,7 @@ export function IslandPanel(props: IslandPanelProps) {
   const { t } = useTranslation();
   const { areHidden } = useNamesHidden();
   const isStopped = useNewRequestsStopped();
+  const placeText = usePlaceText();
   const boatText = useBoatText(statusText);
   const { overview, hidden, reload } = useOldPractice(props);
   const boats = boatsTo(entry, requests, areHidden);
@@ -50,6 +52,8 @@ export function IslandPanel(props: IslandPanelProps) {
   if (known && known.name !== name) {
     setName(known.name);
   }
+  /** A patient typed it, so the Directory has nothing about it. */
+  const isTyped = isOnForm(entry);
   /** Two entries were the same practice, and then this one is no longer chosen. */
   const chosen = now?.sameAs ? overview?.staying : now;
   /** Of the one that stayed, because the other number can be an old one. */
@@ -65,9 +69,10 @@ export function IslandPanel(props: IslandPanelProps) {
   );
   return (
     <Panel title={name ?? t('directory.entryTitle')} isBeside beside={MAP} onClose={close}>
-      {known && <p>{t('directory.place', known)}</p>}
-      <p aria-live="polite" className={overview || hidden ? 'sr-only' : undefined}>
-        {!overview && !hidden && t('requests.loading')}
+      {known && <p>{placeText(known)}</p>}
+      {isTyped && <p>{t('directory.asWritten')}</p>}
+      <p aria-live="polite" className={overview || hidden || isTyped ? 'sr-only' : undefined}>
+        {!overview && !hidden && !isTyped && t('requests.loading')}
       </p>
       {phone && (
         <dl>
@@ -101,18 +106,19 @@ export function IslandPanel(props: IslandPanelProps) {
       )}
       <Problem
         text={
-          hidden &&
-          t(
-            hidden === 'failed'
-              ? overview
-                ? 'map.island.old'
-                : isStopped
-                  ? 'map.island.failedStopped'
-                  : 'map.island.failed'
-              : hidden === 'not-found'
-                ? 'map.island.notFound'
-                : `call.seen.${hidden}`,
-          )
+          !hidden
+            ? undefined
+            : t(
+                hidden === 'failed'
+                  ? overview
+                    ? 'map.island.old'
+                    : isStopped
+                      ? 'map.island.failedStopped'
+                      : 'map.island.failed'
+                  : hidden === 'not-found'
+                    ? 'map.island.notFound'
+                    : `call.seen.${hidden}`,
+              )
         }
       />
       {hidden === 'failed' && <TextButton label={t('call.again')} onClick={reload} />}
@@ -142,6 +148,9 @@ function useOldPractice(props: IslandPanelProps) {
   const [hidden, setHidden] = useState<Why>();
   const [tries, setTries] = useState(0);
   useEffect(() => {
+    if (isOnForm(entry)) {
+      return;
+    }
     const closed = new AbortController();
     async function load() {
       const signal = AbortSignal.any([closed.signal, AbortSignal.timeout(20_000)]);

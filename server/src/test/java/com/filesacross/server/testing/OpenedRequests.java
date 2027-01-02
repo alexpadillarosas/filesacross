@@ -6,7 +6,6 @@ import static com.filesacross.server.testing.Sites.VISITOR_HOST;
 import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
 
 import com.filesacross.core.email.EmailSender.Email;
-import com.filesacross.core.email.EmailWorker;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.Sendings;
 import io.restassured.response.Response;
@@ -95,19 +94,19 @@ public class OpenedRequests {
   private final TwoPractices practices;
   private final TestClock clock;
   private final Sendings sendings;
-  private final EmailWorker emails;
+  private final PersonEmails people;
 
   OpenedRequests(
       SignInHelper helper,
       TwoPractices practices,
       Clock clock,
       Sendings sendings,
-      EmailWorker emails) {
+      PersonEmails people) {
     this.helper = helper;
     this.practices = practices;
     this.clock = (TestClock) clock;
     this.sendings = sendings;
-    this.emails = emails;
+    this.people = people;
   }
 
   /**
@@ -313,7 +312,17 @@ public class OpenedRequests {
     pressSendAgain(practice, before, address).then().statusCode(204);
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
-    var token = remember(SentEmails.tokenIn(newEmail()));
+    return openNewest(before);
+  }
+
+  /** The link that works now, whose email waits alone, in a browser of its own. */
+  public Opened openNewest(Opened before) {
+    return openFrom(before, newEmail());
+  }
+
+  /** The same from an email that has left already. */
+  public Opened openFrom(Opened before, Email email) {
+    var token = remember(SentEmails.tokenIn(email));
     var link =
         helper
             .asAdministrator(
@@ -328,10 +337,10 @@ public class OpenedRequests {
     return opened;
   }
 
-  /** The only email that waits. */
+  /** The only email that waits. The Patient hears at the same time that it was sent. */
   private Email newEmail() {
     SentEmails.clear();
-    emails.sendDue();
+    people.sendOthers();
     return SentEmails.all().getLast();
   }
 

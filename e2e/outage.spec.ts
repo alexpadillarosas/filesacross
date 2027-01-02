@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { APPS, PROBLEM } from './apps';
+import { test } from './test';
 
 function database(...command: string[]) {
   const project = process.env.FILESACROSS_COMPOSE_PROJECT;

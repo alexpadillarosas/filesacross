@@ -29,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,15 @@ public class RequestEmails implements ModuleEmails {
 
   private static final String URGENT = WORDS.line("urgent") + " ";
   private static final String NO_USB = WORDS.line("no-usb") + " ";
+
+  /** What the Old Practice reads first when it is asked for the Record. */
+  private static final String FIRST = WORDS.line("so-far.first");
+
+  /** The same when it is asked for more files. Never what is missing. */
+  private static final String MORE = WORDS.line("so-far.more");
+
+  /** The same when files must be sent again. Neither why, which nor how many. */
+  private static final String REPLACE = WORDS.line("so-far.replace");
 
   /** Of the name of a practice in UTF-8. With the rest, it still fits in one header of an email. */
   private static final int LONGEST_NAME = 100;
@@ -80,25 +90,31 @@ public class RequestEmails implements ModuleEmails {
    */
   void add(Connection connection, UUID request, UUID grant, Instant until) throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(
+        Field.SO_FAR,
+        switch (FilesAsked.openKind(connection, request).orElse(null)) {
+          case MORE -> MORE;
+          case REPLACEMENT -> REPLACE;
+          case null -> FIRST;
+        });
     try (var question =
         connection.prepareStatement(
             "SELECT reference, is_urgent, sent_to FROM transfers.request WHERE id = ?")) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         answer.next();
+        values.putAll(
+            values(
+                practice.name(),
+                practice.phone(),
+                answer.getString(1),
+                answer.getBoolean(2),
+                isUsbRefused(connection)));
         outbox.addFromPractice(
             connection,
             Outbox.Subject.request(request),
-            Wordings.letter(
-                connection,
-                Template.REQUEST,
-                values(
-                    practice.name(),
-                    practice.phone(),
-                    answer.getString(1),
-                    answer.getBoolean(2),
-                    isUsbRefused(connection)),
-                WORDS),
+            Wordings.letter(connection, Template.REQUEST, values, WORDS),
             answer.getString(3),
             new Outbox.FromPractice(
                 new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), grant),
@@ -120,24 +136,28 @@ public class RequestEmails implements ModuleEmails {
       Instant until)
       throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice.name());
+    values.put(Field.PHONE, FormWords.grouped(practice.phone()));
+    values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
+    if (template.fields().contains(Field.ARRIVED_BEFORE)) {
+      // At Received, these can only be files that were added to others.
+      values.put(
+          Field.ARRIVED_BEFORE,
+          RequestRows.statusOf(connection, request) == Status.RECEIVED ? arrivedBefore() : "");
+    }
     outbox.addFromPractice(
         connection,
         subject,
-        Wordings.letter(
-            connection,
-            template,
-            Map.of(
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.REFERENCE,
-                RequestRows.referenceOf(connection, request)),
-            WORDS),
+        Wordings.letter(connection, template, values, WORDS),
         RequestRows.sentToOf(connection, request),
         new Outbox.FromPractice(
             new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), null),
         until);
+  }
+
+  static String arrivedBefore() {
+    return WORDS.line("arrived-before");
   }
 
   /** The one answer for the email and for the page behind its link (FR-18). */
@@ -145,6 +165,7 @@ public class RequestEmails implements ModuleEmails {
     return SettingValues.choice(connection, Setting.NO_USB_STICKS) == 1;
   }
 
+  /** Of both emails with a link. How it stands, each of them says itself. */
   static Map<Field, String> values(
       String practice, String phone, String reference, boolean isUrgent, boolean isUsbRefused) {
     return Map.of(
@@ -188,7 +209,7 @@ public class RequestEmails implements ModuleEmails {
 
   @Override
   public String wordsOf(Field field) {
-    return exampleOf(field);
+    return field == Field.SO_FAR ? FIRST : exampleOf(field);
   }
 
   static String exampleOf(Field field) {

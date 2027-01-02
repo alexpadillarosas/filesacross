@@ -8,10 +8,11 @@ import { Notice } from '../../shared/Notice';
 import { AnswerPages, type Asking } from './AnswerPages';
 import { dayOf, weekdayOf } from './day';
 import { FormText } from './FormText';
+import { PaperForm } from './PaperForm';
 import { ReminderPage } from './ReminderPage';
 import { Files } from './upload/Files';
 import type { LinkStore, LinkView } from './store';
-import { momentOf } from './time';
+import { dateOf, momentOf } from './time';
 
 interface RequestProps {
   view: LinkView;
@@ -118,6 +119,8 @@ export function RequestPage({ view, store }: RequestProps) {
           {t('link.request.urgent')}
         </p>
       )}
+      {request.replace && <SendAgain practice={practice.name} replace={request.replace} />}
+      {request.asked && <MoreFiles practice={practice.name} asked={request.asked} />}
       <Lines
         lines={[
           { label: t('link.request.born'), value: dayOf(patient.dateOfBirth) },
@@ -141,13 +144,18 @@ export function RequestPage({ view, store }: RequestProps) {
         {request.signer && <Contact of={request.signer} />}
       </Part>
       <Part title={t('link.request.form')}>
-        <Form request={request} view={view} store={store} />
+        {request.paper ? (
+          <PaperForm request={request} paper={request.paper} view={view} store={store} />
+        ) : (
+          <Form request={request} view={view} store={store} />
+        )}
       </Part>
       <Part title={t('link.request.sending')}>
         {view.uploads ? (
           <Files
             store={view.uploads}
             people={{ practice, patient }}
+            isForMore={Boolean(request.asked ?? request.replace)}
             others={{
               answers: request.answers,
               onAnswer: (kind) => {
@@ -213,6 +221,54 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
+/** What is still missing. Only ever text, whatever somebody typed, and nothing about what came before. */
+function MoreFiles(props: { practice: string; asked: NonNullable<SentRequest['asked']> }) {
+  const { practice, asked } = props;
+  const { t } = useTranslation();
+  return (
+    <Part title={t('link.request.moreTitle', { name: practice })}>
+      <div className="rounded-xl border border-line px-4 py-3 wrap-anywhere">
+        <bdi className="block whitespace-pre-line [unicode-bidi:plaintext]">{asked.message}</bdi>
+      </div>
+      <p>{t('link.request.moreAsked', { day: dateOf(asked.at) })}</p>
+      <p>{t('link.request.moreOnly')}</p>
+    </Part>
+  );
+}
+
+/**
+ * Files that the practice can't use. A name is only ever text, and the server leaves it out for everybody but
+ * the mailbox that sent the file.
+ */
+function SendAgain(props: { practice: string; replace: NonNullable<SentRequest['replace']> }) {
+  const { files, deletedOn } = props.replace;
+  const { t } = useTranslation();
+  const facts = { count: files.length, name: props.practice };
+  return (
+    <Part title={t('link.request.replace.title', facts)}>
+      <p>
+        {t('link.request.replace.why', facts)}{' '}
+        {deletedOn
+          ? t('link.request.replace.deletedOn', { ...facts, day: dayOf(deletedOn) })
+          : t('link.request.replace.deleted', facts)}
+      </p>
+      <ul className="list-disc pl-6 wrap-anywhere">
+        {files.map((file) => (
+          <li key={`${file.day} ${String(file.number)}`}>
+            {file.name ? (
+              <bdi>{file.name}</bdi>
+            ) : (
+              t('link.request.replace.file', { number: file.number, day: dayOf(file.day) })
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>{t('link.request.replace.what')}</p>
+      <p>{t('link.request.replace.privacy')}</p>
+    </Part>
+  );
+}
+
 type Patient = NonNullable<SentRequest['patient']>;
 
 /** Who signed, for whom, and with what authority. */
@@ -220,6 +276,27 @@ function Signed({ request, patient }: { request: SentRequest; patient: Patient }
   const { t } = useTranslation();
   const { signer, helper } = request;
   const { name } = patient;
+  if (request.paper) {
+    const facts = {
+      name,
+      date: dayOf(request.paper.signedOn),
+      practice: request.practice.name,
+    };
+    return (
+      <Part title={t('link.paper.heading')}>
+        <p>
+          {signer
+            ? t(`link.paper.signedFor.${signer.authority}`, { ...facts, signer: signer.name })
+            : helper
+              ? t('link.paper.withHelp', { ...facts, helper })
+              : t('link.paper.alone', facts)}
+        </p>
+        {signer?.words && (
+          <Lines lines={[{ label: t('link.request.ownWords'), value: signer.words }]} />
+        )}
+      </Part>
+    );
+  }
   return (
     <Part title={t('link.request.signed')}>
       {signer ? (

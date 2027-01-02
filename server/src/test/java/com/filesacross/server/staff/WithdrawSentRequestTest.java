@@ -26,6 +26,7 @@ import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.OutsideFiles;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -37,6 +38,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.AnswerKind;
 import com.filesacross.transfers.requests.ReferenceWork;
+import com.filesacross.transfers.requests.Sendings;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
@@ -93,7 +95,9 @@ class WithdrawSentRequestTest {
   @Inject OpenedRequests requests;
   @Inject Transactions transactions;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject ReferenceWork references;
+  @Inject Sendings sendings;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
   @Inject SendingAddress from;
@@ -176,6 +180,7 @@ class WithdrawSentRequestTest {
   private Response end(Opened request, String kind, String shown, String choice, String telling) {
     var body = new HashMap<String, Object>();
     body.put("status", shown);
+    body.put("since", helper.sinceOf(request.request()));
     body.put("telling", telling);
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {
@@ -385,8 +390,11 @@ class WithdrawSentRequestTest {
 
     // Of everything that waited, only the news of the end leaves.
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
-    assertThat(history(opened)).hasSize(1);
+    assertBothHearOfTheEnd();
+    // The end, and that the Patient is emailed. After a refusal they know of the problem already,
+    // or that email isn't needed any more.
+    assertThat(history(opened))
+        .hasSize(!status.equals("REFUSED") ? 2 : kind.equals("withdraw") ? 3 : 1);
     assertThat(outside())
         .containsExactly(
             "1 %s %s"
@@ -401,6 +409,22 @@ class WithdrawSentRequestTest {
 
     assertThat(stateOf(other)).isEqualTo("OPENED");
     other.post("/request", null).then().statusCode(200);
+  }
+
+  /** The Old Practice, and the Patient (Story 5.9). One email each, and nobody else has one. */
+  private void assertBothHearOfTheEnd() {
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.others()).singleElement().satisfies(this::isTheNotice);
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
+  }
+
+  private void assertOnlyThePatientHearsOfTheEnd() {
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
+    assertThat(people.left()).hasSize(1);
   }
 
   private void isTheNotice(Email email) {
@@ -469,7 +493,7 @@ class WithdrawSentRequestTest {
     assertThat(count("core.link_visit WHERE grant_id = '%s'".formatted(opened.link())))
         .isEqualTo("0");
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
   }
 
   // RACE_ANSWER
@@ -509,7 +533,7 @@ class WithdrawSentRequestTest {
         .isEqualTo(isAnswerFirst ? "1" : "0");
     // Nothing calls Staff to an answer that nobody needs any more.
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
     opened.reopen().then().body("state", equalTo("STOPPED"));
   }
 
@@ -562,11 +586,11 @@ class WithdrawSentRequestTest {
     }
     // Later, because the answer was lost.
     end(opened, first, "OPENED", "NOT_NEEDED").then().statusCode(204);
-    assertThat(history(opened)).hasSize(1);
+    assertThat(history(opened)).hasSize(2);
     assertThat(outside()).hasSize(1);
     assertThat(notices()).hasSize(1);
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(1);
+    assertBothHearOfTheEnd();
   }
 
   // As a whole or not at all
@@ -581,6 +605,8 @@ class WithdrawSentRequestTest {
     "UPDATE, core.access_grant",
     "INSERT, core.history",
     "INSERT, core.email",
+    // The one to the Patient, after the one to the Old Practice.
+    "INSERT, core.email WHEN (NEW.template LIKE 'PERSON%')",
     "UPDATE, core.outside_counter",
     "INSERT, core.outside_entry"
   })
@@ -593,9 +619,10 @@ class WithdrawSentRequestTest {
         CREATE FUNCTION transfers.invented_failure() RETURNS trigger LANGUAGE plpgsql
           AS $$ BEGIN RAISE EXCEPTION 'invented'; END $$;
         CREATE TRIGGER invented_failure BEFORE %s ON %s
-          FOR EACH ROW EXECUTE FUNCTION transfers.invented_failure()\
+          FOR EACH ROW %s EXECUTE FUNCTION transfers.invented_failure()\
         """
-            .formatted(change, table));
+            .formatted(
+                change, table.split(" ", 2)[0], table.contains(" ") ? table.split(" ", 2)[1] : ""));
     assertThat(withdraw().statusCode()).isGreaterThanOrEqualTo(500);
     helper.asAdministrator("DROP FUNCTION transfers.invented_failure CASCADE");
     assertThat(everything()).isEqualTo(before);
@@ -626,7 +653,7 @@ class WithdrawSentRequestTest {
     assertThat(notices()).isEmpty();
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertOnlyThePatientHearsOfTheEnd();
     assertThat(history(opened)).doesNotContain(NOT_DELIVERED);
   }
 
@@ -638,7 +665,7 @@ class WithdrawSentRequestTest {
     assertThat(page(opened).getString("told")).isEqualTo("WAITING");
     gone(what);
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertOnlyThePatientHearsOfTheEnd();
     assertThat(notices()).isEmpty();
     assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
@@ -674,7 +701,7 @@ class WithdrawSentRequestTest {
     assertThat(page(opened).getString("stop.telling")).isEqualTo("EMAIL");
     withdraw().then().statusCode(204);
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
   }
 
   // What becomes of the notice
@@ -689,7 +716,7 @@ class WithdrawSentRequestTest {
     report(opened, "REQUEST_ENDED", EmailReports.Kind.RETURNED);
     report(opened, "REQUEST_ENDED", EmailReports.Kind.NO_MAILBOX);
     report(opened, "REQUEST_ENDED", EmailReports.Kind.COMPLAINT);
-    assertThat(history(opened)).hasSize(2).last().isEqualTo(NOT_DELIVERED);
+    assertThat(history(opened)).hasSize(3).last().isEqualTo(NOT_DELIVERED);
     assertThat(count("transfers.directory_address WHERE problem IS NOT NULL")).isEqualTo("0");
     assertThat(outside()).hasSize(1);
   }
@@ -703,6 +730,83 @@ class WithdrawSentRequestTest {
     report(opened, "REQUEST_ENDED", EmailReports.Kind.valueOf(kind));
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
     assertThat(page(opened).getString("history[0].event")).isEqualTo("ENDED_EMAIL_NOT_DELIVERED");
+  }
+
+  private void reopen() {
+    clock.forward(Duration.ofSeconds(1));
+    postIn(
+            session,
+            path(opened, "reopen"),
+            Map.of("pressedBy", staff.email(), "since", helper.sinceOf(opened.request())))
+        .then()
+        .statusCode(204);
+  }
+
+  /**
+   * It was opened again and isn't sent yet, and the email about the first end never arrived. So
+   * with the next end somebody is asked to phone, and then nobody any more.
+   */
+  @ParameterizedTest
+  @ValueSource(strings = {"RETURNED", "NO_MAILBOX", "NOT_TRIED", "FAILED"})
+  void anEndThatNobodyHeardOfIsToldByPhoneWithTheNextOne(String kind) {
+    end(opened, "close", "OPENED", "NOT_REACHED").then().statusCode(204);
+    if (kind.equals("FAILED")) {
+      // Its time was over before it could leave.
+      clock.forward(Duration.ofDays(8));
+      emails.sendDue();
+      session = practices.sessionOf(staff);
+    } else {
+      emails.sendDue();
+      clock.forward(Duration.ofSeconds(1));
+      report(opened, "REQUEST_ENDED", EmailReports.Kind.valueOf(kind));
+    }
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+    reopen();
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("PHONE_NOT_TOLD");
+    assertRefused(
+        end(opened, "close", "READY_TO_SEND", "NOT_REACHED", "NOBODY"), 409, "request-changed");
+    end(opened, "close", "READY_TO_SEND", "NOT_REACHED", "PHONE_NOT_TOLD").then().statusCode(204);
+    assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+    reopen();
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("NOBODY");
+    var before = notices();
+    end(opened, "withdraw", "READY_TO_SEND", null, "NOBODY").then().statusCode(204);
+    emails.sendDue();
+    assertThat(notices()).isEqualTo(before);
+  }
+
+  /**
+   * It had left, so its row stays after the next sending, and what the mailbox says is recorded.
+   */
+  @Test
+  void aNoticeThatComesBackAfterTheNextSendingIsStillRecorded() {
+    end(opened, "close", "OPENED", "NOT_REACHED").then().statusCode(204);
+    emails.sendDue();
+    reopen();
+    postIn(
+            session,
+            path(opened, "send"),
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "address",
+                address,
+                "urgent",
+                false,
+                "version",
+                page(opened).getInt("sending.version")))
+        .then()
+        .statusCode(204);
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    emails.sendDue();
+    assertThat(stateOf(opened)).isEqualTo("SENT");
+    assertThat(notices()).containsExactly("SENT " + opened.request());
+    clock.forward(Duration.ofSeconds(1));
+    report(opened, "REQUEST_ENDED", EmailReports.Kind.RETURNED);
+    assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    // The new link has its own end, which nobody has told yet.
+    assertThat(page(opened).getString("stop.telling")).isEqualTo("EMAIL");
   }
 
   /** The email with the Request came back only after the end. Nobody sends there any more. */
@@ -742,13 +846,30 @@ class WithdrawSentRequestTest {
         });
     down.sendDue();
     assertThat(page(opened).getString("told")).isEqualTo("WAITING");
-    for (var hour = 0; hour < 12; hour++) {
+    // Each time it ends after the first one that fails, and there are two.
+    for (var hour = 0; hour < 24; hour++) {
       clock.forward(Duration.ofHours(1));
       down.sendDue();
     }
     session = practices.sessionOf(staff);
-    assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+    assertNeitherIsEmailedAnyMore();
     assertThat(page(opened).getString("told")).isEqualTo("NOT_TOLD");
+  }
+
+  /** Each of them is phoned. The two emails are given up in no order. */
+  private void assertNeitherIsEmailedAnyMore() {
+    var entries = history(opened);
+    assertThat(entries).hasSize(4);
+    assertThat(entries.subList(2, 4))
+        .containsExactlyInAnyOrder(
+            NOT_DELIVERED,
+            "PERSON_NOT_EMAILED JOB {\"CHOICE\": \"WITHDRAWN\", \"REASON\": \"NOT_DELIVERED\","
+                + " \"SIGNER\": \"PATIENT\"}");
+    assertThat(
+            helper.asAdministrator(
+                "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+                    .formatted(opened.request())))
+        .containsExactly("WITHDRAWN");
   }
 
   /** As long as the practice is suspended, nothing of it leaves. After seven days it is no news. */
@@ -766,10 +887,10 @@ class WithdrawSentRequestTest {
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
     if (leaves) {
-      assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+      assertBothHearOfTheEnd();
     } else {
       assertThat(SentEmails.all()).isEmpty();
-      assertThat(history(opened)).last().isEqualTo(NOT_DELIVERED);
+      assertNeitherIsEmailedAnyMore();
     }
   }
 
@@ -793,7 +914,7 @@ class WithdrawSentRequestTest {
     helper.asAdministrator("UPDATE core.practice SET name = 'Another Name', phone = '0255509999'");
     withdraw().then().statusCode(204);
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
   }
 
   /** Whoever opened it has it, also when the answer of the provider was lost every time. */
@@ -820,7 +941,7 @@ class WithdrawSentRequestTest {
     assertThat(page(opened).getString("stop.telling")).isEqualTo("EMAIL");
     withdraw().then().statusCode(204);
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
     assertThat(page(opened).getString("told")).isEqualTo("EMAILED");
   }
 
@@ -854,7 +975,11 @@ class WithdrawSentRequestTest {
     end(opened, "withdraw", "SENT", null, telling).then().statusCode(204);
     SentEmails.clear();
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(state.equals("SENT") ? 1 : 0);
+    if (state.equals("SENT")) {
+      assertBothHearOfTheEnd();
+    } else {
+      assertOnlyThePatientHearsOfTheEnd();
+    }
   }
 
   /** What the page says about it is read from emails, which stay as long as the Request. */
@@ -864,6 +989,13 @@ class WithdrawSentRequestTest {
     emails.sendDue();
     assertThat(page(other).getString("stop.telling")).isEqualTo("EMAIL");
     outsideWork.runDue();
+    // One whose link still waits for somebody would end with the time of that link.
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = 'BEING_CHECKED' WHERE id = '%s'\
+        """
+            .formatted(other.request()));
     for (var year = 0; year < 7; year++) {
       clock.forward(Duration.ofDays(365));
       helper.asAdministrator("UPDATE core.job SET due_at = '%s'".formatted(clock.instant()));
@@ -895,7 +1027,7 @@ class WithdrawSentRequestTest {
     assertThat(stateOf(opened)).isEqualTo("CLOSED WITHDRAWN");
     opened.reopen().then().body("state", equalTo("STOPPED"));
     emails.sendDue();
-    assertThat(SentEmails.all()).singleElement().satisfies(this::isTheNotice);
+    assertBothHearOfTheEnd();
     assertThat(page(opened).getString("told")).isEqualTo("EMAILED");
     assertThat(outside()).containsExactly("1 REQUEST_WITHDRAWN " + opened.request());
     assertThat(OutsideFiles.all()).isEmpty();
@@ -925,9 +1057,14 @@ class WithdrawSentRequestTest {
                       "/api/staff/practices/%s/requests/%s/withdraw"
                           .formatted(both.other().id(), both.other().request()),
                       Map.of(
-                          "status", "WAITING_FOR_SIGNATURE",
-                          "telling", "NOBODY",
-                          "pressedBy", theirs.email()))
+                          "status",
+                          "WAITING_FOR_SIGNATURE",
+                          "since",
+                          helper.sinceOf(both.other().request()),
+                          "telling",
+                          "NOBODY",
+                          "pressedBy",
+                          theirs.email()))
                   .then()
                   .statusCode(204);
               assertThat(outside())
@@ -1022,6 +1159,11 @@ class WithdrawSentRequestTest {
     emails.sendDue();
     assertThat(SentEmails.all())
         .extracting(Email::to)
-        .containsExactlyInAnyOrder(address, addressOf(ROOMS));
+        .containsExactlyInAnyOrder(
+            address,
+            addressOf(ROOMS),
+            // The Patient has a problem with each of the two.
+            OpenedRequests.EMAIL,
+            OpenedRequests.EMAIL);
   }
 }

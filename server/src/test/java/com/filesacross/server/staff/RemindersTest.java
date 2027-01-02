@@ -24,6 +24,7 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -88,6 +89,7 @@ class RemindersTest {
   @Inject ReminderPlans plans;
   @Inject ReminderEmails reminderEmails;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Sendings sendings;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
@@ -250,7 +252,7 @@ class RemindersTest {
   /** The first email leaves, and a browser knows its link. It isn't open yet. */
   private Opened opened(String request, String reference, UUID entry) {
     SentEmails.clear();
-    emails.sendDue();
+    people.sendOthers();
     var token = remember(SentEmails.tokenIn(SentEmails.all().getFirst()));
     var link =
         ask(
@@ -1715,6 +1717,11 @@ class RemindersTest {
     loseTheKey(which);
     assertThat(remindedAt(day)).isEmpty();
     assertThat(said("can't be reminded")).isEmpty();
+    if (why.equals("LINK_OVER")) {
+      // The Request closes by itself, so nobody hears that no more reminders come.
+      assertThat(historyOf(which)).isEmpty();
+      return;
+    }
     assertThat(historyOf(which)).last().isEqualTo(why.equals("NONE_WANTED") ? TIME_OVER : RAN_OUT);
   }
 
@@ -1740,11 +1747,12 @@ class RemindersTest {
     assertThat(remindedAt("2027-01-04T11:00")).hasSize(1);
     assertThat(shown(which)).isEqualTo("2 4 2027-01-11 LAST_SENT");
     assertThat(remindedAt("2027-01-08T11:00")).isEmpty();
-    assertThat(shown(which)).isEqualTo("2 4 - NOT_POSSIBLE");
+    assertThat(shown(which)).isEqualTo("2 4 - LINK_OVER");
     assertThat(remindedAt("2027-01-11T11:00")).isEmpty();
     assertThat(remindedAt("2027-01-12T11:00")).isEmpty();
-    assertThat(shown(which)).isEqualTo("2 4 - RAN_OUT");
-    assertThat(historyOf(which)).containsExactly(MADE.formatted(1), MADE.formatted(2), RAN_OUT);
+    // Nobody has to do anything about it: the clean-up closes the Request.
+    assertThat(shown(which)).isEqualTo("2 4 - LINK_OVER");
+    assertThat(historyOf(which)).containsExactly(MADE.formatted(1), MADE.formatted(2));
   }
 
   @Test
@@ -1754,10 +1762,9 @@ class RemindersTest {
     var which = sent();
     assertThat(shown(which)).isEqualTo("0 4 2027-01-25 LAST_SENT");
     assertThat(remindedAt("2027-01-08T11:00")).isEmpty();
-    assertThat(shown(which)).isEqualTo("0 4 - NOT_POSSIBLE");
-    assertThat(historyOf(which)).isEmpty();
+    assertThat(shown(which)).isEqualTo("0 4 - LINK_OVER");
     assertThat(remindedAt("2027-01-25T11:00")).isEmpty();
-    assertThat(historyOf(which)).containsExactly(RAN_OUT);
+    assertThat(historyOf(which)).isEmpty();
     assertThat(made(which)).isEqualTo("0");
   }
 

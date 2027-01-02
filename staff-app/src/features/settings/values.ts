@@ -24,13 +24,15 @@ export const NOTES = [
   'INVITATION',
   'RESET_LINK',
   'EMAILED_CODE',
-  'UPLOAD_LINK',
   'REMEMBERED_BROWSER',
   'UNSIGNED_REQUEST_KEPT',
   'WHO_MAY_CONFIRM',
   'NO_USB_STICKS',
   'UNSENT_UPLOAD',
   'EMAILED_FORM',
+  'UNCONFIRMED_RECORD',
+  'INCOMPLETE_LINK',
+  'WRONG_PATIENT_KEPT',
 ] as const satisfies readonly SettingName[];
 
 /** With these, a longer time counts for a form as soon as somebody does something in it. */

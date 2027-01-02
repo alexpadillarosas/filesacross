@@ -134,6 +134,19 @@ class RightsTest {
         "UPDATE core.link_try SET made_at = now()",
         "UPDATE core.network_try SET made_at = now()",
         "UPDATE core.reference_try SET made_at = now()",
+        "UPDATE core.page_search_count SET key_hash = ''",
+        "UPDATE core.page_search_count SET counted = 'NETWORK'",
+        "UPDATE core.page_try SET made_at = now()",
+        "UPDATE core.page_code SET code_hash = ''",
+        "UPDATE core.page_code SET address_hash = ''",
+        "UPDATE core.page_code SET visit_id = gen_random_uuid()",
+        "UPDATE core.page_code SET form_id = gen_random_uuid()",
+        "UPDATE core.page_confirmation SET address_hash = ''",
+        "UPDATE core.page_confirmation SET pack_id = gen_random_uuid()",
+        "UPDATE core.page_confirmation SET confirmed_at = now()",
+        "UPDATE core.page_confirmation SET code_hash = ''",
+        "UPDATE transfers.typed_recipient SET name = 'Another'",
+        "DELETE FROM transfers.typed_recipient",
         "UPDATE core.reference_try SET reference = 'AAA-AAA'",
         "UPDATE core.link_visit SET started_at = now()",
         "UPDATE core.remembered_browser SET made_at = now()",
@@ -159,6 +172,15 @@ class RightsTest {
         "DELETE FROM transfers.signer",
         "UPDATE transfers.signer_check SET pack_id = gen_random_uuid()",
         "DELETE FROM transfers.signer_check",
+        "UPDATE transfers.paper_print SET number = 2",
+        "UPDATE transfers.paper_print SET fingerprint = 'A'",
+        "DELETE FROM transfers.paper_print",
+        "UPDATE transfers.paper_form SET file_id = gen_random_uuid()",
+        "UPDATE transfers.paper_form SET signed_on = '2027-01-01'",
+        "UPDATE transfers.paper_form SET signer_name = 'A'",
+        "DELETE FROM transfers.paper_form",
+        "UPDATE transfers.paper_signer_check SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.paper_signer_check",
         "UPDATE transfers.patient_check SET pack_id = gen_random_uuid()",
         "DELETE FROM transfers.patient_check",
         "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
@@ -175,6 +197,22 @@ class RightsTest {
         "ALTER TABLE core.practice DISABLE TRIGGER check_stop",
         "ALTER TABLE core.practice_product DISABLE TRIGGER check_stop",
         "ALTER TABLE core.practice_stop DISABLE TRIGGER check_practice_stop",
+        // An address is never given to a second practice.
+        "UPDATE core.public_page_address SET address = 'another'",
+        "UPDATE core.public_page_address SET practice_id = gen_random_uuid()",
+        "UPDATE core.public_page_address SET page_id = gen_random_uuid()",
+        "UPDATE core.public_page_address SET added_by = gen_random_uuid()",
+        "INSERT INTO core.public_page_address (address, page_id, added_at)"
+            + " VALUES ('another', gen_random_uuid(), now())"
+            + " ON CONFLICT (address) DO UPDATE SET page_id = excluded.page_id",
+        "DELETE FROM core.public_page_address",
+        "TRUNCATE core.public_page_address",
+        "ALTER TABLE core.public_page_address DISABLE TRIGGER check_public_page_address",
+        "UPDATE core.public_page SET id = gen_random_uuid()",
+        "UPDATE core.public_page SET practice_id = gen_random_uuid()",
+        "DELETE FROM core.public_page",
+        "UPDATE core.page_visit SET page_id = gen_random_uuid()",
+        "UPDATE core.page_visit SET started_at = now()",
         "UPDATE core.session SET passkey_id = gen_random_uuid()",
         "UPDATE core.passkey SET public_key = 'a'",
         "UPDATE core.passkey SET person_id = gen_random_uuid()",
@@ -254,6 +292,25 @@ class RightsTest {
         "UPDATE transfers.request_note_deletion SET deleted_by = gen_random_uuid()",
         "DELETE FROM transfers.request_note_deletion",
         "ALTER TABLE transfers.request_note_deletion DISABLE TRIGGER check_note_deletion",
+        "UPDATE transfers.call_again SET about = 'PATIENT'",
+        "UPDATE transfers.call_again SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.call_again",
+        "UPDATE transfers.patient_call SET about = 'SENT'",
+        "UPDATE transfers.patient_call SET made_at = now()",
+        "UPDATE transfers.patient_call SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.patient_call",
+        "ALTER TABLE transfers.patient_call DISABLE TRIGGER check_patient_call",
+        "UPDATE transfers.files_asked SET message = 'A'",
+        "UPDATE transfers.files_asked SET after_round = 9",
+        "DELETE FROM transfers.files_asked",
+        "UPDATE transfers.files_asked SET kind = 'MORE'",
+        "UPDATE transfers.files_blocked SET blocked_by = gen_random_uuid()",
+        "UPDATE transfers.files_blocked SET after_round = 9",
+        "DELETE FROM transfers.files_blocked",
+        "UPDATE transfers.blocked_file SET answer = 'THEIRS'",
+        "UPDATE transfers.blocked_file SET file_id = gen_random_uuid()",
+        "DELETE FROM transfers.blocked_file",
+        "ALTER TABLE core.incoming_file DISABLE TRIGGER USER",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -373,11 +430,17 @@ class RightsTest {
             "core.incoming_file DELETE INSERT SELECT",
             "core.incoming_part DELETE INSERT SELECT",
             "core.invitation INSERT SELECT",
+            "core.invitation_answer INSERT SELECT",
             "core.job INSERT SELECT",
             "core.link_try DELETE INSERT SELECT",
             "core.link_visit DELETE INSERT SELECT",
             "core.network_try DELETE INSERT SELECT",
             "core.outside_entry DELETE INSERT SELECT",
+            "core.page_code DELETE INSERT SELECT",
+            "core.page_confirmation DELETE INSERT SELECT",
+            "core.page_search_count DELETE INSERT SELECT",
+            "core.page_try DELETE INSERT SELECT",
+            "core.page_visit DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
             "core.person SELECT",
@@ -389,6 +452,8 @@ class RightsTest {
             "core.practice_setting DELETE INSERT SELECT",
             "core.practice_setting_for_open_work DELETE INSERT SELECT",
             "core.practice_stop INSERT",
+            "core.public_page INSERT SELECT",
+            "core.public_page_address INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.reference_try DELETE INSERT SELECT",
             "core.refused_file DELETE INSERT SELECT",
@@ -405,15 +470,24 @@ class RightsTest {
             "core.upload_start DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
             "transfers.address_change INSERT SELECT",
+            "transfers.blocked_file INSERT SELECT",
+            "transfers.call_again INSERT SELECT",
             "transfers.delivery DELETE INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_address INSERT SELECT",
             "transfers.directory_call INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.file_confirmation INSERT SELECT",
+            "transfers.files_asked INSERT SELECT",
+            "transfers.files_blocked INSERT SELECT",
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
+            "transfers.paper_form INSERT SELECT",
+            "transfers.paper_print INSERT SELECT",
+            "transfers.paper_signer_check INSERT SELECT",
+            "transfers.patient_call INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
+            "transfers.receipt INSERT SELECT",
             "transfers.request INSERT SELECT",
             "transfers.request_answer INSERT SELECT",
             "transfers.request_note DELETE INSERT SELECT",
@@ -426,7 +500,8 @@ class RightsTest {
             "transfers.signer INSERT SELECT",
             "transfers.signer_check INSERT SELECT",
             "transfers.signing_pack INSERT SELECT",
-            "transfers.stopped_mailbox SELECT");
+            "transfers.stopped_mailbox SELECT",
+            "transfers.typed_recipient INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
@@ -435,16 +510,22 @@ class RightsTest {
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
             "core.access_code ended_at expires_at tries",
-            "core.access_grant codes_sent confirmed_at end_reason ended_at expires_at locked_at"
+            "core.access_grant adding_from adding_until codes_sent confirmed_at end_reason ended_at expires_at locked_at"
                 + " opened_at times_extended tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
+            // The number is given at the release, and the first download by whoever downloads. A
+            // trigger keeps both from being changed afterwards.
             "core.incoming_file asked_at cancelled_at check_tries checking_since compared delete_at etag finished_at"
-                + " next_check next_try removing_since scan_asked_at scan_tries signed_parts state"
-                + " taken_until upload_id",
+                + " first_downloaded_at locked_at move_next_try moved_at next_check next_try number original_gone_at passed_at removing_since scan_asked_at"
+                + " scan_tries signed_parts state taken_until upload_id virus_found_at",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
+            "core.page_code ended_at ends_at",
+            "core.page_confirmation signed_fingerprint used_at",
+            "core.page_search_count searches started_at",
+            "core.page_visit ends_at token_hash",
             "core.passkey counter first_used_at last_used_at",
             "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
             "core.person authenticator_last_step authenticator_secret mode mode_version palette palette_version"
@@ -456,6 +537,7 @@ class RightsTest {
             "core.practice_product switched_on",
             "core.practice_setting value",
             "core.practice_stop ended_at ended_by reminded_at",
+            "core.public_page is_on switched_at version",
             "core.recovery_code saved_at used_at",
             "core.reference_try done_at due_at",
             "core.refused_file left_out_at name noted refused_at replaced_by",
@@ -471,21 +553,28 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
-            "transfers.delivery answered_at delay_told_at given_up kind press presses question_told_at refused_whys"
-                + " returned_at returned_why sender_name sent_at state",
+            "transfers.blocked_file deleted_at",
+            "transfers.call_again reasons until",
+            "transfers.delivery answered_at came_mark copy_next_at copy_run copy_tries copy_until copying_since"
+                + " delay_told_at first_warned_for given_up kind last_warned_at last_warned_for left_out press presses question_told_at refused_whys"
+                + " released_at returned_at returned_why sender_name sent_at state trying trying_since",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.directory_entry is_rejected needs_approval same_as",
+            "transfers.files_blocked told",
             "transfers.form_email is_outdated problem problem_at",
+            "transfers.paper_signer_check checked_at checked_by seen version",
+            "transfers.patient_call told_at told_by",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
-                + " is_urgent named_as not_sent pause_reason paused_until remind_from remind_on"
+                + " is_urgent link_end_set_at link_warned_at link_warned_for named_as not_sent"
+                + " pause_reason paused_until remind_from remind_on"
                 + " reminders_ran_out_at send_by sending_at sending_by"
                 + " sending_next sending_to sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.request_reminder never_left_at",
             "transfers.signer_check checked_at checked_by seen version",
-            "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
+            "transfers.signing_pack appointment_date correction date_of_birth frozen_at patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
   }
 
@@ -661,7 +750,7 @@ class RightsTest {
                     .isEqualTo("end_never_later"));
   }
 
-  /** Only later, only when it is counted once, and never after 180 days and one hour. */
+  /** Only when it is counted once, and never after 180 days and one hour or before 7 days. */
   @Test
   void theEndOfAnUploadLinkStays() {
     var practice = practices.add().one();
@@ -673,7 +762,12 @@ class RightsTest {
             // The count is no change by itself.
             "times_extended = times_extended + 1",
             "times_extended = 7",
-            "expires_at = expires_at - interval '1 second', times_extended = times_extended + 1",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 2",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1,"
+                + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+            "expires_at = made_at + interval '166 hours 59 minutes 59 seconds',"
+                + " times_extended = times_extended + 1",
+            "expires_at = made_at, times_extended = times_extended + 1",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 2",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1,"
                 + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
@@ -692,6 +786,34 @@ class RightsTest {
                 WHERE token_hash = sha256('invented')\
                 """))
         .containsExactly("1 180 days 01:00:00");
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted(
+            "expires_at = made_at + interval '167 hours', times_extended = times_extended + 1"));
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT times_extended || ' ' || (expires_at - made_at) FROM core.access_grant
+                WHERE token_hash = sha256('invented')\
+                """))
+        .containsExactly("2 6 days 23:00:00");
+  }
+
+  /** What a practice was warned about is its own, and so is who gave a link more time. */
+  @Test
+  void whoeverHelpsAPracticeWritesNothingAboutTheTimeOfALink() {
+    var practice = practices.add().one();
+    runIn(
+        PracticeScope.helping(practice.id()),
+        "UPDATE transfers.request SET link_warned_at = now(), link_warned_for = now(),"
+            + " link_end_set_at = now()");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT count(*)::text FROM transfers.request
+                WHERE num_nonnulls(link_warned_at, link_warned_for, link_end_set_at) > 0\
+                """))
+        .containsExactly("0");
   }
 
   @Test
@@ -706,6 +828,9 @@ class RightsTest {
     assertEndRefused(
         practice,
         "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1");
+    assertEndRefused(
+        practice,
+        "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1");
   }
 
   /** The Super Admin who helps a practice finds no link of a Request there. */
@@ -721,6 +846,110 @@ class RightsTest {
             helper.asAdministrator(
                 "SELECT times_extended FROM core.access_grant WHERE token_hash = sha256('invented')"))
         .containsExactly("0");
+  }
+
+  /** Story 4.13: for some days, and only once. */
+  @Test
+  void theTimeToAddMissingFilesIsSetOnce() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    var from = "adding_from = made_at + interval '1 day', adding_until = made_at + interval ";
+    for (var refused :
+        List.of(
+            "adding_from = made_at",
+            "adding_until = made_at + interval '1 day'",
+            "adding_from = made_at - interval '1 second', adding_until = made_at + interval '1 day'",
+            from + "'1 day'",
+            from + "'17 days 1 second'")) {
+      assertAddingRefused(practice, refused, "access_grant_adding_check");
+    }
+    runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(from + "'17 days'"));
+    // Neither longer nor shorter, and nobody takes it away, so that it can't be set again.
+    for (var refused :
+        List.of(
+            from + "'17 days 1 second'",
+            from + "'2 days'",
+            "adding_from = NULL, adding_until = NULL")) {
+      assertAddingRefused(practice, refused, "access_grant_adding_once");
+    }
+    // What changes nothing isn't a change.
+    runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(from + "'17 days'"));
+  }
+
+  @Test
+  void nothingIsAddedWithALinkThatEnded() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    var adding = "adding_from = made_at, adding_until = made_at + interval '7 days'";
+    assertAddingRefused(
+        practice,
+        adding + ", ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+        "access_grant_adding_once");
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted("ended_at = made_at, end_reason = 'NOT_POSSIBLE'"));
+    assertAddingRefused(practice, adding, "access_grant_adding_once");
+  }
+
+  @Test
+  void onlyAnUploadLinkIsForMissingFiles() {
+    var scope = PracticeScope.of(practices.add().one().id());
+    assertThatThrownBy(() ->
+            runIn(
+                scope,
+                "UPDATE core.access_grant SET adding_from = made_at,"
+                    + " adding_until = made_at + interval '1 day' WHERE purpose <> 'UPLOAD'"))
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .isEqualTo("access_grant_adding_check"));
+  }
+
+  /** The Super Admin who helps a practice opens no time to add anything there. */
+  @Test
+  void whoeverHelpsAPracticeOpensNoTimeToAdd() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    runIn(
+        PracticeScope.helping(practice.id()),
+        MOVE_END.formatted("adding_from = made_at, adding_until = made_at + interval '7 days'"));
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(adding_from) FROM core.access_grant"
+                    + " WHERE token_hash = sha256('invented')"))
+        .containsExactly("0");
+  }
+
+  /** It isn't for whoever asks: three searches use it, which run with the rights of its owner. */
+  @Test
+  void theApplicationDoesNotAskWhichLinksAreForMissingFiles() {
+    assertThatThrownBy(() ->
+            runIn(
+                PracticeScope.PLATFORM,
+                "UPDATE core.access_grant SET token_hash = token_hash"
+                    + " WHERE transfers.is_for_missing_files(subject_id)"))
+        .cause()
+        .hasMessageContaining("permission denied");
+    assertThat(
+            helper.asAdministrator(
+                "SELECT r.rolname FROM pg_roles r WHERE NOT r.rolsuper AND r.rolname LIKE 'filesacross%'"
+                    + " AND has_function_privilege(r.oid,"
+                    + " 'transfers.is_for_missing_files(uuid)', 'EXECUTE')"))
+        .containsExactly("filesacross_lookup");
+  }
+
+  private void assertAddingRefused(Practice practice, String change, String constraint) {
+    assertThatThrownBy(() -> runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(change)))
+        .as(change)
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .as(change)
+                    .isEqualTo(constraint));
   }
 
   /** What is counted for an Upload Link opens nothing for the others. */
@@ -932,6 +1161,21 @@ class RightsTest {
             + " sha256('a'), now(), now())",
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'OTHER', 'CCC-CCC',"
             + " sha256('a'), sha256('a'), now(), now())",
+        // Nor of a browser or a network that searches, and nothing else is counted.
+        "INSERT INTO core.page_search_count VALUES ('NETWORK', '192.0.2.1', now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('NAME', sha256('a'), now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('BROWSER', sha256('a'), now(), 0)",
+        // Nor of whoever confirms an address, and a typed code has none.
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', 'zoe@patient.example',"
+            + " sha256('a'), sha256('a'), NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, 'plain', sha256('a'),"
+            + " NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, sha256('a'),"
+            + " sha256('a'), '2001:db8:1::', sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'CODE', sha256('a'), sha256('a'),"
+            + " sha256('a'), NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'OTHER', NULL, sha256('a'),"
+            + " sha256('a'), NULL, sha256('a'), now())",
         // Whatever else somebody typed there, such as a name, is never stored.
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
             + " sha256('a'), now(), now())",
@@ -1010,6 +1254,34 @@ class RightsTest {
         "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
             + " request_id, round, made_at, practice_id, refused_whys) VALUES"
             + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), '{INVENTED}')",
+        // A receipt has an address of its own, and never a link.
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.email (id, practice_id,"
+            + " template, about_id, subject, body, closed_link, sender_name, reply_to, valid_until,"
+            + " due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'SENDING_RECEIPT', gen_random_uuid(), 'a', 'b', 'x', 'c',"
+            + " 'd@e.example', now(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.email (id, practice_id,"
+            + " template, recipient, subject, body, sender_name, reply_to, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'SENDING_RECEIPT_INCOMPLETE', 'a@b.example', 'a', 'b', 'c', 'd@e.example', now(),"
+            + " now())",
+        // What is released says what is missing, also when that is nothing, and nobody copies it.
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, released_at, left_out) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), now(), '{}')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, left_out) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), '{}')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, copy_run, copy_until) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(),"
+            + " gen_random_uuid(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, trying) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 'RELEASE')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, trying, trying_since) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 'INVENTED',"
+            + " now())",
+        "INSERT INTO core.file_alert VALUES (gen_random_uuid(), 'SCAN_LATE')",
         // The log outside the database has one counter, and knows its kinds.
         "INSERT INTO core.outside_counter VALUES (false, gen_random_uuid(), 1)",
         "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",
@@ -1208,6 +1480,31 @@ class RightsTest {
     helper.asAdministrator(update + "signed_at = now()");
     assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
     helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+  }
+
+  /** The same from the first form on paper on. The others can still be signed on a screen, once. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "patient_name = 'Other'",
+        "date_of_birth = '1960-01-01'",
+        "previous_name = 'Other'",
+        "patient_email = 'other@patient.example'",
+        "patient_phone = '0491570006'",
+        "someone_else_signs = NOT someone_else_signs",
+        "frozen_at = now() + interval '1 day'",
+        "frozen_at = NULL"
+      })
+  void whatWasSignedOnPaperStays(String change) {
+    practices.add();
+    var update = "UPDATE transfers.signing_pack SET ";
+    helper.asAdministrator(update + "frozen_at = now()");
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+    helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+    helper.asAdministrator(update + "signed_at = now()");
+    assertRefusedBy(
+        "signing_pack_signed", () -> helper.asAdministrator(update + "signed_at = NULL"));
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
   }
 
   /** One form names an Old Practice once. When its Request is closed, it can be chosen again. */

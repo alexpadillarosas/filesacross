@@ -1,0 +1,30 @@
+[Unit]
+Description=Copy, block or delete one received file in Amazon S3
+CollectMode=inactive-or-failed
+
+[Service]
+EnvironmentFile=/etc/filesacross/settings
+Environment=HOME=/tmp
+ExecStart=/usr/local/lib/filesacross/record-one
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# A user that exists only while this runs. It must reach AWS, so nothing else runs here.
+DynamicUser=yes
+# Less than the 310 seconds that the server waits (S3RecordStore), and it ends at once.
+RuntimeMaxSec=300
+KillSignal=SIGKILL
+
+MemoryMax=64M
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

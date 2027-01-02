@@ -3,6 +3,7 @@
  * place of S3. Run with: node --test infra/tests/upload-test.check.mjs
  */
 import assert from 'node:assert/strict';
+import { networkInterfaces } from 'node:os';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import AxeBuilder from '@axe-core/playwright';
@@ -24,6 +25,21 @@ let server;
 /** @type {Parameters<typeof prepare>[0]} */
 let place;
 
+/**
+ * Waits until the network of this computer hasn't changed for some seconds. A container that starts
+ * brings an address of its own a moment later, and Chromium then cuts off everything it asked for.
+ */
+async function quietNetwork() {
+  const now = () => JSON.stringify(networkInterfaces());
+  let before = now();
+  for (let quiet = 0, tries = 0; quiet < 15 && tries < 150; tries++) {
+    await pause(200);
+    const found = now();
+    quiet = found === before ? quiet + 1 : 0;
+    before = found;
+  }
+}
+
 before(async () => {
   standIn = await startStandIn(`filesacross-upload-check-${process.pid}`, ['uploads', 'pages']);
   origin = standIn.origin;
@@ -36,6 +52,7 @@ before(async () => {
     until: new Date(Date.now() + 3_600_000),
   };
   await publish(place);
+  await quietNetwork();
 });
 
 after(() => {

@@ -1,6 +1,8 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -81,10 +83,14 @@ class RequestListTest {
     signInAgain();
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.files_blocked, transfers.blocked_file, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check");
   }
@@ -287,6 +293,36 @@ class RequestListTest {
             "patient",
             "oldPractice",
             "status",
+            "since",
+            "days",
+            "appointment",
+            "aboutToLeave",
+            "locked",
+            "onHold",
+            "hasNotes",
+            "toSendAgain",
+            "needsAction")
+        .containsEntry("needsAction", false)
+        .containsEntry("toSendAgain", false)
+        .containsEntry("hasNotes", false)
+        .containsEntry("onHold", false)
+        .containsEntry("locked", false)
+        .containsEntry("aboutToLeave", false)
+        .containsEntry("id", id)
+        .containsEntry("patient", PATIENT)
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .containsEntry("days", 4)
+        .containsEntry("appointment", "2027-01-05");
+    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
+        .containsOnlyKeys("name", "suburb", "state")
+        .containsEntry("suburb", "Invented Town");
+    assertThat(fieldsOf(RequestResource.ListedRequestAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "reference",
+            "patient",
+            "oldPractice",
+            "status",
             "closedReason",
             "since",
             "days",
@@ -302,29 +338,14 @@ class RequestListTest {
             "rejected",
             "twice",
             "pausedUntil",
-            "askedOn")
-        .containsEntry("askedOn", null)
-        .containsEntry("pausedUntil", null)
-        .containsEntry("twice", null)
-        .containsEntry("namedAs", null)
-        .containsEntry("rejected", null)
-        .containsEntry("toSendAgain", false)
-        .containsEntry("addressNews", null)
-        .containsEntry("hasNotes", false)
-        .containsEntry("onHold", false)
-        .containsEntry("locked", false)
-        .containsEntry("aboutToLeave", false)
-        .containsEntry("emailState", null)
-        .containsEntry("id", id)
-        .containsEntry("closedReason", null)
-        .containsEntry("patient", PATIENT)
-        .containsEntry("status", "WAITING_FOR_SIGNATURE")
-        .containsEntry("days", 4)
-        .containsEntry("appointment", "2027-01-05");
-    assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("name", "suburb", "state")
-        .containsEntry("suburb", "Invented Town");
-    assertThat(answer.asString()).doesNotContain(EMAIL, "1970");
+            "askedOn",
+            "linkEndsOn",
+            "linkOver",
+            "callAgainOn",
+            "needsAction");
+    assertThat(fieldsOf(RequestResource.ListedOldPracticeAnswer.class))
+        .containsExactlyInAnyOrder("name", "suburb", "state");
+    assertThat(withoutIds(answer.asString())).doesNotContain(EMAIL, "1970");
   }
 
   /**
@@ -351,6 +372,15 @@ class RequestListTest {
     var id = addOne(PATIENT, null, since);
     assertThat(ok(list("OPEN", null)).getInt("requests[0].days")).isEqualTo(days);
     assertThat(ok(open(id)).getInt("days")).isEqualTo(days);
+  }
+
+  /** The page waits for the signature as long as there is no form, and a null would be one. */
+  @Test
+  void aRequestThatNobodySignedHasNoSignedForm() {
+    var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
+    assertThat(ok(open(id)).getMap(""))
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .doesNotContainKeys("signedForm", "confirmed");
   }
 
   @Test
@@ -446,6 +476,8 @@ class RequestListTest {
         2000,
         "CASE WHEN n % 3 = 0 THEN DATE '2026-12-20' + n % 10 END",
         "TIMESTAMPTZ '2026-12-20T01:00:00.123456Z' - n % 7 * interval '1 microsecond'");
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
     var all = ids("true");
     assertThat(everyPart("OPEN", () -> {})).hasSize(2000).containsExactlyInAnyOrderElementsOf(all);
 
@@ -739,7 +771,11 @@ class RequestListTest {
             HistoryEvent.PRACTICE_SUSPENDED,
             HistoryEvent.PRACTICE_SUSPENSION_ENDED,
             HistoryEvent.NEW_REQUESTS_STOPPED,
-            HistoryEvent.NEW_REQUESTS_ALLOWED);
+            HistoryEvent.NEW_REQUESTS_ALLOWED,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_ON,
+            HistoryEvent.PUBLIC_PAGE_SWITCHED_OFF,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_ADDED,
+            HistoryEvent.PUBLIC_PAGE_ADDRESS_REFUSED);
     assertThat(
             Stream.concat(
                 notAboutRequests.map(Enum::name), Stream.of(RequestEvent.values()).map(Enum::name)))
@@ -850,7 +886,10 @@ class RequestListTest {
   void onlyAPracticeAdminSeesWhoOpenedARequest() {
     var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
     var ofStaff = open(id);
-    assertThat(ofStaff.asString()).doesNotContainIgnoringCase("view").doesNotContain("opening");
+    // Only the name of the field that says whether it can be opened again has these letters.
+    assertThat(ofStaff.asString().replace("\"reopening\":", ""))
+        .doesNotContainIgnoringCase("view")
+        .doesNotContain("opening");
     assertThat(ofStaff.jsonPath().getMap("").keySet())
         .isEqualTo(
             ok(postIn(ofAdmin, path(id + "/open"), page(newPage(), admin))).getMap("").keySet());
@@ -1233,8 +1272,11 @@ class RequestListTest {
     } finally {
       helper.asAdministrator(
           "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-              + " transfers.delivery, transfers.file_confirmation,"
+              + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
               + " transfers.request_note, transfers.request_note_deletion,"
+              + " transfers.call_again, transfers.patient_call,"
+              + " transfers.files_asked, transfers.files_blocked, transfers.blocked_file,"
+              + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);

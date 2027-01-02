@@ -57,6 +57,32 @@ limits() {
 }
 answers_with() { [ "$(version_of app.filesacross.com staff)" = "$1" ]; }
 is_current() { [ "$(current)" = "releases/$1" ]; }
+# So that none of ours fires by itself in the middle of a check, whatever time it is. One of them holds the lock of the
+# releases then. Only after the check that they are planned. Disabled ones stay so after a restart, too.
+stop_timers() {
+  box systemctl disable --now filesacross-dispose.timer filesacross-backup.timer filesacross-updates.timer \
+    >"$answer" 2>&1 || problem "the timers can't be stopped"
+  # One that fired before that.
+  box systemctl stop filesacross-dispose.service filesacross-backup.service filesacross-updates.service
+}
+# $@: names of variables with secrets, with | between several. Puts all of them into "known", to look for them. An empty
+# one would be in every line, and look as if all of them were there.
+all_known() {
+  local name value
+  known=""
+  for name; do
+    value=${!name}
+    value=${value#|}
+    case "|$value|" in
+      *"||"*)
+        : >"$answer"
+        problem "nothing to look for: $name is empty, or a part of it"
+        return 1
+        ;;
+    esac
+    known="$known${known:+|}$value"
+  done
+}
 # Starts a release in its own process group, and waits until it has switched.
 start_release() {
   box setsid --wait sh -c 'echo $$ >/tmp/release.pid; exec filesacross-release "$@"' - \
@@ -131,7 +157,10 @@ printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
   EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
-  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming SCAN_RESULTS=invented-scans >"$work/settings"
+  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming \
+  EVIDENCE_ADDRESS=http://127.0.0.1:4566/invented-evidence \
+  RECORDS_ADDRESS=http://127.0.0.1:4566/invented-records \
+  LOCKED_ADDRESS=http://127.0.0.1:4566/invented-locked SCAN_RESULTS=invented-scans >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -163,6 +192,7 @@ part_1() {
   start_server 1
   box sed -i "/filesacross\/postgresql.conf/d" /data/postgresql/postgresql.conf
   check "setup.sh can run again, after it was cut off" box /setup/setup.sh configure
+  stop_timers
   check "the database reads our settings, once" box sh -c \
     '[ "$(grep -c filesacross/postgresql.conf /data/postgresql/postgresql.conf)" = 1 ]'
   check "the units have no mistakes" box systemd-analyze verify /etc/systemd/system/filesacross.service \
@@ -174,6 +204,9 @@ part_1() {
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
+    /etc/systemd/system/filesacross-records.socket /etc/systemd/system/filesacross-records@1.service \
+    /etc/systemd/system/filesacross-downloads.socket /etc/systemd/system/filesacross-downloads@1.service \
+    /etc/systemd/system/filesacross-papers.socket /etc/systemd/system/filesacross-papers@1.service \
     /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
     /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
     /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
@@ -256,6 +289,7 @@ $B" "--help" "1.0.1-$(printf '%040d' 1 | tr 0 A)"; do
 part_2() {
   say "" "Interrupted and broken"
   start_server 2
+  stop_timers
   accepts "a good release" "$A"
   add_certificates
   limits 8 60
@@ -294,8 +328,14 @@ part_2() {
 }
 
 part_3() {
-  say "" "Older releases"
   start_server 3
+  check "the daily deletion is planned for every night, before the backup" box sh -c \
+    '[ "$(systemctl is-enabled filesacross-dispose.timer) $(systemctl is-active filesacross-dispose.timer)" = "enabled active" ] &&
+      systemctl show -p TimersCalendar filesacross-dispose.timer | grep -F "OnCalendar=*-*-* 01:00:00 Australia/Sydney" &&
+      systemctl show -p After --value filesacross-backup.service | grep -w filesacross-dispose.service'
+  stop_timers
+
+  say "" "Older releases"
   accepts "the first release" "$A"
   add_certificates
   accepts "the second" "$B"
@@ -399,10 +439,6 @@ FILESACROSS_LINK_KEY_VERSION=2"
 printf '%s\n' "$link_key" >"$parameters/link-key-1"
 
 say "" "The daily deletion of what was never signed"
-check "it is planned for every night, before the backup" box sh -c \
-  '[ "$(systemctl is-enabled filesacross-dispose.timer) $(systemctl is-active filesacross-dispose.timer)" = "enabled active" ] &&
-    systemctl show -p TimersCalendar filesacross-dispose.timer | grep -F "OnCalendar=*-*-* 01:00:00 Australia/Sydney" &&
-    systemctl show -p After --value filesacross-backup.service | grep -w filesacross-dispose.service'
 check "it waits until an interrupted release is taken back" box sh -c \
   'systemctl show -p After --value filesacross-dispose.service | grep -w filesacross-return.service'
 deletions() { box grep -c "^Deleted unsigned requests: 0\." /var/log/filesacross/release.log; }
@@ -422,15 +458,16 @@ box touch /data/filesacross/restored
 box systemctl start filesacross-dispose
 [ "$(deletions)" = 2 ] && passed "it leaves a restored database alone" || problem "it ran in a restored database"
 box rm /data/filesacross/restored
-passwords="$app_password|$migration_password|$new_app_password|$new_migration_password"
-passwords="$passwords|$disposal_password|$new_disposal_password|$link_key|$new_link_key"
 check_not "its user can't read the folder of the passwords" \
   box runuser -u filesacross -- ls /run/filesacross
-check_not "the passwords are not in the settings of the services" sh -c \
-  "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service filesacross-dispose.service | grep -E '$passwords'"
-check_not "the passwords are on no disk and in no log" sh -c \
-  "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$passwords' ||
-    grep -rlE '$passwords' /etc /opt /var /data /root /home /usr/local /tmp\""
+if all_known app_password migration_password new_app_password new_migration_password disposal_password \
+  new_disposal_password link_key new_link_key; then
+  check_not "the passwords are not in the settings of the services" sh -c \
+    "docker exec '$BOX' systemctl show filesacross.service caddy.service filesacross-secret@server.service filesacross-dispose.service | grep -E '$known'"
+  check_not "the passwords are on no disk and in no log" sh -c \
+    "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
+      grep -rlE '$known' /etc /opt /var /data /root /home /usr/local /tmp\""
+fi
 
 # From inside the group of a service, where its network rules hold for every program.
 asks_from() {
@@ -489,6 +526,7 @@ show_logs
 part_4() {
   say "" "The Super Admin"
   start_server 4
+  stop_timers
   check_not "there is no account without a release" box filesacross-account
   says "and it says why" "no release is installed"
   accepts "a good release" "$A"
@@ -987,6 +1025,166 @@ END
   check_not "nor is a file in the log of its helper" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t upload-one | grep '$file'"
 
+  say "" "The release of files"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-records.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-records/' /tmp/ask-files.py >"$work/ask-records.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-records.py' <"$work/ask-records.py"
+  record_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-records.py; }
+  local sent=0190c1a0-0000-7000-8000-0000000000f6
+  has_copy() { box test -e "/run/invented/records/$sent"; }
+  box mkdir -p -m 1777 /run/invented/incoming /run/invented/records
+  box sh -c "printf Invented >/run/invented/incoming/$sent"
+  check "a file is copied with the keys of the server's own role" \
+    test "$(echo "copy $sent invented 8" | record_one)" = ok
+  check "whole" test "$(box cat "/run/invented/records/$sent")" = Invented
+  check "the server hears that it is there" test "$(echo "find $sent" | record_one)" = "found 8"
+  check "it is deleted" test "$(echo "remove $sent" | record_one)" = ok
+  check_not "and gone" has_copy
+  check "which it hears, too" test "$(echo "find $sent" | record_one)" = missing
+  check "nothing to delete is as good" test "$(echo "remove $sent" | record_one)" = ok
+  check "another file than the scanned one isn't copied" \
+    test "$(echo "copy $sent another 8" | record_one)" = changed
+  check_not "and leaves nothing" has_copy
+  check "one that is gone is missing" \
+    test "$(echo "copy ${sent%6}7 invented 8" | record_one)" = missing
+  box touch /run/invented/copy-breaks
+  check "a copy that breaks after the store said that all is well has failed" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  box rm /run/invented/copy-breaks
+  box touch /run/invented/copy-slow
+  check "a slow one is waited for" test "$(echo "copy $sent invented 8" | record_one)" = ok
+  box rm /run/invented/copy-slow
+  has_locked() { box test -e "/run/invented/locked/$sent"; }
+  box touch /run/invented/copy-breaks
+  check "a file that is blocked stays where it is when the store can't move it" \
+    test "$(echo "lock $sent" | record_one)" = failed
+  check "whole" has_copy
+  box rm /run/invented/copy-breaks
+  check "a file that is blocked is moved" test "$(echo "lock $sent" | record_one)" = ok
+  check "to the store of blocked files" has_locked
+  check_not "out of the store of received files" has_copy
+  check_not "and out of the one where it arrived" box test -e "/run/invented/incoming/$sent"
+  check "the same again is no failure" test "$(echo "lock $sent" | record_one)" = ok
+  check "and it is still there" has_locked
+  check "nobody hears that it is there" test "$(echo "find $sent" | record_one)" = missing
+  check "it is deleted there, too" test "$(echo "remove $sent" | record_one)" = ok
+  check_not "and gone" has_locked
+  box sh -c "printf Invented >/run/invented/incoming/$sent"
+  check "a copy for what follows" test "$(echo "copy $sent invented 8" | record_one)" = ok
+  check "it refuses to read a file" test "$(echo "read $sent" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never an exchanged file" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  check "nor a missing one" test "$(echo "find $sent" | record_one)" = failed
+  check "nor a deleted one" test "$(echo "remove $sent" | record_one)" = failed
+  check "nor one that was moved" test "$(echo "lock $sent" | record_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t record-one | grep -q "Amazon S3 refused: 403 AccessDenied"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|invented-incoming|invented-locked|X-Amz|invented-role-token'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t record-one | grep '$sent'"
+
+  say "" "The download of a received file"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-downloads.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-downloads/' /tmp/ask-files.py >"$work/ask-downloads.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-downloads.py' <"$work/ask-downloads.py"
+  download_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-downloads.py; }
+  # The part above ends with a copy that couldn't be deleted.
+  box rm "/run/invented/records/$sent"
+  check "a file that isn't there is missing" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = missing
+  box sh -c "printf Invented >/run/invented/records/$sent"
+  check "one of another size too" test "$(echo "link $sent 9 7KQ-4TX-1.pdf" | download_one)" = missing
+  signed=$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)
+  check "a whole one gets a signed address" \
+    sh -c "[ '${signed%%\?*}' = 'ok http://127.0.0.1:4566/invented-records/$sent' ]"
+  printf %s "${signed#ok }" | docker exec -i "$BOX" sh -c 'cat >/tmp/signed'
+  check "which gives the file, without any key" \
+    test "$(box sh -c 'curl -sf "$(cat /tmp/signed)"')" = Invented
+  check "and always as something to save" box sh -c \
+    'curl -sf -D - -o /dev/null "$(cat /tmp/signed)" | grep -i "^content-disposition: attachment; filename=\"7KQ-4TX-1.pdf\""'
+  box rm /tmp/signed
+  check "it takes no other name to save it under" \
+    test "$(echo "link $sent 8 Invented.pdf" | download_one)" = failed
+  check "and can't copy" test "$(echo "copy $sent invented 8" | download_one)" = failed
+  check "nor delete" test "$(echo "remove $sent" | download_one)" = failed
+  check "nor can the helper that copies give out an address" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t download-one | grep -q "Amazon S3 refused: 403"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|X-Amz|invented-role-token|7KQ-4TX'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t download-one | grep '$sent'"
+  # Under a name that no other store has.
+  local received=${sent%6}7
+  box sh -c "printf Invented >/run/invented/records/$received"
+  check "the helper of uploads doesn't find a received file" \
+    test "$(echo "find $received" | upload_one)" = missing
+  check "nor give out an address for one" \
+    test "$(echo "link $received 8 7KQ-4TX-1.pdf" | upload_one)" = failed
+  check "nor does the helper of the evidence read one" \
+    test "$(echo "read evidence $received 9" | files_one)" = missing
+  box rm "/run/invented/records/$received"
+
+  say "" "The scan of a form on paper"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-papers.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-papers/' /tmp/ask-files.py >"$work/ask-papers.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-papers.py' <"$work/ask-papers.py"
+  paper_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-papers.py; }
+  local scan=0190c1a0-0000-7000-8000-0000000000f8 kept=0190c1a0-0000-7000-8000-0000000000f9 long sum
+  # The longest one that is ever read, because its program has little memory.
+  long=$((30 * 1024 * 1024))
+  head -c "$long" /dev/urandom >"$work/scan"
+  docker exec -i "$BOX" sh -c "cat >/run/invented/incoming/$scan" <"$work/scan"
+  sum=$(shasum -a 256 "$work/scan" | cut -d ' ' -f 1)
+  came_back() {
+    head -n 1 "$work/paper" | grep -aqx "ok $long" &&
+      tail -c +$((${#long} + 5)) "$work/paper" | cmp - "$work/scan"
+  }
+  check "a scan of 30 MB is summed up, with the keys of the server's own role" \
+    test "$(echo "sum $scan invented" | paper_one)" = "ok $long $sum"
+  check "another one than the checked one is missing" \
+    test "$(echo "sum $scan another" | paper_one)" = missing
+  echo "give incoming $scan invented $long" | paper_one >"$work/paper"
+  check "it is given exactly as it is" came_back
+  check "it isn't kept with another sum" \
+    test "$(echo "keep $scan invented $kept $long ${sum//[0-9]/a}" | paper_one)" = failed
+  check_not "and nothing is there then" box test -e "/run/invented/files/$kept"
+  check "it is kept where the signed forms are" \
+    test "$(echo "keep $scan invented $kept $long $sum" | paper_one)" = ok
+  check "never in the place of another one" \
+    test "$(echo "keep $scan invented $kept $long $sum" | paper_one)" = failed
+  echo "give evidence $kept $sum $long" | paper_one >"$work/paper"
+  check "a kept one is given exactly as it is" came_back
+  check "and can be locked as a signed form" test "$(echo "lock evidence $kept" | files_one)" = ok
+  box sh -c "printf x | dd of=/run/invented/files/$kept bs=1 seek=9 conv=notrunc status=none"
+  check "one that was changed in its store is given to nobody" \
+    test "$(echo "give evidence $kept $sum $long" | paper_one)" = changed
+  check "it can't remove one" test "$(echo "remove evidence $kept" | paper_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a changed file" \
+    test "$(echo "give evidence $kept $sum $long" | paper_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t paper-one | grep -q "Amazon S3 refused: 403"'
+  box rm /run/invented/files-problem
+  check_not "no name, address, sum or file is in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t paper-one |
+      grep -E 'invented-|X-Amz|$scan|$kept|$sum'"
+  box rm "/run/invented/files/$kept" "/run/invented/incoming/$scan"
+  box rm -f "/run/invented/incoming/$sent" "/run/invented/records/$sent"
+
   say "" "The check of files"
   check "only the server can ask for it" box sh -c \
     'for one in scans fetch check; do
@@ -1004,7 +1202,7 @@ END
   is_running() { box systemctl is-active --quiet "$1@*.service"; }
   local good=0190c1a0-0000-7000-8000-0000000000f3 bad=0190c1a0-0000-7000-8000-0000000000f4 record
   # Without anybody to compare a file with, and with an invented person.
-  local most="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60 20000 50000" person
+  local most="PDF,PNG,JPG,TIFF,XML,ZIP 2147483648 5000 3 60 20000 50000 1000000000" person
   person=$(printf 'Zebedee Quillfeather' | base64)
   local limits="$most - - -" comparing="$most $person - 1984-03-09"
   record='<?xml version="1.0"?><record>Invented</record>'
@@ -1077,7 +1275,18 @@ REFUSED NOT_SCANNABLE" ] || return 1
     "$(echo "fetch $good another $size 1000" | ask_one fetch)" = missing
   check "nor one that is gone" test \
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box sh -c "printf %s '$record' >/run/invented/records/0190c1a0-0000-7000-8000-0000000000f9"
+  check "nor one that was received already" test \
+    "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box rm /run/invented/records/0190c1a0-0000-7000-8000-0000000000f9
   check "none of these left anything" nothing_is_left
+  # Four times what the program may hold in memory. What isn't on the disk yet counts for that too.
+  local large=0190c1a0-0000-7000-8000-0000000000f5 large_size=$((256 * 1024 * 1024))
+  box truncate -s "$large_size" "/run/invented/incoming/$large"
+  check "a file much larger than the memory of the program arrives whole" test \
+    "$(echo "fetch $large invented $large_size 1000" | ask_one fetch) $(box stat -c %s "/var/lib/filesacross-check/$large")" = "ok $large_size"
+  box rm "/run/invented/incoming/$large"
+  check "and is taken away again" test "$(echo empty | ask_one fetch)" = ok
 
   # A check that waits for its question, so that one can look around in it.
   echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
@@ -1274,7 +1483,11 @@ REFUSED NOT_SCANNABLE"
   too_much() {
     [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$trap'")" = TOO_MUCH ]
   }
-  WAIT=90 check "it is refused, too" wait_until too_much
+  # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
+  local since=$SECONDS
+  WAIT=330 check "it is refused, too" wait_until too_much
+  say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
+    ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"
   # The server dies between the fetch and the check, or anywhere else.
   box sh -c 'echo invented >/var/lib/filesacross-check/left'
@@ -1314,6 +1527,16 @@ REFUSED NOT_SCANNABLE"
     "$(echo "add 1 $line 12 $one ADDRESS_REVERSED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and one that was confirmed again" test \
     "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
+  check "and a request whose time was over" test \
+    "$(echo "add 1 $line 15 $one REQUEST_EXPIRED $about" | log_one)" = ok
+  check "and a request that was opened again" test \
+    "$(echo "add 1 $line 16 $one REQUEST_REOPENED $about" | log_one)" = ok
+  check "and files that were confirmed" test \
+    "$(echo "add 1 $line 17 $one FILES_CONFIRMED $about" | log_one)" = ok
+  check "and files that nobody confirmed" test \
+    "$(echo "add 1 $line 18 $one FILES_NOT_COLLECTED $about" | log_one)" = ok
+  check "and a file that was blocked, with its mark" test \
+    "$(echo "add 1 $line 19 $one FILE_BLOCKED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -1337,14 +1560,20 @@ add 1 $line 10 $one ADDRESS_STOPPED $about
 add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_EXPIRED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_REOPENED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
+add 1 $line 10 $one FILES_CONFIRMED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one FILES_CONFIRMED $about Invented record.pdf
+add 1 $line 10 $one FILES_NOT_COLLECTED $about Invented Patient
+add 1 $line 10 $one FILE_BLOCKED $about
 add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
 add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 6
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 11
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed
@@ -1369,12 +1598,15 @@ END
   check "nothing of an entry is left" box sh -c '! ls -d /run/filesacross-log-* /run/private/filesacross-log-* 2>/dev/null'
 
   check "no password is left in /run" box sh -c '[ -z "$(ls -A /run/filesacross)" ]'
-  local known="$email|$password|$invited|$joining|$links|$keys$recovery$tokens|$app_password|$migration_password"
-  check_not "the emails, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
-    "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
-      grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
-  check_not "nor are the codes in a log" sh -c \
-    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } | grep -wE '$codes'\""
+  if all_known email password invited joining links keys recovery tokens app_password migration_password; then
+    check_not "the emails, password, links, keys, recovery codes, tokens and passwords are on no disk and in no log" sh -c \
+      "docker exec '$BOX' sh -c \"journalctl --no-pager | grep -E '$known' ||
+        grep -rlE '$known' /etc /opt /var /root /home /usr/local /tmp\""
+  fi
+  if all_known codes; then
+    check_not "nor are the codes in a log" sh -c \
+      "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } | grep -wE '$known'\""
+  fi
 
   say "" "Many at once"
   # Each from another visitor address, as the web proxy tells it.

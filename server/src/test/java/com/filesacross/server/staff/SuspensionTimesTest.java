@@ -19,9 +19,11 @@ import com.filesacross.server.files.LocalFileStore;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
+import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.Sites;
 import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestClock;
@@ -54,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * What a suspension does with what runs: whatever happens at that moment, and which times are
@@ -73,7 +76,9 @@ class SuspensionTimesTest {
   @Inject Deadlines deadlines;
   @Inject CleanUp cleanUp;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject OpenedRequests requests;
+  @Inject SignedPapers papers;
 
   private AuthenticatorApp app;
   private String superAdmin;
@@ -85,6 +90,7 @@ class SuspensionTimesTest {
   /** Both practices have one Request that waits for its signature, prepared now. */
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmptyLater();
     app = helper.account();
     both = practices.add();
@@ -327,6 +333,59 @@ class SuspensionTimesTest {
     return Map.of("from", from, "to", to, "count", count, "signedUntil", signed);
   }
 
+  /**
+   * The same for forms on paper, whose day counts from its beginning. In a form that was signed
+   * both ways, the last signature is the one that the line names.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theTimeToSendOfAPaperIsNotLongerEither(boolean isAlsoOnScreen) {
+    papers.clear();
+    var onPaper = requestOf(both.one());
+    // Nobody is added to a form that somebody signed.
+    if (isAlsoOnScreen) {
+      inPractice(
+          both.one(),
+          connection ->
+              lifecycle.start(
+                  connection,
+                  Actor.person(both.one().practiceAdmin()),
+                  both.one().signingPack(),
+                  List.of(both.other().directoryEntry()),
+                  Status.WAITING_FOR_SIGNATURE));
+    }
+    papers.sign(papers.desk(both.one(), onPaper, staff));
+    var start = clock.instant();
+    // 24 December 2036 in Sydney.
+    var signed = "2036-12-23T13:00:00Z";
+    if (isAlsoOnScreen) {
+      inPractice(
+          both.one(),
+          connection ->
+              lifecycle.change(
+                  connection,
+                  Actor.VISITOR,
+                  UUID.fromString(
+                      one(
+                          "SELECT id FROM transfers.request WHERE status = 'WAITING_FOR_SIGNATURE'"
+                              + " AND practice_id = '"
+                              + both.one().id()
+                              + "'")),
+                  Status.READY_TO_SEND,
+                  null));
+      signed = start.toString();
+    }
+    clock.forward(Duration.ofDays(170));
+    superAdmin = signedInNow();
+    var from = clock.instant().toString();
+    suspendedFor(Duration.ofDays(20));
+    var to = clock.instant().toString();
+    for (var which : List.of("OPEN", "FINISHED")) {
+      assertThat(list(which).getList("endedMeanwhile"))
+          .isEqualTo(List.of(ended(from, to, isAlsoOnScreen ? 2 : 1, signed)));
+    }
+  }
+
   /** Two suspensions soon after each other, and each has let one run out. */
   @Test
   void eachSuspensionHasItsOwnLine() {
@@ -398,7 +457,15 @@ class SuspensionTimesTest {
     postIn(
             session,
             path(both.one(), "requests/" + requestOf(both.one()) + "/withdraw"),
-            Map.of("status", "READY_TO_SEND", "telling", "NOBODY", "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "READY_TO_SEND",
+                "since",
+                helper.sinceOf(requestOf(both.one())),
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     assertThat(one("SELECT count(*) FROM transfers.request WHERE send_by IS NOT NULL"))
@@ -565,7 +632,7 @@ class SuspensionTimesTest {
     clock.stopAt(end.plus(TEN_DAYS).minusMillis(1));
     assertLink(token, "WORKS");
     clock.stopAt(end.plus(TEN_DAYS));
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
     assertThat(one("SELECT expires_at::text FROM core.access_grant WHERE purpose = 'UPLOAD'"))
         .isEqualTo(stored);
   }
@@ -577,13 +644,13 @@ class SuspensionTimesTest {
     emails.sendDue();
     var token = tokenInTheEmail();
     clock.forward(Duration.ofDays(60));
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
     superAdmin = signedInNow();
     suspended();
     assertLink(token, "ON_HOLD");
     clock.forward(TEN_DAYS);
     end();
-    assertLink(token, "ENDED");
+    assertLink(token, "EXPIRED");
   }
 
   /** It is locked until Staff unlock it, and the list still says so in the days that were added. */
@@ -653,6 +720,8 @@ class SuspensionTimesTest {
     // The stored end was five days before.
     clock.forward(Duration.ofDays(50));
     cleanUp();
+    // The practice hears that the time is nearly over, before the code is asked for.
+    emails.sendDue();
     var opened = opened(token);
     opened.call("GET", "", null).then().statusCode(200);
     clock.forward(Duration.ofMinutes(50));
@@ -695,18 +764,32 @@ class SuspensionTimesTest {
     sendings.runDue();
     assertThat(stateOf(both.other())).isEqualTo("SENT");
     suspended();
-    SentEmails.clear();
-    emails.sendDue();
-    assertThat(SentEmails.all())
-        .singleElement()
-        .satisfies(email -> assertThat(email.to()).isEqualTo(to));
+    assertOneLeavesTo(to, both.other());
     end();
-    clock.forward(Duration.ofMinutes(15));
+    assertOneLeavesTo(address, both.one());
+  }
+
+  /** And the Patient of this practice hears that it was sent. Nobody else gets anything. */
+  private void assertOneLeavesTo(String address, Practice practice) {
     SentEmails.clear();
-    emails.sendDue();
-    assertThat(SentEmails.all())
+    for (var look = 0; look < 2; look++) {
+      clock.forward(PersonEmails.LOOK_AGAIN);
+      emails.sendDue();
+    }
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> assertThat(email.to()).isEqualTo(address));
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email ->
+            assertThat(email.to())
+                .isEqualTo(
+                    helper
+                        .asAdministrator(
+                            "SELECT patient_email FROM transfers.signing_pack WHERE id = '%s'"
+                                .formatted(practice.signingPack()))
+                        .getFirst()));
   }
 
   /** What a practice added to the shared list, and the address that it confirmed, stay for all. */
@@ -916,7 +999,7 @@ class SuspensionTimesTest {
 
   /** The end of the link that is shown, and that counts, has the days of the suspension. */
   @ParameterizedTest
-  @CsvSource({"5, WORKS", "10, ENDED"})
+  @CsvSource({"5, WORKS", "10, EXPIRED"})
   void resumeCountsWithTheDaysOfTheSuspension(int daysAfter, String state) {
     answer(openedRequest(), "NEEDS_HELP", UUID.randomUUID()).then().statusCode(200);
     var stored = Instant.parse(page().getString("resume.until"));
@@ -1056,6 +1139,8 @@ class SuspensionTimesTest {
                       Map.of(
                           "status",
                           "WAITING_FOR_SIGNATURE",
+                          "since",
+                          helper.sinceOf(requestOf(practice)),
                           "telling",
                           "NOBODY",
                           "pressedBy",
@@ -1276,6 +1361,10 @@ class SuspensionTimesTest {
                 both.one().id(),
                 both.one().practiceAdmin(),
                 clock.instant()));
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator(
+        "ANALYZE transfers.directory_entry, transfers.request, core.access_grant,"
+            + " core.link_visit, core.access_code");
     // The forms that the two practices had open anyway aren't counted.
     var live =
         "SELECT count(*) FROM core.access_grant WHERE purpose = 'SIGN_ON_TABLET'"

@@ -6,6 +6,7 @@ import { News } from '../../shared/News';
 import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { usePlaceText } from '../../shared/usePlaceText';
 import { otherName } from './form';
 
 interface ChosenOldPracticesProps {
@@ -26,8 +27,7 @@ export function ChosenOldPractices(props: ChosenOldPracticesProps) {
   const [removed, setRemoved] = useState<{ place: string; times: number }>();
   // The Record is here already, so the form doesn't name them.
   const complete = requests.filter(({ status }) => status === 'COMPLETE');
-  const placeOf = ({ name, suburb, state }: OldPractice) =>
-    t('directory.place', { name, suburb, state });
+  const placeOf = usePlaceText();
   return (
     <section className="grid gap-3">
       <h2 className="font-bold">{t('request.oldPractices')}</h2>

@@ -30,9 +30,11 @@ import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 
 /**
@@ -112,6 +114,10 @@ public class Sendings {
         WHAT,
         connection -> {
           PracticeLock.hold(connection, clock, who, action);
+          // Also for one whose Patient only wrote which Old Practice it is, which has no entry.
+          if (RequestRows.isFromWebsite(connection, request)) {
+            return new SendingResult.NotChecked();
+          }
           var found = hold(connection, request);
           // The time of the session can have ended in the wait.
           PracticeLock.check(connection, clock, who, action);
@@ -175,11 +181,46 @@ public class Sendings {
     return status == Status.READY_TO_SEND ? Action.SEND_REQUEST : Action.SEND_REQUEST_AGAIN;
   }
 
-  private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
-    var most = SettingValues.count(connection, Setting.SENDINGS_PER_DAY);
-    return History.nthLast(connection, request, List.of(HistoryEvent.SENDING_STARTED), most)
+  /** The later end of both limits: of pressing, which stops programs, and of what has left. */
+  Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
+    var pressed =
+        History.nthLast(
+            connection,
+            request,
+            List.of(HistoryEvent.SENDING_STARTED),
+            SettingValues.count(connection, Setting.SENDINGS_PER_DAY));
+    var left =
+        nthLastSent(connection, request, SettingValues.count(connection, Setting.SENT_PER_DAY));
+    return Stream.of(pressed, left)
+        .flatMap(Optional::stream)
+        .max(Comparator.naturalOrder())
         .map(last -> last.plus(DAY))
         .filter(next -> clock.instant().isBefore(next));
+  }
+
+  /**
+   * Whatever it was sent for: first, to another address, after an answer, or opened again. One
+   * whose email was removed before it left, or that the provider never tried, doesn't count. One
+   * that failed does, because it can have arrived all the same.
+   */
+  private static Optional<Instant> nthLastSent(Connection connection, UUID request, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT s.sent_at FROM transfers.request_sending s
+              JOIN core.email e ON e.grant_id = s.grant_id AND e.template = 'REQUEST'
+            WHERE s.request_id = ? AND e.report IS DISTINCT FROM 'NOT_TRIED'
+            ORDER BY s.sent_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, request);
+      question.setInt(2, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
   }
 
   /**
@@ -196,6 +237,9 @@ public class Sendings {
         WHAT,
         connection -> {
           PracticeLock.hold(connection, clock, who, Action.UNDO_SENDING);
+          if (RequestRows.isFromWebsite(connection, request)) {
+            return new SendingResult.ChangedMeanwhile();
+          }
           var found = hold(connection, request);
           PracticeLock.check(connection, clock, who, Action.UNDO_SENDING);
           if (found.isEmpty()) {
@@ -348,16 +392,32 @@ public class Sendings {
       lifecycle.stopSending(connection, request, why);
       return;
     }
-    lifecycle.change(connection, Actor.JOB, request, Status.SENT, null);
+    leave(connection, Actor.JOB, now.by(), request, moment);
+  }
+
+  /**
+   * It goes to the Old Practice now, with a new link that works for the whole time. Whoever asks
+   * holds everything, and has asked every condition.
+   *
+   * @param by whose link it is
+   */
+  void leave(Connection connection, Actor actor, UUID by, UUID request, Instant moment)
+      throws SQLException {
+    lifecycle.change(connection, actor, request, Status.SENT, null);
+    var until = endOfLink(connection, moment);
+    var grant = links.make(connection, request, by, until, RequestRows.markOf(connection, request));
+    emails.add(connection, request, grant, until);
+    BlockedRows.noteAsked(connection, request);
+  }
+
+  /** When a link ends that is made at this moment. */
+  static Instant endOfLink(Connection connection, Instant moment) throws SQLException {
     // The practice may have chosen more than the Super Admin allows since then.
     var days =
         Math.min(
             SettingValues.period(connection, Setting.UPLOAD_LINK).getDays(),
             SettingValues.period(connection, Setting.LONGEST_LINK).getDays());
-    var until = TimeZones.after(connection, moment, Period.ofDays(days));
-    var grant =
-        links.make(connection, request, now.by(), until, RequestRows.markOf(connection, request));
-    emails.add(connection, request, grant, until);
+    return TimeZones.after(connection, moment, Period.ofDays(days));
   }
 
   /** Null when nothing is in the way. */
@@ -401,7 +461,7 @@ public class Sendings {
    * @param next when it is tried. Later than that, after a try that failed
    * @param sentTo where it went the last time, or null. As with the next two
    */
-  private record Held(
+  record Held(
       UUID entry,
       UUID pack,
       Status status,
@@ -432,7 +492,7 @@ public class Sendings {
   }
 
   /** With its entry of the Directory and its pack. The practice is held already. */
-  private static Optional<Held> hold(Connection connection, UUID request) throws SQLException {
+  static Optional<Held> hold(Connection connection, UUID request) throws SQLException {
     var entry = RequestRows.entryOf(connection, request);
     if (entry.isEmpty()) {
       return Optional.empty();

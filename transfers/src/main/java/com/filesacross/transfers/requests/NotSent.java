@@ -1,6 +1,8 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.gate.Decision;
+import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * Why a Request can't be sent, or wasn't after somebody had pressed "Send". Everything in {@link
@@ -33,6 +35,16 @@ public enum NotSent {
 
   static NotSent of(MissingForSending missing) {
     return valueOf(missing.name());
+  }
+
+  /**
+   * Everything that is missing, what to do first at the beginning. What the gate says is about the
+   * practice, and comes last, because it can take days.
+   */
+  static List<NotSent> all(SendingConditions conditions, Decision decision) {
+    var refused = of(decision);
+    return Stream.concat(conditions.missing().stream().map(NotSent::of), Stream.ofNullable(refused))
+        .toList();
   }
 
   /** Why the gate says no, or null when it doesn't. */

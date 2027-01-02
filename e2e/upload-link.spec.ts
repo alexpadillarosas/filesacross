@@ -3,17 +3,26 @@
  * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7). Staff
  * can withdraw it at any time until then (Story 3.8).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible, setting } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, expectOnlyRefusals, inDatabase, inEmailTo, secret, STAFF } from './steps';
+import {
+  expectHeading,
+  expectOnlyRefusals,
+  inDatabase,
+  inEmailTo,
+  secret,
+  STAFF,
+  openAfresh,
+} from './steps';
 import {
   CODE,
   codeFor,
   emailLeft,
+  endTime,
   enter,
   newReference,
   newSent,
@@ -22,6 +31,7 @@ import {
   TYPING,
   VISITOR,
 } from './uploads';
+import { test } from './test';
 
 /** The page for a Reference. */
 const ASKING = 'Received a request for records?';
@@ -353,7 +363,7 @@ for (const mode of MODES) {
       await signInAs(clinic.context, staff);
       await clinic.page.goto(`${STAFF}/requests/${sent.request}`);
       await expect(
-        clinic.page.getByText('The PDF of the signed form was given to the old practice.'),
+        clinic.page.getByText('The signed form was given to the old practice.'),
       ).toBeVisible();
       expect(clinic.mistakes).toEqual([]);
       await clinic.context.close();
@@ -370,7 +380,7 @@ for (const mode of MODES) {
         const shown = (await answer.json()) as object;
         await route.fulfill({
           response: answer,
-          json: { ...shown, form: null, formState: 'NOT_NOW' },
+          json: { ...shown, form: undefined, formState: 'NOT_NOW' },
         });
       });
       await button(page, 'Try again').press('Enter');
@@ -647,12 +657,17 @@ for (const mode of MODES) {
     const staff = newPerson(practice, `Ugo ${label}`, 'STAFF');
     const closed = await newSent(browser, practice.id, staff, `Shut ${label}`);
     const locked = await newSent(browser, practice.id, staff, `Stuck ${label}`);
+    const over = await newSent(browser, practice.id, staff, `Late ${label}`);
+    endTime(over);
     inDatabase(
       `UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '${closed.request}';` +
         ` UPDATE core.access_grant SET locked_at = now() WHERE id = '${locked.grant}'`,
     );
     const seen: string[] = [];
-    for (const reference of [newReference(), closed.reference, locked.reference]) {
+    for (const reference of [
+      newReference(),
+      ...[closed, locked, over].map((one) => one.reference),
+    ]) {
       inDatabase('DELETE FROM core.network_try');
       const { context, page, mistakes } = await open(browser, mode);
       const all: unknown[] = [];
@@ -676,13 +691,14 @@ for (const mode of MODES) {
       await button(page, 'Send another code').press('Enter');
       await expect(page.getByText("we've sent another code", { exact: false })).toBeVisible();
       await look();
-      await expectNowhere(page, practice.name, PHONE, closed.patient, locked.patient);
+      await expectNowhere(page, practice.name, PHONE, closed.patient, locked.patient, over.patient);
       seen.push(JSON.stringify(all).replaceAll(reference, 'REFERENCE'));
       expect(mistakes).toEqual([]);
       await context.close();
     }
     expect(seen[1]).toBe(seen[0]);
     expect(seen[2]).toBe(seen[0]);
+    expect(seen[3]).toBe(seen[0]);
   });
 
   /** HELP, REFUSE, REASON, RESUME and RESUME_REFUSED, with an answer that was lost on its way back. */
@@ -820,7 +836,7 @@ for (const mode of MODES) {
 
   /** CLOSE of Story 3.8. The reason stays with the practice. */
   test(`Staff close a sent Request with a reason in ${mode}`, async ({ browser }, { project }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const label = `${project.name} ${mode}`;
     const practice = newPractice(`Closing ${label} Clinic`);
     checkCompletely(practice, newPerson(practice, `Zita ${label}`, 'PRACTICE_ADMIN'));
@@ -858,6 +874,69 @@ for (const mode of MODES) {
     const email = await inEmailTo(sent.address, new RegExp(`^([^]*\nSubject: ${subject}\n[^]*)$`));
     expect(email).not.toContain(why);
     expect(email).not.toContain(sent.patient);
+
+    await test.step('the page says what is in the way of opening it again', async () => {
+      const inTheWay = async (words: RegExp) => {
+        await desk.reload();
+        await expect(
+          desk.getByRole('heading', { name: "This Request can't be opened again" }),
+        ).toBeVisible();
+        await expect(desk.getByText(words)).toBeVisible();
+        await expect(button(desk, 'Open it again')).toHaveCount(0);
+        await expectScreen(desk, 'Request', mode);
+      };
+      const one = `WHERE id = '${sent.request}'`;
+      inDatabase(`UPDATE transfers.request SET send_by = now() - interval '1 minute' ${one}`);
+      await inTheWay(/^Its signature is too old\./);
+      inDatabase(
+        `UPDATE transfers.request SET send_by = now() + interval '90 days' ${one};` +
+          ' INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,' +
+          ' created_at, practice_id) SELECT gen_random_uuid(), pack_id, entry_id,' +
+          " reverse(reference), 'WAITING_FOR_SIGNATURE', now(), now(), practice_id" +
+          ` FROM transfers.request ${one}`,
+      );
+      await inTheWay(/^The same form has another Request to this Old Practice/);
+      await expect(desk.getByRole('link', { name: /^Open the Request / })).toBeVisible();
+      inDatabase(
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN'" +
+          ` WHERE pack_id = '${sent.pack}' AND id <> '${sent.request}'`,
+      );
+    });
+
+    await test.step('they open it again, which brings the old link back to nobody', async () => {
+      inDatabase(
+        'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+          ` SELECT '${sent.pack}', '${practice.id}', 'RECORDED', 'PHOTO_ID_IN_PERSON', id, now()` +
+          ` FROM core.person WHERE email = '${staff.email}'`,
+      );
+      await desk.reload();
+      const title = desk.getByRole('heading', { name: 'Open this Request again' });
+      await expect(title).toBeVisible();
+      await expect(desk.getByText('Opening it sends nothing.', { exact: false })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await button(desk, 'Open it again').press('Enter');
+      await expect(desk.getByText('This Request is open again. Nothing was sent.')).toBeFocused();
+      await expect(title).toHaveCount(0);
+      await expect(
+        desk.getByText('The Request was opened again. Its status is now: Ready to send.'),
+      ).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await openAfresh(page, sent.link);
+      await expectHeading(page, "This link doesn't work any more");
+    });
+
+    await test.step('once it is sent again, only the new link works', async () => {
+      await button(desk, 'Send the Request').press('Enter');
+      await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
+      const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      await openAfresh(page, sent.link);
+      await expectHeading(page, "This link doesn't work any more");
+      await page.goto(link);
+      await expectHeading(page, `${practice.name} is asking for a patient's records`);
+    });
 
     expect(visitor.mistakes).toEqual([]);
     // The reason that was missing first.
@@ -987,6 +1066,95 @@ for (const mode of MODES) {
     await clinic.context.close();
   });
 
+  /** LIST_SOON, EXTEND, LAST_PRESS, LONGEST and ENDED_PAGE of Story 5.3. */
+  test(`Staff give a link more time, and it ends in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Longer ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Nia ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ove ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Longer ${label}`);
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    const title = 'How long the link works';
+    const extend = desk.getByRole('button', { name: /^Extend until \d/ });
+    /** As if it had been sent so many days ago, and worked for so many more. */
+    const age = (since: number, left: number) => {
+      inDatabase(
+        'SET session_replication_role = replica; UPDATE core.access_grant SET' +
+          ` made_at = now() - interval '${String(since)} days',` +
+          ` expires_at = now() + interval '${String(left)} days' WHERE id = '${sent.grant}'`,
+      );
+    };
+    age(55, 5);
+
+    await test.step('the list shows its day, and its page makes it longer', async () => {
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests`);
+      await expect(desk.getByText(/^The link ends on \d/)).toBeVisible();
+      await expectScreen(desk, 'All requests', mode);
+      await expectAccessibleOnPhone(desk);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByRole('heading', { name: title })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      const day = ((await extend.textContent()) ?? '').replace('Extend until ', '');
+      await extend.press('Enter');
+      await expect(
+        desk.getByText(`The link works until ${day} now.`, { exact: false }),
+      ).toBeFocused();
+      await expect(extend).not.toHaveText(`Extend until ${day}`);
+      await expectScreen(desk, 'Request', mode);
+      await desk.goto(`${STAFF}/requests`);
+      await expect(desk.getByText('Wanted', { exact: false }).first()).toBeVisible();
+      await expect(desk.getByText(/^The link ends on/)).toHaveCount(0);
+    });
+
+    await test.step('the old practice uses the same link', async () => {
+      await enter(page, sent);
+      await expectNowhere(page, 'Extend', title);
+    });
+
+    await test.step('the last time says so, and then it is as long as it can be', async () => {
+      age(145, 20);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByText('After that, nobody can extend it again.')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await extend.press('Enter');
+      await expect(desk.getByText(/^This link can't work any longer\./)).toBeVisible();
+      await expect(extend).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('when its time is over, everybody sees that', async () => {
+      endTime(sent, 180);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      // The job of every hour can come first, and then it is closed already.
+      await expect(
+        desk
+          .getByText(/^The link's time is over\. This Request closes/)
+          .or(desk.getByText('Closed: the link for the Old Practice expired', { exact: true })),
+      ).toBeVisible();
+      await expect(extend).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await page.goto(sent.link);
+      await expectScreen(page, 'This request has ended', mode);
+      await expect(page.getByText('The time to send these records is over.')).toBeVisible();
+      await expect(page.getByText(PHONE, { exact: false })).toBeVisible();
+      await expectNowhere(page, sent.patient);
+      await expectAccessibleOnPhone(page);
+    });
+
+    // What the page asked while its time ended.
+    expectOnlyRefusals([...visitor.mistakes, ...clinic.mistakes]);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
   /** WITHDRAW, PAGE_OPEN and REOPEN of Story 3.8. */
   test(`Staff withdraw a Request that is open in ${mode}`, async ({ browser }, { project }) => {
     test.setTimeout(240_000);
@@ -1056,6 +1224,10 @@ for (const mode of MODES) {
         desk.getByText("The Request is withdrawn. Its link doesn't work any more."),
       ).toBeFocused();
       await expect(desk.getByText('Closed: the permission was withdrawn').first()).toBeVisible();
+      const cannot = desk.getByRole('heading', { name: "This Request can't be opened again" });
+      await expect(cannot).toBeVisible();
+      await expect(button(desk, 'Open it again')).toHaveCount(0);
+      await expect(desk.getByRole('link', { name: 'Prepare a new Request' })).toBeVisible();
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);
     });
@@ -1074,8 +1246,7 @@ for (const mode of MODES) {
     await test.step('the link says the same, also in another browser', async () => {
       const another = await open(browser, mode);
       for (const one of [page, another.page]) {
-        await one.goto('about:blank');
-        await one.goto(sent.link);
+        await openAfresh(one, sent.link);
         await expectHeading(one, 'This request has ended');
         await expect(one.getByRole('button')).toHaveCount(0);
       }
