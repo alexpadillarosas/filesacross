@@ -41,7 +41,7 @@ public class NeedsYou {
   /**
    * A person can have it open in two windows. They are apart from those of the list and the Map.
    */
-  private final RunningTries<UUID> ofPerson = new RunningTries<>(2);
+  private final RunningTries<UUID> ofPerson = new RunningTries<>(2000);
 
   private final ReadingPlaces places;
   private final Transactions transactions;
@@ -100,7 +100,7 @@ public class NeedsYou {
         .thenComparing(
             task -> isComing(task, today) ? task.appointment() : null,
             Comparator.nullsLast(Comparator.naturalOrder()))
-        .thenComparing(Task::id);
+        .thenComparing(Task::since);
   }
 
   private static boolean isComing(Task task, LocalDate today) {

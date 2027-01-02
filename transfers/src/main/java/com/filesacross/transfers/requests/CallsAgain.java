@@ -107,7 +107,7 @@ public class CallsAgain {
     var viewer = Viewer.of(connection, gate, who, clock.instant());
     var needs = RequestRows.withIds(connection, viewer, List.of(request)).get(request).needs();
     var now = needs.version(keys, request, about);
-    if (now == null) {
+    if (now == null || !now.equals(version)) {
       return new CallAgainResult.ChangedMeanwhile();
     }
     var before = needs.until(about);
@@ -122,7 +122,7 @@ public class CallsAgain {
       return new CallAgainResult.DayWrong(wrong, first, last);
     }
     var wait = waitUntil(connection, request);
-    if (wait.isPresent()) {
+    if (wait.isPresent() && version == null) {
       return new CallAgainResult.Limit(wait.get());
     }
     save(connection, request, about, typed.day(), needs.keys(about));

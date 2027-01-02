@@ -147,7 +147,7 @@ final class ChangeRows {
                 + """
                 WHERE c.state = 'PENDING' AND c.second_by IS NULL
                   AND NOT e.needs_approval AND e.same_as IS NULL AND NOT e.is_rejected
-                  AND NOT transfers.is_same_person(c.proposed_by, ?)
+                  AND c.proposed_by <> ?
                 ORDER BY c.proposed_at, c.id\
                 """)) {
       question.setObject(1, person);

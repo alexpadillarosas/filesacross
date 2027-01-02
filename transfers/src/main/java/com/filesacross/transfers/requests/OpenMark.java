@@ -46,6 +46,7 @@ public record OpenMark(String value, Duration askAgain) {
               old.sameAs(),
               old.isRejected(),
               one.namedAs() == null ? null : one.namedAs().name(),
+              one.status(),
               one.since(),
               one.days(),
               one.appointment(),
@@ -56,7 +57,6 @@ public record OpenMark(String value, Duration askAgain) {
               one.isTwice(),
               // The Map doesn't show these seven, so it loads once more than it has to.
               one.hasNotes(),
-              one.addressNews(),
               one.isToSendAgain(),
               one.pausedUntil(),
               one.askedOn(),
