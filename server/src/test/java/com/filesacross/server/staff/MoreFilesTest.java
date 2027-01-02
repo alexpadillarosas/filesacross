@@ -675,7 +675,7 @@ class MoreFilesTest {
                 "since",
                 helper.sinceOf(other),
                 "telling",
-                "NOBODY",
+                "EMAIL",
                 "pressedBy",
                 all.admin().email(),
                 "choice",
