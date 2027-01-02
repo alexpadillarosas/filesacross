@@ -598,6 +598,8 @@ class DisposalTest {
   /** DELETE: an email told the Patient of its end, came back, and became a call (Story 5.9). */
   @Test
   void aRequestWithMessagesToThePatientGoesToo() {
+    // Before that, nothing could be emailed.
+    practices.checkCompletely(both.one(), "0255501199");
     closeWithWords();
     emails.sendDue();
     ways.report(
