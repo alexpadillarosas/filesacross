@@ -46,7 +46,14 @@ class RequestEmailTest {
 
   private static Letter letter(
       String practice, boolean isUrgent, boolean isUsbRefused, EmailText text) {
-    var values = RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused);
+    return letter(practice, isUrgent, isUsbRefused, text, "so-far.first");
+  }
+
+  private static Letter letter(
+      String practice, boolean isUrgent, boolean isUsbRefused, EmailText text, String soFar) {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.putAll(RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused));
+    values.put(Field.SO_FAR, RequestEmails.WORDS.line(soFar));
     return Wordings.example(Template.REQUEST, values, text);
   }
 
@@ -85,6 +92,26 @@ class RequestEmailTest {
             Thank you,
             Invented Harbour Practice\
             """);
+  }
+
+  /** FR-26: only its first sentence is another one, and it never says what is missing. */
+  @Test
+  void theOneThatAsksForMoreFilesReadsAsAgreed() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST);
+    var first = letter("Invented Harbour Practice", true, true, standard);
+    var more = letter("Invented Harbour Practice", true, true, standard, "so-far.more");
+    assertThat(more.subject()).isEqualTo(first.subject());
+    assertThat(more.body())
+        .isEqualTo(
+            first
+                .body()
+                .replace(
+                    "A patient who has moved to our practice has asked for their records to be sent"
+                        + " to us. Their signed request is ready for you to view:",
+                    "We need more files for our signed request for a patient's records. What we need"
+                        + " is on the page behind this link:"))
+        .isNotEqualTo(first.body());
+    assertOnlyOurs(more, "Invented Harbour Practice");
   }
 
   /** USB_OFF: a practice that takes them has no word about them in it. */
@@ -181,10 +208,8 @@ class RequestEmailTest {
             Field.REFERENCE,
             Field.URGENT,
             Field.USB,
+            Field.SO_FAR,
             Field.UPLOAD_LINK);
-    if (template == Template.REQUEST_REMINDER) {
-      fields.add(Field.SO_FAR);
-    }
     assertThat(template.fields()).isEqualTo(fields);
   }
 
@@ -218,7 +243,18 @@ class RequestEmailTest {
         "so-far.taken-back | You sent files for our signed request for a patient's records and then"
             + " took them back, so we don't have them. Please send us the record with this link.",
         "so-far.asked | You asked us to remind you of our signed request for a patient's records. You"
-            + " can upload the record with this link, and you can wait until any fee is paid."
+            + " can upload the record with this link, and you can wait until any fee is paid.",
+        "so-far.more-sent | We asked you for more files for our signed request for a patient's"
+            + " records, and our message hasn't been opened yet. What we need is on the page behind"
+            + " this link.",
+        "so-far.more-opened | You have opened our message about more files for a patient's records."
+            + " You can upload them with this link.",
+        "so-far.more-asked | You asked us to remind you that we need more files for a patient's"
+            + " records. You can upload them with this link.",
+        "so-far.more-returned | You sent more files for a patient's records, but we don't have them."
+            + " The page behind this link shows you why. Please send those files again.",
+        "so-far.more-taken-back | You sent more files for a patient's records and then took them"
+            + " back, so we don't have them. What we need is on the page behind this link."
       },
       quoteCharacter = '`')
   void theReminderReadsAsAgreed(String soFar, String sentence) {

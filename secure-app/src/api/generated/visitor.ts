@@ -816,6 +816,10 @@ export interface components {
             reason?: string;
             press: components["schemas"]["UUID"];
         };
+        AskedFiles: {
+            message: string;
+            at: components["schemas"]["Instant"];
+        };
         AskingPractice: {
             name: string;
             phone: string;
@@ -955,6 +959,7 @@ export interface components {
             helper?: string;
             signer?: components["schemas"]["SentSigner"];
             form?: components["schemas"]["SentForm"];
+            asked?: components["schemas"]["AskedFiles"];
             uploads: boolean;
         };
         /**

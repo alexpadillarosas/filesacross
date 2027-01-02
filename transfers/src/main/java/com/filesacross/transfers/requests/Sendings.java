@@ -182,7 +182,7 @@ public class Sendings {
   }
 
   /** The later end of both limits: of pressing, which stops programs, and of what has left. */
-  private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
+  Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
     var pressed =
         History.nthLast(
             connection,
@@ -392,16 +392,31 @@ public class Sendings {
       lifecycle.stopSending(connection, request, why);
       return;
     }
-    lifecycle.change(connection, Actor.JOB, request, Status.SENT, null);
+    leave(connection, Actor.JOB, now.by(), request, moment);
+  }
+
+  /**
+   * It goes to the Old Practice now, with a new link that works for the whole time. Whoever asks
+   * holds everything, and has asked every condition.
+   *
+   * @param by whose link it is
+   */
+  void leave(Connection connection, Actor actor, UUID by, UUID request, Instant moment)
+      throws SQLException {
+    lifecycle.change(connection, actor, request, Status.SENT, null);
+    var until = endOfLink(connection, moment);
+    var grant = links.make(connection, request, by, until, RequestRows.markOf(connection, request));
+    emails.add(connection, request, grant, until);
+  }
+
+  /** When a link ends that is made at this moment. */
+  static Instant endOfLink(Connection connection, Instant moment) throws SQLException {
     // The practice may have chosen more than the Super Admin allows since then.
     var days =
         Math.min(
             SettingValues.period(connection, Setting.UPLOAD_LINK).getDays(),
             SettingValues.period(connection, Setting.LONGEST_LINK).getDays());
-    var until = TimeZones.after(connection, moment, Period.ofDays(days));
-    var grant =
-        links.make(connection, request, now.by(), until, RequestRows.markOf(connection, request));
-    emails.add(connection, request, grant, until);
+    return TimeZones.after(connection, moment, Period.ofDays(days));
   }
 
   /** Null when nothing is in the way. */
@@ -445,7 +460,7 @@ public class Sendings {
    * @param next when it is tried. Later than that, after a try that failed
    * @param sentTo where it went the last time, or null. As with the next two
    */
-  private record Held(
+  record Held(
       UUID entry,
       UUID pack,
       Status status,
@@ -476,7 +491,7 @@ public class Sendings {
   }
 
   /** With its entry of the Directory and its pack. The practice is held already. */
-  private static Optional<Held> hold(Connection connection, UUID request) throws SQLException {
+  static Optional<Held> hold(Connection connection, UUID request) throws SQLException {
     var entry = RequestRows.entryOf(connection, request);
     if (entry.isEmpty()) {
       return Optional.empty();

@@ -60,6 +60,7 @@ public enum Template {
           Field.REFERENCE,
           Field.URGENT,
           Field.USB,
+          Field.SO_FAR,
           Field.UPLOAD_LINK)),
   /** To the same business, while it hasn't answered. It has the same link again. */
   REQUEST_REMINDER(

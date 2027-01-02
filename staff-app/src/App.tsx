@@ -31,6 +31,7 @@ import { ChangeList } from './features/practice-changes/ChangeList';
 import { VisitList } from './features/practice-help/VisitList';
 import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
 import { forgetMap, forgetPanel, forgetPanelOfOthers } from './features/map/keptMap';
+import { CALLS, EVERYTHING, forgetTask } from './features/needs-you/keptTask';
 import { forgetPlace } from './features/requests/keptPlace';
 import { forgetSearch, keepSearchOnlyOf } from './features/requests/keptSearch';
 import { ChangePassword } from './features/security/ChangePassword';
@@ -53,7 +54,7 @@ import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
 import { RequestMapPage } from './RequestMapPage';
 import { PublicPageOfPractice } from './PublicPageOfPractice';
-import { AllRequests, OneRequest } from './Requests';
+import { AllRequests, NeedsYouPage, OneRequest } from './Requests';
 import { Stops } from './Stops';
 import { LINK } from './shared/link';
 import { MainButton } from './shared/MainButton';
@@ -85,6 +86,8 @@ export function App() {
       <Route path="/prepare/:pack" element={<Start screen="prepare" />} />
       <Route path="/prepare/:pack/corrected" element={<Start screen="corrected" />} />
       <Route path="/prepare/:pack/another" element={<Start screen="another" />} />
+      <Route path={EVERYTHING} element={<Start screen="needs-you" />} />
+      <Route path={CALLS} element={<Start screen="needs-calls" />} />
       <Route path="/map" element={<Start screen="map" />} />
       <Route path="/map/:request" element={<Start screen="map" />} />
       <Route path="/map/old-practice/:entry" element={<Start screen="map" />} />
@@ -130,6 +133,8 @@ type ScreenName =
   | 'prepare'
   | 'corrected'
   | 'another'
+  | 'needs-you'
+  | 'needs-calls'
   | 'map'
   | 'requests'
   | 'finished'
@@ -173,6 +178,14 @@ function Start({ screen }: { screen: ScreenName }) {
       forgetPlace();
     }
   }, [isPlaceKept]);
+  // A task leads to a Request, its form or an Old Practice, and from there back to the same list.
+  const isTaskKept =
+    isAtRequest || (!isSignedOut && ['needs-you', 'needs-calls', 'directory'].includes(screen));
+  useEffect(() => {
+    if (!isTaskKept) {
+      forgetTask();
+    }
+  }, [isTaskKept]);
   // A new Request can begin at the Map, and the form leads back to it.
   const isMapKept = isPlaceKept || (!isSignedOut && screen === 'prepare');
   useEffect(() => {
@@ -498,6 +511,19 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           />
         );
       }
+      if ((screen === 'needs-you' || screen === 'needs-calls') && practice && found.email) {
+        return (
+          <NeedsYouPage
+            // As above.
+            key={`${practice} ${found.email}`}
+            isCalls={screen === 'needs-calls'}
+            practice={practice}
+            email={found.email}
+            status={status}
+            onSessionChanged={checkAgain}
+          />
+        );
+      }
       if (screen === 'map' && practice && found.email) {
         return (
           <RequestMapPage
@@ -620,6 +646,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           {practice && (
             <>
               <NoNewRequests />
+              <Link to={EVERYTHING} className={LINK}>
+                {t('needsYou.title')}
+              </Link>
               <Link to="/map" className={LINK}>
                 {t('map.title')}
               </Link>

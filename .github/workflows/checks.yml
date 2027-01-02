@@ -24,32 +24,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: corretto
-          java-version: '25'
-          cache: maven
-          # As above: these build the whole package, and the quicker jobs need less.
-          cache-dependency-path: |
-            **/pom.xml
-            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit
       # The versions that belong to the locked Playwright.
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - name: many times
+      - run: npx playwright install --with-deps webkit
+      - name: many page loads
         run: |
-          (while :; do ./check.sh java-format api website > /dev/null 2>&1; done) &
-          bad=0
-          for n in $(seq 1 25); do
-            node --test --test-name-pattern 'in chromium' infra/tests/upload-test.check.mjs > one.log 2>&1 || { bad=$((bad+1)); echo "=== FAILED $n"; grep -E 'DIAG|Error|✖' one.log; }; grep NET one.log | tr '\n' ' '; echo
-          done
-          echo "FAILED $bad of 25"; [ $bad = 0 ]
+          for n in 1 2; do (while :; do :; done) & done
+          node coop-trial.mjs 200 3

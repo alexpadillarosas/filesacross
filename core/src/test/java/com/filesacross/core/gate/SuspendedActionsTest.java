@@ -42,6 +42,7 @@ class SuspendedActionsTest {
           PREPARE_REQUEST,
           REOPEN_REQUEST,
           SEND_REQUEST,
+          ASK_FOR_FILES_AFTER_COMPLETE,
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,
           SEARCH_FROM_PUBLIC_PAGE,
@@ -128,7 +129,9 @@ class SuspendedActionsTest {
           SEND_PAGE_FORM_SIGNED,
           CONFIRM_FILES,
           END_UNCONFIRMED_RECORDS,
-          EMAIL_ABOUT_RECORDS ->
+          EMAIL_ABOUT_RECORDS,
+          CHOOSE_CALL_AGAIN,
+          END_CALL_TO_PERSON ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,

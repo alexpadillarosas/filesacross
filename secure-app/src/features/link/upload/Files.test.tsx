@@ -67,6 +67,8 @@ let calls: Call[];
 /** The kinds of the files that have an address for a new tab, by that address. */
 let addresses: Map<string, string>;
 let previousName: string | undefined;
+/** What is still missing, when more files are asked for. */
+let missing: string | undefined;
 
 /** In place of the one of the browser, which jsdom can't send anywhere. */
 class Call {
@@ -154,6 +156,7 @@ function answer(what: string, body: Record<string, unknown>): Response {
           ...{ name: 'Zoë Nguyễn', dateOfBirth: '1961-04-03', phone: '0491 570 006' },
           ...(previousName && { previousName }),
         },
+        ...(missing && { asked: { message: missing, at: '2026-12-24T01:00:00Z' } }),
         ...{
           formState: 'READY',
           form: { oldPractice: 'Possum Rooms', lines: [], printable: true },
@@ -286,8 +289,11 @@ const choose = (...chosen: File[]) => {
   });
 };
 const button = (name: string) => screen.getByRole('button', { name });
+/** As in a browser, what is pressed has the focus first. */
 async function press(name: string) {
-  fireEvent.click(button(name));
+  const pressed = button(name);
+  pressed.focus();
+  fireEvent.click(pressed);
   await pass(0);
 }
 /** Whether the browser lets somebody go without a question. */
@@ -334,6 +340,7 @@ beforeEach(() => {
   calls = [];
   addresses = new Map();
   previousName = undefined;
+  missing = undefined;
   // The real one can't read a file of jsdom.
   vi.spyOn(URL, 'createObjectURL').mockImplementation((of) => {
     const address = `blob:invented/${crypto.randomUUID()}`;
@@ -422,6 +429,28 @@ describe('the files of an old practice', () => {
     await press('Send records');
     await says(SENT);
     expect(bodies('send')[0]?.kind).toBe('SUMMARY');
+  });
+
+  it('once more are asked for, are all of that or a part of it, and not the full record', async () => {
+    missing = 'The letter of the heart clinic';
+    await open();
+    choose(file('letter.pdf'));
+    await says('1 of 1 file has arrived.');
+    expect(text()).toContain('What are you sending?');
+    await press('Send records');
+    await says('Choose whether this is everything or only a part of it.');
+    expect(text()).toContain('Nothing that Red Gum Clinic asks for here is missing');
+    expect(text()).toContain("Something is still missing, or you don't have it");
+    const words = "We'll tell Red Gum Clinic that a part is still missing.";
+    expect(text()).not.toContain(words);
+    fillIn('Priya Invented', 'Only a part of it');
+    expect(text()).toContain(words);
+    expect(text()).not.toMatch(/full record|summary|Everything you hold|Main points/i);
+    await press('Send records');
+    await says(SENT);
+    expect(bodies('send')[0]?.kind).toBe('SUMMARY');
+    expect(text()).toContain('What was sentOnly a part of it');
+    expect(text()).not.toMatch(/full record|summary/i);
   });
 
   it('that are not accepted are named with the reason, and the others go on', async () => {
@@ -2152,21 +2181,61 @@ describe('a file that somebody must look at', () => {
     expect(names()).not.toContain('Change: scan.pdf');
   });
 
-  /** The focus goes to the file with the answer. What was typed by then stays. */
-  it('takes no name away that is typed while the answer is on its way', async () => {
+  it('has the focus once the answer is there, when nobody went on', async () => {
     await somebodyChose('mine.pdf', 'scan.pdf');
     await press("I've opened it: scan.pdf");
     const held = late('confirm');
     await press(yes('scan.pdf'));
     await settle(held.isAsked);
-    fillIn('Priya Invented', 'Full record');
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
     await held.comes(list());
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).value).toBe(
-      'Priya Invented',
-    );
+    expect(focused()).toBe(button('Change: scan.pdf'));
+  });
+
+  it('takes neither the focus nor the name from whoever types it meanwhile', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' });
+    name.focus();
+    fireEvent.change(name, { target: { value: 'Priya' } });
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
+    await held.comes(list());
+    expect(text()).toContain("Confirmed: this file is Zoë Nguyễn's");
+    expect(focused()).toBe(name);
+    // As a browser does it: what is typed goes to what has the focus.
+    const typed = focused() as HTMLInputElement;
+    fireEvent.change(typed, { target: { value: `${typed.value} Invented` } });
+    expect(name.value).toBe('Priya Invented');
     await pass(5000);
+    expect(focused()).toBe(name);
     await press('Send records');
     expect(text()).not.toContain('Type your name.');
+  });
+
+  /** With the keyboard, Space presses what has the focus. */
+  it('keeps the answer when somebody chooses what is sent before it has arrived', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your name' }), {
+      target: { value: 'Priya Invented' },
+    });
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    const full = screen.getByRole<HTMLInputElement>('radio', { name: /^Full record/ });
+    full.focus();
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
+    await held.comes(list());
+    fireEvent.click(focused() ?? document.body);
+    await pass(0);
+    expect(bodies('ask-again')).toEqual([]);
+    expect(full.checked).toBe(true);
+    expect(text()).toContain("Confirmed: this file is Zoë Nguyễn's");
+    await press('Send records');
+    await says(SENT);
   });
 
   it('can be asked about again until it is sent', async () => {

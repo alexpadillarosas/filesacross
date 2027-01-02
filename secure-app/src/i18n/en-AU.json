@@ -180,6 +180,9 @@
     "request": {
       "title": "The records of {{name}}",
       "urgent": "This request is urgent.",
+      "moreTitle": "{{name}} needs more files",
+      "moreAsked": "Asked on {{day}}.",
+      "moreOnly": "Please send only what is asked for here.",
       "born": "Date of birth",
       "previousName": "Previous name",
       "reference": "Reference",
@@ -438,6 +441,16 @@
       "SUMMARY": "Main points only: conditions, medicines and allergies"
     },
     "summary": "{{name}} asked for the full record. We'll tell them this is a summary.",
+    "forMore": {
+      "FULL": "Everything that is asked for here",
+      "SUMMARY": "Only a part of it",
+      "what": {
+        "FULL": "Nothing that {{name}} asks for here is missing",
+        "SUMMARY": "Something is still missing, or you don't have it"
+      },
+      "summary": "We'll tell {{name}} that a part is still missing.",
+      "kind-missing": "Choose whether this is everything or only a part of it."
+    },
     "send": "Send records",
     "sending": "Sending the records",
     "problem": {

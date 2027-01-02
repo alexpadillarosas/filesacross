@@ -79,6 +79,8 @@ public class RecordDownloads {
    * @param senderName as somebody of the Old Practice typed it
    * @param round which sending it was. The History says it, too
    * @param kind null when only a later release knows it
+   * @param isForMore whether it came after somebody asked for more files. Then the kind is about
+   *     what was asked for, and not about the whole Record
    * @param leftOut as in {@link OpenedRequest.Received}
    * @param deletedOn the day on which its files are deleted that nobody confirmed until then
    */
@@ -88,6 +90,7 @@ public class RecordDownloads {
       Instant at,
       String senderName,
       DeliveryKind kind,
+      boolean isForMore,
       SortedMap<RefusedWhy, Integer> leftOut,
       LocalDate deletedOn,
       List<Shown> files) {
@@ -145,6 +148,7 @@ public class RecordDownloads {
    * that, too.
    */
   static List<Round> rounds(Connection connection, UUID request, Instant now) throws SQLException {
+    var askedAfter = FilesAsked.firstAfter(connection, request);
     var found = new ArrayList<Round>();
     var reference = RequestRows.referenceOf(connection, request);
     for (var round : ReleaseRows.rounds(connection, request)) {
@@ -171,6 +175,7 @@ public class RecordDownloads {
                 round.at(),
                 round.senderName(),
                 round.kind(),
+                askedAfter.isPresent() && round.round() > askedAfter.getAsInt(),
                 Requests.countOf(round.leftOut()),
                 end.get().day(connection),
                 shown));

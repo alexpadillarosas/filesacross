@@ -36,8 +36,14 @@ interface FilesProps {
   people: People;
 }
 
+interface AllFilesProps extends FilesProps {
+  /** Something was missing, so it isn't asked for the whole record now. */
+  isForMore?: boolean;
+  others: OtherAnswers;
+}
+
 /** Where an Old Practice adds its files and sends them, or what it sent. */
-export function Files({ store, people, others }: FilesProps & { others: OtherAnswers }) {
+export function Files({ store, people, isForMore = false, others }: AllFilesProps) {
   const { t } = useTranslation();
   const { practice } = people;
   const view = useSyncExternalStore(store.subscribe, store.now);
@@ -58,9 +64,14 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
   useEffect(() => {
     if (view.turnedTo !== turnedTo.current) {
       turnedTo.current = view.turnedTo;
-      // What was pressed is gone. At the same file there is what can be done now.
+      // What was pressed is gone. At the same file there is what can be done now. Whoever went on
+      // to something else while the answer was on its way stays there.
       const files = draft.current?.querySelectorAll<HTMLElement>('[data-file]') ?? [];
       const at = [...files].find(({ dataset }) => dataset.file === view.turnedTo?.key);
+      const now = document.activeElement;
+      if (now && now !== document.body && !at?.contains(now)) {
+        return;
+      }
       const place = at?.querySelector<HTMLElement>('[data-whose]');
       (place?.querySelector<HTMLElement>(':scope > button') ?? place)?.focus();
     }
@@ -91,6 +102,7 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
           view={view}
           store={store}
           people={people}
+          isForMore={isForMore}
         />
       </div>
     );
@@ -132,7 +144,7 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
         time={view.leftOut}
         isTimeOver={known.timeOver}
       />
-      {!isNoneLeft && <SendForm view={view} store={store} people={people} />}
+      {!isNoneLeft && <SendForm {...{ view, store, people, isForMore }} />}
     </div>
   );
 }

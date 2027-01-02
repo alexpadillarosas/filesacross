@@ -16,6 +16,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Period;
 import java.util.Optional;
@@ -91,7 +92,7 @@ public class LinkExtensions {
       return ExtendResult.CHANGED;
     }
     var found = links.current(connection, request);
-    if (found.isEmpty() || isOver(connection, found.get())) {
+    if (found.isEmpty() || isOver(connection, found.get(), clock.instant())) {
       return ExtendResult.LINK_ENDED;
     }
     var link = found.get();
@@ -103,10 +104,11 @@ public class LinkExtensions {
     if (link.moves() != moves) {
       return ExtendResult.CHANGED;
     }
-    var newEnd = ends.extended(time(connection));
-    if (!ends.isLonger(newEnd)) {
+    var time = time(connection);
+    if (!ends.canBeExtended(time)) {
       return ExtendResult.LONGEST;
     }
+    var newEnd = ends.extended(time);
     if (!ends.dayOf(newEnd).equals(until)) {
       return ExtendResult.CHANGED;
     }
@@ -120,9 +122,8 @@ public class LinkExtensions {
   }
 
   /** One that is locked or on hold can work again. One that is only being finished can't. */
-  private boolean isOver(Connection connection, Link link) throws SQLException {
-    return link.isOver()
-        || LinkConditions.of(connection, gate, link, clock.instant()).state().isOver();
+  private boolean isOver(Connection connection, Link link, Instant now) throws SQLException {
+    return link.isOver() || LinkConditions.of(connection, gate, link, now).state().isOver();
   }
 
   /**
@@ -131,8 +132,8 @@ public class LinkExtensions {
    *
    * @param status of the Request, or null
    */
-  Optional<OpenedRequest.LinkTime> timeOf(Connection connection, UUID request, Status status)
-      throws SQLException {
+  Optional<OpenedRequest.LinkTime> timeOf(
+      Connection connection, UUID request, Status status, Instant now) throws SQLException {
     var newest = links.newest(connection, request);
     if (!LinkDeadlines.CAN_EXPIRE.contains(status)
         || newest.isEmpty()
@@ -140,7 +141,6 @@ public class LinkExtensions {
       return Optional.empty();
     }
     var link = newest.get();
-    var now = clock.instant();
     var ends = LinkEnds.of(connection, link);
     if (link.isTimeOver()) {
       return Optional.of(
@@ -151,13 +151,12 @@ public class LinkExtensions {
                   ? NoExtension.FINISHING
                   : NoExtension.OVER));
     }
-    if (isOver(connection, link)) {
+    if (isOver(connection, link, now)) {
       return Optional.of(without(link, ends, NoExtension.NO_LINK));
     }
     var time = time(connection);
-    var newEnd = ends.extended(time);
     var isOnHold = RequestRows.isOnHold(connection, request, now);
-    if (!ends.isLonger(newEnd)) {
+    if (!ends.canBeExtended(time)) {
       return Optional.of(
           new OpenedRequest.LinkTime(
               link.until(),
@@ -168,6 +167,7 @@ public class LinkExtensions {
               isOnHold,
               NoExtension.LONGEST));
     }
+    var newEnd = ends.extended(time);
     var after = ends.movedTo(newEnd);
     return Optional.of(
         new OpenedRequest.LinkTime(
@@ -175,7 +175,7 @@ public class LinkExtensions {
             ends.dayOf(link.until()),
             link.moves(),
             ends.dayOf(newEnd),
-            !after.isLonger(after.extended(time)),
+            !after.canBeExtended(time),
             isOnHold,
             null));
   }

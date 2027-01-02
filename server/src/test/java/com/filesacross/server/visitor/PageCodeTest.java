@@ -549,6 +549,25 @@ class PageCodeTest {
     another().code(emails);
   }
 
+  /** What stands after a plus sign leads to the same person, so it brings no more codes. */
+  @Test
+  void aPlusSignMakesNoOtherAddressForTheLimit() {
+    var typed =
+        List.of("zoe@patient.example", "zoe+one@patient.example", "zoe+two@patient.example");
+    for (var email : typed) {
+      another().with("email", email).ask().then().statusCode(200);
+    }
+    emails.sendDue();
+    // Each goes where it was typed.
+    assertThat(SentEmails.all()).extracting(Email::to).containsExactlyInAnyOrderElementsOf(typed);
+    another().with("email", "zoe+three@patient.example").ask().then().statusCode(200);
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(3);
+    another().with("email", "zoes@patient.example").ask().then().statusCode(200);
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(4);
+  }
+
   @Test
   void anAddressGetsTenCodesADay() {
     for (var count = 0; count < 10; count++) {
@@ -903,6 +922,31 @@ class PageCodeTest {
     assertThat(due).hasSize(100);
     assertThat(due.subList(0, 2)).containsExactlyInAnyOrder("UPLOAD_CODE", "REPLY_INBOX_CODE");
     assertThat(due.subList(2, 100)).containsOnly("PAGE_CODE");
+  }
+
+  /** Somebody waits for it with the page open, and for other emails nobody does. */
+  @Test
+  void aCodeGoesBeforeEmailsThatNobodyWaitsFor() {
+    visitor.ask().then().statusCode(200);
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        INSERT INTO core.email (id, template, about_id, recipient, subject, body, state,
+          valid_until, due_at, practice_id, sender_name, reply_to)
+        SELECT gen_random_uuid(), 'PAGE_FORM_SIGNED', gen_random_uuid(), recipient, subject, body,
+          'WAITING', valid_until, due_at - interval '1 minute', practice_id,
+          'Invented Clinic', 'replies@clinic.example'
+        FROM core.email WHERE template = 'PAGE_CODE';
+        SET session_replication_role = DEFAULT\
+        """);
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT e.template FROM core.find_due_emails('%s') WITH ORDINALITY d
+                  JOIN core.email e ON e.id = d.found_id ORDER BY d.ordinality\
+                """
+                    .formatted(clock.instant())))
+        .containsExactly("PAGE_CODE", "PAGE_FORM_SIGNED");
   }
 
   /** At every limit of the strangers, whoever signs in isn't asked to wait. */

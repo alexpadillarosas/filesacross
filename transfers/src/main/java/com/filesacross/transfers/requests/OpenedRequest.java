@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedMap;
 import java.util.UUID;
 
@@ -36,6 +37,8 @@ import java.util.UUID;
  *     Request isn't Complete
  * @param ended what was deleted because its time was over, the last first. Empty once the Request
  *     is Complete
+ * @param askingForMore what asking for more files needs, or null when nobody can ask in this status
+ * @param askedFiles what was asked for before, the newest first
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -50,6 +53,7 @@ import java.util.UUID;
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
+ * @param waiting what it needs from whoever asks
  */
 public record OpenedRequest(
     SigningPack.Request request,
@@ -69,6 +73,8 @@ public record OpenedRequest(
     List<RecordDownloads.Round> rounds,
     Confirmed confirmed,
     List<History.EndedFiles> ended,
+    AskingForMore askingForMore,
+    List<AskedFiles> askedFiles,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -79,7 +85,37 @@ public record OpenedRequest(
     LinkTime linkTime,
     LastEmail lastEmail,
     HistoryPart history,
-    NotesPart notes) {
+    NotesPart notes,
+    Waiting waiting) {
+
+  /**
+   * What waits for whoever asks, for "What to do".
+   *
+   * @param versions of the calls, as {@link Needs#version} gives them, for each side that has one
+   * @param callName of the Patient, or of whoever signed. Null without such a call, and when
+   *     nothing says who signed
+   * @param isSigner whether that is somebody else than the Patient
+   * @param phone of that person, or null when none is known. That of the Old Practice stands with
+   *     its entry
+   * @param firstDay for "Call again on", by the calendar of the practice
+   * @param practiceName what emails call it, for what Staff say on the phone
+   */
+  public record Waiting(
+      Needs needs,
+      Map<CallAbout, String> versions,
+      String callName,
+      boolean isSigner,
+      String phone,
+      LocalDate firstDay,
+      LocalDate lastDay,
+      String practiceName) {
+
+    /** Never the name or the number, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Waiting " + needs;
+    }
+  }
 
   /**
    * @param form as {@link FormProgress.Emailed} names it
@@ -195,6 +231,39 @@ public record OpenedRequest(
    * @param by the name as it is now, also of somebody who left, or null without one
    */
   public record Confirmed(Instant at, String by) {}
+
+  /**
+   * @param newest the last that the practice got, or null when it got nothing here. It is sent
+   *     back, so that nobody asks who hasn't seen what came
+   * @param address the confirmed one of the Old Practice, or null when it has none that can be used
+   * @param confirmedOn the day of that, or null when it isn't known
+   * @param missing why nobody can ask now, what to do first at the beginning. Empty when they can
+   * @param others as in {@link Sending}
+   * @param isLastTime whether its signature is too old to open it again when a link that is made
+   *     now ends. Then it is closed for good when nothing comes
+   */
+  public record AskingForMore(
+      UUID newest,
+      String address,
+      LocalDate confirmedOn,
+      List<NotSent> missing,
+      List<ExistingRequest> others,
+      boolean isLastTime) {}
+
+  /**
+   * @param press that it came with, so that a page whose answer was lost finds its own
+   * @param by the name as it is now, or null without one
+   * @param isOpen whether nothing has come for it yet. Only the newest can be open
+   */
+  public record AskedFiles(
+      UUID id, UUID press, String by, Instant at, String message, boolean isOpen) {
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked " + id;
+    }
+  }
 
   /**
    * @param reasons how many files for each one, of all that were sent. Never a name

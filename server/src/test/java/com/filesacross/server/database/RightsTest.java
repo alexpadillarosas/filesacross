@@ -283,6 +283,17 @@ class RightsTest {
         "UPDATE transfers.request_note_deletion SET deleted_by = gen_random_uuid()",
         "DELETE FROM transfers.request_note_deletion",
         "ALTER TABLE transfers.request_note_deletion DISABLE TRIGGER check_note_deletion",
+        "UPDATE transfers.call_again SET about = 'PATIENT'",
+        "UPDATE transfers.call_again SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.call_again",
+        "UPDATE transfers.patient_call SET about = 'SENT'",
+        "UPDATE transfers.patient_call SET made_at = now()",
+        "UPDATE transfers.patient_call SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.patient_call",
+        "ALTER TABLE transfers.patient_call DISABLE TRIGGER check_patient_call",
+        "UPDATE transfers.files_asked SET message = 'A'",
+        "UPDATE transfers.files_asked SET after_round = 9",
+        "DELETE FROM transfers.files_asked",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -442,14 +453,17 @@ class RightsTest {
             "core.upload_start DELETE INSERT SELECT",
             "core.visitor_session DELETE INSERT SELECT",
             "transfers.address_change INSERT SELECT",
+            "transfers.call_again INSERT SELECT",
             "transfers.delivery DELETE INSERT SELECT",
             "transfers.directory_addition INSERT SELECT",
             "transfers.directory_address INSERT SELECT",
             "transfers.directory_call INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.file_confirmation INSERT SELECT",
+            "transfers.files_asked INSERT SELECT",
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
+            "transfers.patient_call INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
             "transfers.receipt INSERT SELECT",
             "transfers.request INSERT SELECT",
@@ -517,6 +531,7 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
+            "transfers.call_again reasons until",
             "transfers.delivery answered_at copy_next_at copy_run copy_tries copy_until copying_since"
                 + " delay_told_at first_warned_for given_up kind last_warned_at last_warned_for left_out press presses question_told_at refused_whys"
                 + " released_at returned_at returned_why sender_name sent_at state trying trying_since",
@@ -524,6 +539,7 @@ class RightsTest {
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.form_email is_outdated problem problem_at",
+            "transfers.patient_call told_at told_by",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
                 + " is_urgent link_end_set_at link_warned_at link_warned_for named_as not_sent"

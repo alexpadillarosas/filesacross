@@ -30,8 +30,6 @@ let place;
  * brings an address of its own a moment later, and Chromium then cuts off everything it asked for.
  */
 async function quietNetwork() {
-  const t0 = Date.now(); let seen = JSON.stringify(networkInterfaces());
-  setInterval(() => { const x = JSON.stringify(networkInterfaces()); if (x !== seen) { seen = x; console.log('NET changed at', Date.now() - t0); } }, 50).unref();
   const now = () => JSON.stringify(networkInterfaces());
   let before = now();
   for (let quiet = 0, tries = 0; quiet < 15 && tries < 150; tries++) {
@@ -54,7 +52,7 @@ before(async () => {
     until: new Date(Date.now() + 3_600_000),
   };
   await publish(place);
-  await quietNetwork(); console.log('NET quiet');
+  await quietNetwork();
 });
 
 after(() => {

@@ -338,6 +338,9 @@ public enum ProblemCode {
    * their IDs.
    */
   FILES_NOT_DOWNLOADED(409, "files-not-downloaded"),
+  /** Nobody wrote what is missing. */
+  MESSAGE_MISSING(422, "message-missing"),
+  MESSAGE_TOO_LONG(422, "message-too-long"),
   INTERNAL_ERROR(500, "internal-error"),
   TEMPORARILY_UNAVAILABLE(503, "temporarily-unavailable"),
   DATABASE_UNAVAILABLE(503, "database-unavailable");

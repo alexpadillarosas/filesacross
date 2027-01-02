@@ -395,7 +395,17 @@ public enum Action implements Gate.Rule {
    */
   END_UNCONFIRMED_RECORDS(Who.WORKER, Work.OPEN),
   /** These warnings, and the receipts after a confirmation. They wait as the one above. */
-  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN);
+  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN),
+  /** Puts off a call about something open, for everybody of the practice. It sends nothing. */
+  CHOOSE_CALL_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That somebody told a private person on the phone what no email could. */
+  END_CALL_TO_PERSON(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * For a request that is complete already. It goes to the other business again, as new work does,
+   * so it can be stopped without stopping what is open. From every other status it is {@link
+   * #SEND_REQUEST_AGAIN}.
+   */
+  ASK_FOR_FILES_AFTER_COMPLETE(Who.PERSON_OF_PRACTICE, Work.SENDING);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

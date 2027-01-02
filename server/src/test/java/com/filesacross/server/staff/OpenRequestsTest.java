@@ -63,7 +63,9 @@ class OpenRequestsTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
@@ -304,7 +306,8 @@ class OpenRequestsTest {
             "status",
             "aboutToLeave",
             "locked",
-            "onHold");
+            "onHold",
+            "needsAction");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
     assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
@@ -385,12 +388,23 @@ class OpenRequestsTest {
     assertThat(mark()).isNotEqualTo(before);
   }
 
+  /** Whatever happens to it, so that this never changes the mark in place of something else. */
+  private void needsSomebody(String request) {
+    change(
+        """
+        INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
+        VALUES (gen_random_uuid(), '%s', '%s', 'SENT', '%s')\
+        """
+            .formatted(both.one().id(), request, clock.instant()));
+  }
+
   /**
    * What is known of an email goes away with "sent", so that alone would change the mark as well.
    */
   @Test
   void theMarkIsAnotherOneAfterTheStatusAlone() {
     var id = add(Status.OPENED);
+    needsSomebody(id);
     var before = mark();
     change("UPDATE transfers.request SET status = 'REFUSED' WHERE id = '%s'".formatted(id));
     assertThat(mark()).isNotEqualTo(before);
@@ -409,6 +423,7 @@ class OpenRequestsTest {
   @Test
   void theMarkFollowsSendingAndTheEmail() {
     var id = add(Status.READY_TO_SEND);
+    needsSomebody(id);
     var before = mark();
     press(id);
     assertThat(mark()).isNotEqualTo(before);
@@ -421,6 +436,7 @@ class OpenRequestsTest {
     assertThat(mark()).isEqualTo(before);
 
     var sent = add(Status.SENT);
+    needsSomebody(sent);
     change(
         """
         INSERT INTO core.email (id, practice_id, template, state, valid_until, due_at, message_id,
@@ -493,7 +509,7 @@ class OpenRequestsTest {
   void theMarkIsAnotherOneAfterTheAddressChanged() {
     var entry = both.one().directoryEntry();
     confirmAddress(entry);
-    add(Status.OPENED);
+    needsSomebody(add(Status.OPENED));
     var before = mark();
     assertThat(list(null).getList("requests.addressNews")).containsOnlyNulls();
     confirmAddress(entry);
@@ -654,12 +670,19 @@ class OpenRequestsTest {
     getIn(asking, path(third, "open")).then().statusCode(200);
   }
 
+  /** With References that no other Request has. */
   private void addMany(int count) {
     change(
         """
-        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack, n, '3' ||
-            string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), '' ORDER BY digit) AS digits
-          FROM generate_series(1, %1$s) n, generate_series(0, 4) digit GROUP BY n;
+        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack,
+            (row_number() OVER (ORDER BY free.n))::int AS n, digits
+          FROM (SELECT n, '3' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1),
+                '' ORDER BY digit) AS digits
+              FROM generate_series(1, %1$s + (SELECT count(*) FROM transfers.request)::int) n,
+                generate_series(0, 4) digit GROUP BY n) free
+          WHERE NOT EXISTS (SELECT FROM transfers.request r
+            WHERE r.reference = left(digits, 3) || '-' || right(digits, 3))
+          ORDER BY free.n LIMIT %1$s;
         INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
           someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
         SELECT pack, 'Mia Invented-Mapped ' || n, '1970-02-03', 'mia@patient.example', false,

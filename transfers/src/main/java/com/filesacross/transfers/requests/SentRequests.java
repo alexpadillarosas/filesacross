@@ -338,7 +338,12 @@ public class SentRequests {
         reminders.choice(connection, held.request()).orElse(null),
         RequestEmails.isUsbRefused(connection),
         isShown && facts.who() != null
-            ? new SentRequest.Shown(software(connection), facts.patient(), facts.who(), form)
+            ? new SentRequest.Shown(
+                software(connection),
+                facts.patient(),
+                facts.who(),
+                form,
+                FilesAsked.open(connection, held.request()).orElse(null))
             : null);
   }
 

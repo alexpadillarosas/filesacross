@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
+import { WhatToDo } from './features/needs-you/WhatToDo';
 import {
   withDownload,
   withoutFiles,
@@ -15,6 +16,7 @@ import { LinkLock } from './features/requests/LinkLock';
 import { LinkTime } from './features/requests/LinkTime';
 import { isFromPublicPage } from './features/requests/form';
 import { CheckFirst } from './features/requests/Missing';
+import { MoreFilesPart } from './features/requests/MoreFilesPart';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
@@ -30,6 +32,7 @@ import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
+import { WithoutNames } from './features/requests/withoutNames';
 import { heading } from './shared/focus';
 import { LINK } from './shared/link';
 import { useNewRequestsStopped } from './shared/NoNewRequests';
@@ -52,6 +55,10 @@ type Found =
   Exclude<OpenResult<OpenedRequest>, { result: 'session-changed' }> | { result: 'failed' };
 
 export const isEnded = ({ status }: OpenedRequest) => status === 'COMPLETE' || status === 'CLOSED';
+/** Also once it is complete, somebody can ask for more files, and this check can be missing for that. */
+const canCheckPatient = (shown: OpenedRequest) =>
+  shown.canCheckPatient &&
+  (!isEnded(shown) || shown.moreFiles?.missing.includes('PATIENT_CHECK') === true);
 
 /** One Request that somebody opened, for its own page and for the panel beside the Map. */
 export function useOpenedRequest(props: OpenedRequestProps) {
@@ -271,6 +278,9 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
     setWasLong(true);
   }
   const isStopped = useNewRequestsStopped();
+  const showFirst = useContext(WithoutNames);
+  /** Somebody writes what is missing in the files. Two buttons lead there. */
+  const [asksForMore, setAsksForMore] = useState(false);
   /** Whether it was seen when it was signed. Whoever shows it later stays where they are. */
   const [wasSeen, setSeen] = useState<boolean>();
   if (wasSeen === undefined && of.news && found?.result === 'done' && found.shown.signedForm) {
@@ -306,6 +316,9 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
           isStopped,
           words,
           wasSeen,
+          showFirst,
+          asksForMore,
+          setAsksForMore,
         }).map(({ name, part }) => {
           const isAlwaysThere = WITHOUT_NAMES.has(name);
           const isHidden = isUnsure || (isShort && !isAlwaysThere);
@@ -328,6 +341,8 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
   ...['linkTime', 'website', 'reopen'],
+  // It leaves out the name and the number of whoever to phone, until somebody shows the details.
+  'todo',
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -337,11 +352,16 @@ interface PartsProps extends Required<OpenedPartsProps> {
   words: { form: string; corrected: string };
   /** The Signed Form, when somebody signed it a moment ago. */
   wasSeen: boolean | undefined;
+  /** Shows the details after all, while names are hidden. */
+  showFirst: ((place: string) => void) | undefined;
+  asksForMore: boolean;
+  setAsksForMore: (asks: boolean) => void;
 }
 
 /** In the order of the page. */
 function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
-  const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen } = props;
+  const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen, showFirst } = props;
+  const { asksForMore, setAsksForMore } = props;
   const { practice, request, email, onSessionChanged, page } = of;
   const { news, onSigned, onChanged, loadAgain, reload, onPart } = of;
   const { pack, status, signedForm } = shown;
@@ -362,13 +382,44 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           onPart(withoutFiles);
           onChanged();
         }}
+        onAskForMore={
+          shown.moreFiles && !asksForMore
+            ? () => {
+                setAsksForMore(true);
+              }
+            : undefined
+        }
+      />
+    ),
+  };
+  /** As above: what somebody wrote can name the Patient. */
+  const moreFiles = {
+    name: 'moreFiles',
+    part: (
+      <MoreFilesPart
+        {...{ ...all, isShort }}
+        request={shown}
+        isOpen={asksForMore}
+        onOpen={setAsksForMore}
       />
     ),
   };
   const isArrived = status === 'RECEIVED';
   return [
     // Whoever opens it comes for the files.
-    ...(isArrived ? [record] : []),
+    ...(isArrived ? [record, moreFiles] : []),
+    {
+      name: 'todo',
+      part: (
+        <WhatToDo
+          key={round}
+          {...all}
+          request={shown}
+          showFirst={showFirst}
+          canAskForMore={!isShort && shown.moreFiles?.missing.length === 0}
+        />
+      ),
+    },
     { name: 'facts', part: <RequestFacts request={shown} isShort={isShort} /> },
     { name: 'reopen', part: <ReopenRequest {...all} request={shown} /> },
     { name: 'entry', part: <EntryNews request={shown} /> },
@@ -386,6 +437,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
       name: 'files',
       part: <FilesPart request={shown} isRecordShown={!isShort && shown.rounds.length > 0} />,
     },
+    ...(isArrived ? [] : [moreFiles]),
     { name: 'send', part: <SendRequest key={round} {...all} request={shown} /> },
     { name: 'lock', part: <LinkLock key={round} {...all} request={shown} /> },
     { name: 'linkTime', part: <LinkTime key={round} {...all} request={shown} /> },
@@ -401,7 +453,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           dateOfBirth={shown.dateOfBirth}
           isNotBelieved={shown.notBelieved}
           check={shown.patientCheck}
-          canCheck={shown.canCheckPatient && !isEnded(shown)}
+          canCheck={canCheckPatient(shown)}
           isSigned={status !== 'WAITING_FOR_SIGNATURE'}
           signed={signedForm}
           onChecked={(now) => {
