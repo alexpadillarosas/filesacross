@@ -3,7 +3,7 @@
  * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7). Staff
  * can withdraw it at any time until then (Story 3.8).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible, setting } from './apps';
@@ -31,6 +31,7 @@ import {
   TYPING,
   VISITOR,
 } from './uploads';
+import { test } from './test';
 
 /** The page for a Reference. */
 const ASKING = 'Received a request for records?';

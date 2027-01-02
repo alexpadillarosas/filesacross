@@ -2,7 +2,7 @@
  * The Map with every open Request as a boat, beside the list of the same ones (Story 8.2), and what
  * opens beside it (Story 8.3).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomInt, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +19,7 @@ import {
 } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { test } from './test';
 
 const MAP = '#map-of-requests';
 const OLD = /^This may be out of date/;

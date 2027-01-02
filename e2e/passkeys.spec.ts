@@ -1,8 +1,9 @@
-import { expect, test, type CDPSession, type Page } from '@playwright/test';
+import { expect, type CDPSession, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { button, expectScreen, field, link, MODES } from './screens';
 import { expectHeading, inDatabase, newLink, secret, SUPER_ADMIN } from './steps';
+import { test } from './test';
 
 /** Runs alone, after everything that needs the password of the only Super Admin (scripts/e2e.sh). */
 
