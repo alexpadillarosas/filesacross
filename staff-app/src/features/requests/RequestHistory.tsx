@@ -211,6 +211,12 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (event === 'FILES_REFUSED' && files && refused) {
       return t('history.filesRefused', { reasons: refusedText([{ why: refused, count: files }]) });
     }
+    if (event === 'FILES_RECEIVED' && files) {
+      const all = t('history.filesReceived', { count: files });
+      return entry.leftOut
+        ? `${all} ${t('history.receivedWithout', { count: entry.leftOut })}`
+        : all;
+    }
     if (event === 'FILES_LEFT_OUT' && files) {
       return t('history.filesLeftOut', { count: files });
     }

@@ -86,7 +86,7 @@ public class FormResource {
       requiredProperties = {"label", "value"})
   public record FormDetailAnswer(String label, String value) {
 
-    private static List<FormDetailAnswer> of(List<FormText.Detail> details) {
+    static List<FormDetailAnswer> of(List<FormText.Detail> details) {
       return details.stream()
           .map(detail -> new FormDetailAnswer(detail.label(), detail.value()))
           .toList();
@@ -101,7 +101,15 @@ public class FormResource {
   @Schema(
       name = "FormWho",
       requiredProperties = {"heading", "details", "text"})
-  public record WhoAnswer(String heading, List<FormDetailAnswer> details, String text) {}
+  public record WhoAnswer(String heading, List<FormDetailAnswer> details, String text) {
+
+    /** Null for nobody. */
+    static WhoAnswer of(FormText.WhoPart who) {
+      return who == null
+          ? null
+          : new WhoAnswer(who.heading(), FormDetailAnswer.of(who.details()), who.text());
+    }
+  }
 
   /**
    * What the form says, word for word. The page only shows it, because exactly this is signed.
@@ -166,12 +174,7 @@ public class FormResource {
           text.intro(),
           text.detailsHeading(),
           FormDetailAnswer.of(text.details()),
-          text.who() == null
-              ? null
-              : new WhoAnswer(
-                  text.who().heading(),
-                  FormDetailAnswer.of(text.who().details()),
-                  text.who().text()),
+          WhoAnswer.of(text.who()),
           text.agreeHeading(),
           text.oldPractices().stream().map(FormText.Paragraph::text).toList(),
           text.knowHeading(),
@@ -721,7 +724,7 @@ public class FormResource {
     };
   }
 
-  private static WhoSigns.Typed who(String helper, TypedSignerRequest signer) {
+  static WhoSigns.Typed who(String helper, TypedSignerRequest signer) {
     // Our own page never says both.
     if (helper != null && signer != null) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);

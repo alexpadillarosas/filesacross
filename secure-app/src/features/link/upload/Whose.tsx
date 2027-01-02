@@ -156,7 +156,8 @@ interface NotTheirsProps {
   people: People;
   /** Whether another file would be left to send. */
   hasOthers: boolean;
-  onReplace: (id: string) => void;
+  /** Left out when nothing can take its place any more. */
+  onReplace: ((id: string) => void) | undefined;
   onGoOn: (id: string) => void;
 }
 
@@ -177,15 +178,22 @@ export function NotTheirs({ file, people, hasOthers, onReplace, onGoOn }: NotThe
       <p className="rounded-xl bg-needbg px-3 py-2 font-semibold text-need">
         {t('upload.notTheirs.removed')}
       </p>
-      <p>{t('upload.notTheirs.text', { ...namesOf(people), file: name })}</p>
+      <p>
+        {t(onReplace ? 'upload.notTheirs.text' : 'upload.notTheirs.textOver', {
+          ...namesOf(people),
+          file: name,
+        })}
+      </p>
       <div className="flex flex-wrap gap-x-6 gap-y-2" data-whose tabIndex={-1}>
-        <TextButton
-          label={t('upload.another')}
-          about={name}
-          onClick={() => {
-            onReplace(id);
-          }}
-        />
+        {onReplace && (
+          <TextButton
+            label={t('upload.another')}
+            about={name}
+            onClick={() => {
+              onReplace(id);
+            }}
+          />
+        )}
         {hasOthers && (
           <TextButton
             label={t('upload.without')}
@@ -196,7 +204,7 @@ export function NotTheirs({ file, people, hasOthers, onReplace, onGoOn }: NotThe
           />
         )}
       </div>
-      <p>{t('upload.notTheirs.help', people.practice)}</p>
+      {onReplace && <p>{t('upload.notTheirs.help', people.practice)}</p>}
     </li>
   );
 }
@@ -253,17 +261,22 @@ interface CancelProps {
   practice: SentRequest['practice'];
   /** How long what isn't sent is kept. */
   hours: number;
+  /** Whether nothing can be added any more. */
+  isTimeOver: boolean;
   onCancel: () => void;
   onClose: () => void;
 }
 
 /** What it means, before somebody stops what was sent. */
-export function CancelSending({ practice, hours, onCancel, onClose }: CancelProps) {
+export function CancelSending({ practice, hours, isTimeOver, onCancel, onClose }: CancelProps) {
   const { t } = useTranslation();
   return (
     <Asking
       label={t('upload.cancel.open')}
-      text={t('upload.cancel.text', { ...practice, count: hours })}
+      text={t(isTimeOver ? 'upload.cancel.textOver' : 'upload.cancel.text', {
+        ...practice,
+        count: hours,
+      })}
       onClose={onClose}
     >
       <MainButton label={t('upload.cancel.open')} onClick={onCancel} />

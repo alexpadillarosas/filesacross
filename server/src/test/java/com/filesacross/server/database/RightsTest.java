@@ -134,6 +134,8 @@ class RightsTest {
         "UPDATE core.link_try SET made_at = now()",
         "UPDATE core.network_try SET made_at = now()",
         "UPDATE core.reference_try SET made_at = now()",
+        "UPDATE core.page_search_count SET key_hash = ''",
+        "UPDATE core.page_search_count SET counted = 'NETWORK'",
         "UPDATE core.reference_try SET reference = 'AAA-AAA'",
         "UPDATE core.link_visit SET started_at = now()",
         "UPDATE core.remembered_browser SET made_at = now()",
@@ -175,6 +177,22 @@ class RightsTest {
         "ALTER TABLE core.practice DISABLE TRIGGER check_stop",
         "ALTER TABLE core.practice_product DISABLE TRIGGER check_stop",
         "ALTER TABLE core.practice_stop DISABLE TRIGGER check_practice_stop",
+        // An address is never given to a second practice.
+        "UPDATE core.public_page_address SET address = 'another'",
+        "UPDATE core.public_page_address SET practice_id = gen_random_uuid()",
+        "UPDATE core.public_page_address SET page_id = gen_random_uuid()",
+        "UPDATE core.public_page_address SET added_by = gen_random_uuid()",
+        "INSERT INTO core.public_page_address (address, page_id, added_at)"
+            + " VALUES ('another', gen_random_uuid(), now())"
+            + " ON CONFLICT (address) DO UPDATE SET page_id = excluded.page_id",
+        "DELETE FROM core.public_page_address",
+        "TRUNCATE core.public_page_address",
+        "ALTER TABLE core.public_page_address DISABLE TRIGGER check_public_page_address",
+        "UPDATE core.public_page SET id = gen_random_uuid()",
+        "UPDATE core.public_page SET practice_id = gen_random_uuid()",
+        "DELETE FROM core.public_page",
+        "UPDATE core.page_visit SET page_id = gen_random_uuid()",
+        "UPDATE core.page_visit SET started_at = now()",
         "UPDATE core.session SET passkey_id = gen_random_uuid()",
         "UPDATE core.passkey SET public_key = 'a'",
         "UPDATE core.passkey SET person_id = gen_random_uuid()",
@@ -373,11 +391,14 @@ class RightsTest {
             "core.incoming_file DELETE INSERT SELECT",
             "core.incoming_part DELETE INSERT SELECT",
             "core.invitation INSERT SELECT",
+            "core.invitation_answer INSERT SELECT",
             "core.job INSERT SELECT",
             "core.link_try DELETE INSERT SELECT",
             "core.link_visit DELETE INSERT SELECT",
             "core.network_try DELETE INSERT SELECT",
             "core.outside_entry DELETE INSERT SELECT",
+            "core.page_search_count DELETE INSERT SELECT",
+            "core.page_visit DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
             "core.person SELECT",
@@ -389,6 +410,8 @@ class RightsTest {
             "core.practice_setting DELETE INSERT SELECT",
             "core.practice_setting_for_open_work DELETE INSERT SELECT",
             "core.practice_stop INSERT",
+            "core.public_page INSERT SELECT",
+            "core.public_page_address INSERT SELECT",
             "core.recovery_code DELETE INSERT SELECT",
             "core.reference_try DELETE INSERT SELECT",
             "core.refused_file DELETE INSERT SELECT",
@@ -414,6 +437,7 @@ class RightsTest {
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
+            "transfers.receipt INSERT SELECT",
             "transfers.request INSERT SELECT",
             "transfers.request_answer INSERT SELECT",
             "transfers.request_note DELETE INSERT SELECT",
@@ -440,11 +464,13 @@ class RightsTest {
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
             "core.incoming_file asked_at cancelled_at check_tries checking_since compared delete_at etag finished_at"
-                + " next_check next_try removing_since scan_asked_at scan_tries signed_parts state"
-                + " taken_until upload_id",
+                + " next_check next_try original_gone_at passed_at removing_since scan_asked_at"
+                + " scan_tries signed_parts state taken_until upload_id virus_found_at",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
+            "core.page_search_count searches started_at",
+            "core.page_visit ends_at token_hash",
             "core.passkey counter first_used_at last_used_at",
             "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
             "core.person authenticator_last_step authenticator_secret mode mode_version palette palette_version"
@@ -456,6 +482,7 @@ class RightsTest {
             "core.practice_product switched_on",
             "core.practice_setting value",
             "core.practice_stop ended_at ended_by reminded_at",
+            "core.public_page is_on switched_at version",
             "core.recovery_code saved_at used_at",
             "core.reference_try done_at due_at",
             "core.refused_file left_out_at name noted refused_at replaced_by",
@@ -471,15 +498,17 @@ class RightsTest {
             "core.visitor_session ends_at",
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
-            "transfers.delivery answered_at delay_told_at given_up kind press presses question_told_at refused_whys"
-                + " returned_at returned_why sender_name sent_at state",
+            "transfers.delivery answered_at copy_next_at copy_run copy_tries copy_until copying_since"
+                + " delay_told_at given_up kind left_out press presses question_told_at refused_whys"
+                + " released_at returned_at returned_why sender_name sent_at state trying trying_since",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.form_email is_outdated problem problem_at",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
-                + " is_urgent named_as not_sent pause_reason paused_until remind_from remind_on"
+                + " is_urgent link_end_set_at link_warned_at link_warned_for named_as not_sent"
+                + " pause_reason paused_until remind_from remind_on"
                 + " reminders_ran_out_at send_by sending_at sending_by"
                 + " sending_next sending_to sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
@@ -661,7 +690,7 @@ class RightsTest {
                     .isEqualTo("end_never_later"));
   }
 
-  /** Only later, only when it is counted once, and never after 180 days and one hour. */
+  /** Only when it is counted once, and never after 180 days and one hour or before 7 days. */
   @Test
   void theEndOfAnUploadLinkStays() {
     var practice = practices.add().one();
@@ -673,7 +702,12 @@ class RightsTest {
             // The count is no change by itself.
             "times_extended = times_extended + 1",
             "times_extended = 7",
-            "expires_at = expires_at - interval '1 second', times_extended = times_extended + 1",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 2",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1,"
+                + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+            "expires_at = made_at + interval '166 hours 59 minutes 59 seconds',"
+                + " times_extended = times_extended + 1",
+            "expires_at = made_at, times_extended = times_extended + 1",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 2",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1,"
                 + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
@@ -692,6 +726,34 @@ class RightsTest {
                 WHERE token_hash = sha256('invented')\
                 """))
         .containsExactly("1 180 days 01:00:00");
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted(
+            "expires_at = made_at + interval '167 hours', times_extended = times_extended + 1"));
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT times_extended || ' ' || (expires_at - made_at) FROM core.access_grant
+                WHERE token_hash = sha256('invented')\
+                """))
+        .containsExactly("2 6 days 23:00:00");
+  }
+
+  /** What a practice was warned about is its own, and so is who gave a link more time. */
+  @Test
+  void whoeverHelpsAPracticeWritesNothingAboutTheTimeOfALink() {
+    var practice = practices.add().one();
+    runIn(
+        PracticeScope.helping(practice.id()),
+        "UPDATE transfers.request SET link_warned_at = now(), link_warned_for = now(),"
+            + " link_end_set_at = now()");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT count(*)::text FROM transfers.request
+                WHERE num_nonnulls(link_warned_at, link_warned_for, link_end_set_at) > 0\
+                """))
+        .containsExactly("0");
   }
 
   @Test
@@ -706,6 +768,9 @@ class RightsTest {
     assertEndRefused(
         practice,
         "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1");
+    assertEndRefused(
+        practice,
+        "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1");
   }
 
   /** The Super Admin who helps a practice finds no link of a Request there. */
@@ -932,6 +997,10 @@ class RightsTest {
             + " sha256('a'), now(), now())",
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'OTHER', 'CCC-CCC',"
             + " sha256('a'), sha256('a'), now(), now())",
+        // Nor of a browser or a network that searches, and nothing else is counted.
+        "INSERT INTO core.page_search_count VALUES ('NETWORK', '192.0.2.1', now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('NAME', sha256('a'), now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('BROWSER', sha256('a'), now(), 0)",
         // Whatever else somebody typed there, such as a name, is never stored.
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
             + " sha256('a'), now(), now())",
@@ -1010,6 +1079,34 @@ class RightsTest {
         "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
             + " request_id, round, made_at, practice_id, refused_whys) VALUES"
             + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), '{INVENTED}')",
+        // A receipt has an address of its own, and never a link.
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.email (id, practice_id,"
+            + " template, about_id, subject, body, closed_link, sender_name, reply_to, valid_until,"
+            + " due_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'SENDING_RECEIPT', gen_random_uuid(), 'a', 'b', 'x', 'c',"
+            + " 'd@e.example', now(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO core.email (id, practice_id,"
+            + " template, recipient, subject, body, sender_name, reply_to, valid_until, due_at)"
+            + " VALUES (gen_random_uuid(), gen_random_uuid(), 'SENDING_RECEIPT_INCOMPLETE', 'a@b.example', 'a', 'b', 'c', 'd@e.example', now(),"
+            + " now())",
+        // What is released says what is missing, also when that is nothing, and nobody copies it.
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, released_at, left_out) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), now(), '{}')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, left_out) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), '{}')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, copy_run, copy_until) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(),"
+            + " gen_random_uuid(), now())",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, trying) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 'RELEASE')",
+        "SET LOCAL session_replication_role = replica; INSERT INTO transfers.delivery (id,"
+            + " request_id, round, made_at, practice_id, trying, trying_since) VALUES"
+            + " (gen_random_uuid(), gen_random_uuid(), 1, now(), gen_random_uuid(), 'INVENTED',"
+            + " now())",
+        "INSERT INTO core.file_alert VALUES (gen_random_uuid(), 'SCAN_LATE')",
         // The log outside the database has one counter, and knows its kinds.
         "INSERT INTO core.outside_counter VALUES (false, gen_random_uuid(), 1)",
         "INSERT INTO core.outside_counter VALUES (true, gen_random_uuid(), 1)",

@@ -185,7 +185,7 @@ public class ReminderEmails implements ModuleEmails {
     return switch (LinkConditions.of(connection, gate, link.get(), now).state()) {
       case WORKS -> request.get().isAboutToLeave() ? Validity.WAIT : Validity.YES;
       case LOCKED, ON_HOLD -> Validity.WAIT;
-      case ENDED, STOPPED -> Validity.NO;
+      case ENDED, STOPPED, EXPIRED, FINISHING -> Validity.NO;
     };
   }
 

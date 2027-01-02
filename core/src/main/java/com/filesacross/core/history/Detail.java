@@ -73,7 +73,8 @@ public final class Detail {
     STATE,
     TIME_ZONE,
     /** Of the screens of its team. */
-    PALETTE
+    PALETTE,
+    PUBLIC_PAGE_ADDRESS
   }
 
   /** What a check of a practice found. */

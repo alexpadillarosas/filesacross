@@ -16,6 +16,7 @@ import {
   STAFF,
   SUPER_ADMIN as EMAIL,
 } from './steps';
+import { addAnAddress } from './publicPages';
 import { stopPractices } from './stopping';
 
 /** Lets the sessions of the Super Admin end soon, as if they had been open for hours. */
@@ -872,6 +873,7 @@ for (const [colorScheme, option, abn] of [
     await decideEntries(browser, page, colorScheme, `chromium ${colorScheme}`);
     await helpPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
     await stopPractices(browser, page, colorScheme, `chromium ${colorScheme}`);
+    await addAnAddress(browser, page, colorScheme, `chromium ${colorScheme}`);
 
     // The end of the time, in two tabs, which nobody touches.
     await second.goto(`${STAFF}/security`);

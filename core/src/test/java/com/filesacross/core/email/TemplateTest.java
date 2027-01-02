@@ -40,7 +40,7 @@ class TemplateTest {
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
-          + "|FORM_TO_SIGN";
+          + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -127,6 +127,11 @@ class TemplateTest {
                     "If nobody sends it before {DATE}, FilesAcross closes it on that day. After"
                         + " that, nobody can send it or open it again, and a new request needs a"
                         + " new signature.")),
+            Map.entry(
+                Template.LINK_ENDS_SOON,
+                List.of(
+                    "If nothing arrives before then, the request with the reference {REFERENCE} ends"
+                        + " on {DATE}.")),
             Map.entry(
                 Template.REQUEST_ANSWERED,
                 List.of("There is an answer to the request with the reference {REFERENCE}.")),
@@ -278,7 +283,9 @@ class TemplateTest {
             Field.SO_FAR,
             Field.UPLOAD_LINK,
             Field.CODE,
-            Field.MINUTES);
+            Field.MINUTES,
+            Field.SENT_AT,
+            Field.NUMBER_OF_FILES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(
@@ -290,7 +297,10 @@ class TemplateTest {
             Template.FILES_NEED_ANSWER,
             Template.FILES_NOT_ACCEPTED,
             Template.FILES_DELETED,
-            Template.CHECK_DELAYED);
+            Template.FILES_GONE,
+            Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE);
   }
 
   /** The address can be a wrong one, so there is no field for whom the form is about. */
@@ -452,6 +462,35 @@ class TemplateTest {
         .contains("If nobody sends it before 28 February 2027, FilesAcross closes it on that day.");
   }
 
+  /** As above. Core knows no trade, so it doesn't say what was asked for. */
+  @Test
+  void theEmailAboutALinkThatEndsSoonReadsWell() {
+    var letter =
+        of(
+            Template.LINK_ENDS_SOON,
+            Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, Letter.date(LocalDate.of(2027, 3, 5))));
+
+    assertThat(Template.LINK_ENDS_SOON.fields())
+        .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
+    assertThat(Template.LINK_ENDS_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
+    assertThat(letter.subject()).isEqualTo("A request ends soon");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            A request that you sent is still open, and its time is nearly over. If nothing arrives \
+            before then, the request with the reference 7KQ-4TX ends on 5 March 2027.
+
+            If you still want an answer, sign in to FilesAcross and look for this reference in the \
+            list of requests. The page says how to give more time.
+
+            If you don't need it any more, you don't have to do anything.
+
+            FilesAcross\
+            """);
+  }
+
   /** The answer itself, and what somebody wrote to it, are only on the screen (FR-18, G-16). */
   @Test
   void theEmailAboutAnAnswerReadsWell() {
@@ -540,6 +579,7 @@ class TemplateTest {
         .isEqualTo(
             template == Template.REPLY_INBOX_CODE
                     || template == Template.REQUEST_ENDS_SOON
+                    || template == Template.LINK_ENDS_SOON
                     || template == Template.REQUEST_ANSWERED
                     || template == Template.REQUEST
                     || template == Template.REQUEST_REMINDER
@@ -548,9 +588,12 @@ class TemplateTest {
                     || template == Template.FILES_NEED_ANSWER
                     || template == Template.FILES_NOT_ACCEPTED
                     || template == Template.FILES_DELETED
+                    || template == Template.FILES_GONE
                     || template == Template.CHECK_DELAYED
                     || template == Template.CHECK_DELAYED_FOR_PRACTICE
                     || template == Template.FORM_TO_SIGN
+                    || template == Template.SENDING_RECEIPT
+                    || template == Template.SENDING_RECEIPT_INCOMPLETE
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

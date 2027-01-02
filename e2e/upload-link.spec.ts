@@ -14,6 +14,7 @@ import {
   CODE,
   codeFor,
   emailLeft,
+  endTime,
   enter,
   newReference,
   newSent,
@@ -647,12 +648,17 @@ for (const mode of MODES) {
     const staff = newPerson(practice, `Ugo ${label}`, 'STAFF');
     const closed = await newSent(browser, practice.id, staff, `Shut ${label}`);
     const locked = await newSent(browser, practice.id, staff, `Stuck ${label}`);
+    const over = await newSent(browser, practice.id, staff, `Late ${label}`);
+    endTime(over);
     inDatabase(
       `UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '${closed.request}';` +
         ` UPDATE core.access_grant SET locked_at = now() WHERE id = '${locked.grant}'`,
     );
     const seen: string[] = [];
-    for (const reference of [newReference(), closed.reference, locked.reference]) {
+    for (const reference of [
+      newReference(),
+      ...[closed, locked, over].map((one) => one.reference),
+    ]) {
       inDatabase('DELETE FROM core.network_try');
       const { context, page, mistakes } = await open(browser, mode);
       const all: unknown[] = [];
@@ -676,13 +682,14 @@ for (const mode of MODES) {
       await button(page, 'Send another code').press('Enter');
       await expect(page.getByText("we've sent another code", { exact: false })).toBeVisible();
       await look();
-      await expectNowhere(page, practice.name, PHONE, closed.patient, locked.patient);
+      await expectNowhere(page, practice.name, PHONE, closed.patient, locked.patient, over.patient);
       seen.push(JSON.stringify(all).replaceAll(reference, 'REFERENCE'));
       expect(mistakes).toEqual([]);
       await context.close();
     }
     expect(seen[1]).toBe(seen[0]);
     expect(seen[2]).toBe(seen[0]);
+    expect(seen[3]).toBe(seen[0]);
   });
 
   /** HELP, REFUSE, REASON, RESUME and RESUME_REFUSED, with an answer that was lost on its way back. */
@@ -982,6 +989,90 @@ for (const mode of MODES) {
     });
 
     // The days that weren't possible, and the link that was too short.
+    expectOnlyRefusals([...visitor.mistakes, ...clinic.mistakes]);
+    await visitor.context.close();
+    await clinic.context.close();
+  });
+
+  /** LIST_SOON, EXTEND, LAST_PRESS, LONGEST and ENDED_PAGE of Story 5.3. */
+  test(`Staff give a link more time, and it ends in ${mode}`, async ({ browser }, { project }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const practice = newPractice(`Longer ${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Nia ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Ove ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, `Longer ${label}`);
+    const visitor = await open(browser, mode);
+    const clinic = await open(browser, mode);
+    const { page } = visitor;
+    const { page: desk } = clinic;
+    const title = 'How long the link works';
+    const extend = desk.getByRole('button', { name: /^Extend until \d/ });
+    /** As if it had been sent so many days ago, and worked for so many more. */
+    const age = (since: number, left: number) => {
+      inDatabase(
+        'SET session_replication_role = replica; UPDATE core.access_grant SET' +
+          ` made_at = now() - interval '${String(since)} days',` +
+          ` expires_at = now() + interval '${String(left)} days' WHERE id = '${sent.grant}'`,
+      );
+    };
+    age(55, 5);
+
+    await test.step('the list shows its day, and its page makes it longer', async () => {
+      await signInAs(clinic.context, staff);
+      await desk.goto(`${STAFF}/requests`);
+      await expect(desk.getByText(/^The link ends on \d/)).toBeVisible();
+      await expectScreen(desk, 'All requests', mode);
+      await expectAccessibleOnPhone(desk);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByRole('heading', { name: title })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      const day = ((await extend.textContent()) ?? '').replace('Extend until ', '');
+      await extend.press('Enter');
+      await expect(
+        desk.getByText(`The link works until ${day} now.`, { exact: false }),
+      ).toBeFocused();
+      await expect(extend).not.toHaveText(`Extend until ${day}`);
+      await expectScreen(desk, 'Request', mode);
+      await desk.goto(`${STAFF}/requests`);
+      await expect(desk.getByText('Wanted', { exact: false }).first()).toBeVisible();
+      await expect(desk.getByText(/^The link ends on/)).toHaveCount(0);
+    });
+
+    await test.step('the old practice uses the same link', async () => {
+      await enter(page, sent);
+      await expectNowhere(page, 'Extend', title);
+    });
+
+    await test.step('the last time says so, and then it is as long as it can be', async () => {
+      age(145, 20);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByText('After that, nobody can extend it again.')).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await extend.press('Enter');
+      await expect(desk.getByText(/^This link can't work any longer\./)).toBeVisible();
+      await expect(extend).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+    });
+
+    await test.step('when its time is over, everybody sees that', async () => {
+      endTime(sent, 180);
+      await desk.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(desk.getByText(/^The link's time is over\. This Request closes/)).toBeVisible();
+      await expect(extend).toHaveCount(0);
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await page.goto(sent.link);
+      await expectScreen(page, 'This request has ended', mode);
+      await expect(page.getByText('The time to send these records is over.')).toBeVisible();
+      await expect(page.getByText(PHONE, { exact: false })).toBeVisible();
+      await expectNowhere(page, sent.patient);
+      await expectAccessibleOnPhone(page);
+    });
+
+    // What the page asked while its time ended.
     expectOnlyRefusals([...visitor.mistakes, ...clinic.mistakes]);
     await visitor.context.close();
     await clinic.context.close();
