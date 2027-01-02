@@ -309,6 +309,11 @@ public enum Setting {
   SENDINGS_PER_DAY(
       "request.sendings-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
+   * Of one request, whatever the reason for each was. One whose email surely never left doesn't
+   * count. So nobody fills the mailbox of another business.
+   */
+  SENT_PER_DAY("request.sent-per-day", Type.COUNT, 3, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
    * For the link with which somebody sends files to the practice. The clock starts when it is sent.
    */
   UPLOAD_LINK(
@@ -546,7 +551,201 @@ public enum Setting {
       5_000,
       50_000,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /** So much longer a link works when somebody gives it more time, up to {@link #LONGEST_LINK}. */
+  UPLOAD_LINK_EXTENSION(
+      "upload-link.extension", Type.DAYS, 30, 7, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end of such a link the practice is told. Halfway through its life, when
+   * that is later.
+   */
+  UPLOAD_LINK_WARNING(
+      "upload-link.warning", Type.DAYS, 7, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How often one browser can search the Old Practices from a public page within an hour (G-10).
+   * Whoever can't search any more types the name instead. It is never more than the next one.
+   */
+  PAGE_SEARCHES_PER_BROWSER(
+      "page.searches-per-browser-per-hour",
+      Type.COUNT,
+      100,
+      30,
+      300,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for everybody on one internet connection, over all public pages. */
+  PAGE_SEARCHES_PER_NETWORK(
+      "page.searches-per-network-per-hour",
+      Type.COUNT,
+      1000,
+      300,
+      5000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * The same for 65,536 neighbouring networks of IPv6, because one customer can have so many. It is
+   * never less than the one before.
+   */
+  PAGE_SEARCHES_PER_WIDE_NETWORK(
+      "page.searches-per-wide-network-per-hour",
+      Type.COUNT,
+      5000,
+      5000,
+      50_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * Of the received files of one request, all together. One person gets at most half of them, so
+   * that nobody can use up what the others need. That is three times as many as {@link
+   * #UPLOAD_FILES}, and far more than anybody needs, so it stops only programs. It doesn't limit
+   * how many different files somebody can take with a session that isn't theirs.
+   */
+  DOWNLOADS_PER_DAY(
+      "download.per-day", Type.COUNT, 600, 100, 3000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long a code for the form on a public page works (G-22). Other codes have a time of their
+   * own.
+   */
+  PAGE_CODE("page.code-life", Type.MINUTES, 10, 5, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** How many such codes one browser can ask for within an hour (G-2). */
+  PAGE_CODES_PER_BROWSER(
+      "page.codes-per-browser-per-hour",
+      Type.COUNT,
+      5,
+      3,
+      10,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for everybody on one internet connection. */
+  PAGE_CODES_PER_NETWORK(
+      "page.codes-per-network-per-hour",
+      Type.COUNT,
+      30,
+      10,
+      200,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * The same for a wide network of IPv6, because one customer of an internet company can have
+   * thousands of networks. It is never less than the one before, and never more than for all pages.
+   */
+  PAGE_CODES_PER_WIDE_NETWORK(
+      "page.codes-per-wide-network-per-hour",
+      Type.COUNT,
+      90,
+      30,
+      200,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for everybody on the page of one practice. It is never more than the next one. */
+  PAGE_CODES_PER_PAGE(
+      "page.codes-per-page-per-hour",
+      Type.COUNT,
+      60,
+      20,
+      300,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for everybody on all public pages. */
+  PAGE_CODES_OF_ALL(
+      "page.codes-of-all-pages-per-hour",
+      Type.COUNT,
+      300,
+      100,
+      3000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * How many such codes one email address gets within an hour, over all pages. Nobody is told when
+   * there were too many. It is never more than the next one.
+   */
+  PAGE_CODES_PER_ADDRESS(
+      "page.codes-per-address-per-hour",
+      Type.COUNT,
+      3,
+      1,
+      5,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same within a day. */
+  PAGE_CODES_PER_ADDRESS_PER_DAY(
+      "page.codes-per-address-per-day",
+      Type.COUNT,
+      10,
+      3,
+      20,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** After so many wrong ones, a browser must wait. It is never more than the next one. */
+  WRONG_PAGE_CODES(
+      "page.wrong-codes-per-browser", Type.COUNT, 5, 3, 5, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** The same for everybody on one internet connection. */
+  WRONG_PAGE_CODES_BY_NETWORK(
+      "page.wrong-codes-per-network",
+      Type.COUNT,
+      20,
+      10,
+      50,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for a wide network of IPv6, as above. It is never less than the one before. */
+  WRONG_PAGE_CODES_BY_WIDE_NETWORK(
+      "page.wrong-codes-per-wide-network",
+      Type.COUNT,
+      60,
+      20,
+      150,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** How long they must wait. */
+  PAGE_CODE_BLOCK(
+      "page.wrong-codes-block", Type.MINUTES, 60, 30, 240, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * How long received files stay that nobody confirmed. The clock starts when the practice gets
+   * them. A suspension comes on top.
+   */
+  UNCONFIRMED_RECORD(
+      "record.unconfirmed-kept",
+      Type.DAYS,
+      30,
+      7,
+      60,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /** How long before that the practice is warned for the first time. */
+  UNCONFIRMED_WARNING(
+      "record.unconfirmed-warning", Type.DAYS, 7, 1, 14, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** The same for the last time. When this is the longer one, there is only this warning. */
+  UNCONFIRMED_LAST_WARNING(
+      "record.unconfirmed-last-warning",
+      Type.DAYS,
+      1,
+      1,
+      14,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * How long the link for an Old Practice goes on after a Record arrived without one of its files,
+   * only for adding what is missing. It is over at the end of that day, and a day before the files
+   * that arrived are deleted at the latest. A suspension or a hold comes on top.
+   */
+  INCOMPLETE_LINK(
+      "upload-link.incomplete",
+      Type.DAYS,
+      7,
+      1,
+      14,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
+   * After so many full weekdays, somebody phones an Old Practice that hasn't opened a request. It
+   * is a number and no time, because weekends don't count.
+   */
+  NOT_OPENED_CALL(
+      "call.not-opened", Type.COUNT, 3, 1, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** For so long at most somebody can put off a call. A day that was chosen before stays. */
+  LATEST_CALL_AGAIN(
+      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

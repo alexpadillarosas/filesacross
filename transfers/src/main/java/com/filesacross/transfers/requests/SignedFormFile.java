@@ -91,7 +91,7 @@ final class SignedFormFile {
 
   /**
    * @param who signed it, as the text says it too
-   * @param device that the code was shown for
+   * @param device that the code was shown for, or the public page
    * @param at the moment of the signature
    * @param zone of the practice
    */
@@ -164,6 +164,9 @@ final class SignedFormFile {
               };
           // Nobody knows more.
           case EMAIL -> "From a link that was emailed";
+          case PUBLIC_PAGE ->
+              "Signed on the practice's public page. The email address of the person who signed was"
+                  + " confirmed with a code.";
         });
     var local = at.atZone(zone);
     fact(

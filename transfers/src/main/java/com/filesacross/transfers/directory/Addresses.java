@@ -34,8 +34,16 @@ public final class Addresses {
    * only the Requests of its own entry, and not those of another one with the same mailbox. That is
    * D-83, open: for the other way, this gives those entries too.
    */
-  public static final String ON_HOLD =
-      "SELECT found_entry_id FROM transfers.entries_on_hold(?::timestamptz)";
+  public static final String ON_HOLD = onHoldAt("?::timestamptz");
+
+  /**
+   * SQL: the same at another moment.
+   *
+   * @param moment as SQL
+   */
+  public static String onHoldAt(String moment) {
+    return "SELECT found_entry_id FROM transfers.entries_on_hold(" + moment + ")";
+  }
 
   private Addresses() {}
 

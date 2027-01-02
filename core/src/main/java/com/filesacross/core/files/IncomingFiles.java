@@ -140,6 +140,27 @@ public class IncomingFiles {
         (int) SettingValues.time(connection, Setting.UNSENT_UPLOAD).toHours());
   }
 
+  /**
+   * @param size in bytes
+   */
+  public record Total(int files, long size) {}
+
+  /** What belongs to all of these together, without what was given up. */
+  public static Total total(Connection connection, Collection<UUID> subjects) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*), coalesce(sum(size), 0) FROM core.incoming_file
+            WHERE subject_id = ANY (?) AND state <> 'REMOVING'\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Total(answer.getInt(1), answer.getLong(2));
+      }
+    }
+  }
+
   /** What this press began before, or nothing. */
   public static Optional<AddedFile> ofPress(
       Connection connection, UUID subject, UUID limitedBy, UUID press) throws SQLException {
@@ -169,21 +190,28 @@ public class IncomingFiles {
    * Writes down that there may be a file from now on. The store hears of it with its first part.
    *
    * @param subject what it belongs to. The caller holds it, so that the limits are exact
+   * @param with whose files have the same limits for size and number together with it, or none
    * @param limitedBy what the limits of a day are for
+   * @param now when it is begun. The caller decided at this moment that it may be
    */
   public AddedFile begin(
-      Connection connection, Purpose purpose, UUID subject, UUID limitedBy, NewUpload file)
+      Connection connection,
+      Purpose purpose,
+      UUID subject,
+      Collection<UUID> with,
+      UUID limitedBy,
+      NewUpload file,
+      Instant now)
       throws SQLException {
     var before = ofPress(connection, subject, limitedBy, file.press());
     if (before.isPresent()) {
       return before.get();
     }
     var name = TypedName.clean(file.name());
-    var why = whyRefused(connection, subject, name, file.size());
+    var why = whyRefused(connection, subject, with, name, file.size());
     if (why != null) {
       return new AddedFile.Refused(why);
     }
-    var now = clock.instant();
     var nextAt = nextAt(connection, limitedBy, file.size(), now);
     if (nextAt != null) {
       return new AddedFile.Limit(nextAt);
@@ -228,7 +256,8 @@ public class IncomingFiles {
   }
 
   /** Null when it can be sent. */
-  private static Why whyRefused(Connection connection, UUID subject, String name, long size)
+  private static Why whyRefused(
+      Connection connection, UUID subject, Collection<UUID> with, String name, long size)
       throws SQLException {
     if (TypedName.isMissing(name) || TypedName.isTooLong(name)) {
       return Why.NAME;
@@ -240,24 +269,16 @@ public class IncomingFiles {
     if (kind.isEmpty() || !kind.get().isAccepted(connection)) {
       return Why.KIND;
     }
-    try (var question =
-        connection.prepareStatement(
-            """
-            SELECT count(*), coalesce(sum(size), 0) FROM core.incoming_file
-            WHERE subject_id = ? AND state <> 'REMOVING'\
-            """)) {
-      question.setObject(1, subject);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        // Not added, because a browser can say any number.
-        if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - answer.getLong(2)) {
-          return Why.TOO_LARGE;
-        }
-        return answer.getInt(1) >= SettingValues.count(connection, Setting.UPLOAD_FILES)
-            ? Why.TOO_MANY
-            : null;
-      }
+    var all = new ArrayList<>(with);
+    all.add(subject);
+    var there = total(connection, all);
+    // Not added, because a browser can say any number.
+    if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - there.size()) {
+      return Why.TOO_LARGE;
     }
+    return there.files() >= SettingValues.count(connection, Setting.UPLOAD_FILES)
+        ? Why.TOO_MANY
+        : null;
   }
 
   private record Start(Instant at, long size) {}
@@ -317,7 +338,7 @@ public class IncomingFiles {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT count(*), count(*) FILTER (WHERE state NOT IN ('CLEARED', 'NEEDS_CONFIRMATION')),
+            SELECT count(*), count(*) FILTER (WHERE state NOT IN ('CLEARED', 'PASSED', 'NEEDS_CONFIRMATION')),
               count(asked_at), max(asked_at), min(started_at)
             FROM core.incoming_file WHERE subject_id = ? AND state <> 'REMOVING'\
             """)) {
@@ -437,6 +458,33 @@ public class IncomingFiles {
         answer.next();
         var end = answer.getObject(1, OffsetDateTime.class);
         return end == null ? null : end.toInstant();
+      }
+    }
+  }
+
+  /**
+   * SQL: whether one that was begun before a moment is still there, and can be for some more time.
+   *
+   * @param subject as SQL, and so are the moments
+   */
+  public static String hasOneFrom(String subject, String before, String now) {
+    return """
+    EXISTS (SELECT FROM core.incoming_file f
+      WHERE f.subject_id = %s AND f.state <> 'REMOVING' AND f.started_at < %s AND f.delete_at > %s)\
+    """
+        .formatted(subject, before, now);
+  }
+
+  /** The same for one subject. */
+  public static boolean hasOneFrom(Connection connection, UUID subject, Instant before, Instant now)
+      throws SQLException {
+    try (var question = connection.prepareStatement("SELECT " + hasOneFrom("?", "?", "?"))) {
+      question.setObject(1, subject);
+      question.setObject(2, before.atOffset(ZoneOffset.UTC));
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getBoolean(1);
       }
     }
   }
@@ -747,7 +795,7 @@ public class IncomingFiles {
         connection.prepareStatement(
             """
             UPDATE core.incoming_file SET delete_at = ?
-            WHERE subject_id = ? AND state <> 'REMOVING'\
+            WHERE subject_id = ? AND state NOT IN ('REMOVING', 'PASSED')\
             """)) {
       change.setObject(1, end.atOffset(ZoneOffset.UTC));
       change.setObject(2, subject);
@@ -829,7 +877,10 @@ public class IncomingFiles {
     }
   }
 
-  /** Gives up what stayed too long, and says how many each subject had. */
+  /**
+   * Gives up what stayed too long, and says how many each subject had. Nothing that the practice
+   * has: it would go while the practice is suspended and can't even look at it.
+   */
   SortedMap<UUID, Integer> giveUpOverdue(Connection connection) throws SQLException {
     var now = clock.instant();
     var files = new ArrayList<UUID>();
@@ -838,7 +889,7 @@ public class IncomingFiles {
         connection.prepareStatement(
             """
             SELECT id, subject_id FROM core.incoming_file
-            WHERE state <> 'REMOVING' AND delete_at <= ? ORDER BY id FOR UPDATE\
+            WHERE state NOT IN ('REMOVING', 'PASSED') AND delete_at <= ? ORDER BY id FOR UPDATE\
             """)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
@@ -853,7 +904,7 @@ public class IncomingFiles {
     return subjects;
   }
 
-  /** The database forgets the names at the same moment. */
+  /** The database forgets the names at the same moment. Never what the practice has. */
   private int giveUp(Connection connection, List<UUID> files) throws SQLException {
     var at = clock.instant();
     var now = at.atOffset(ZoneOffset.UTC);
@@ -863,7 +914,7 @@ public class IncomingFiles {
             """
             UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?,
               asked_at = NULL
-            WHERE id = ANY (?) AND state <> 'REMOVING'\
+            WHERE id = ANY (?) AND state NOT IN ('REMOVING', 'PASSED')\
             """)) {
       change.setObject(1, now);
       change.setObject(2, now);

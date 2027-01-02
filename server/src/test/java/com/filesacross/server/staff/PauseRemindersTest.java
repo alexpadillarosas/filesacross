@@ -542,7 +542,7 @@ class PauseRemindersTest {
                 PracticeScope.of(which.practice().id()),
                 connection -> {
                   var link = links.current(connection, UUID.fromString(which.request()));
-                  links.extend(connection, link.orElseThrow(), clock.instant().plusSeconds(60));
+                  links.moveEnd(connection, link.orElseThrow(), clock.instant().plusSeconds(60));
                   return null;
                 }))
         .isInstanceOf(IllegalArgumentException.class);
@@ -637,15 +637,14 @@ class PauseRemindersTest {
 
   // The end of the day
 
-  /** In every status, also when the link is over and while the practice is suspended. */
+  /** In every status, and while the practice is suspended. */
   @ParameterizedTest
-  @ValueSource(strings = {"SENT", "CANNOT_UPLOAD", "BEING_CHECKED", "the link", "suspended"})
+  @ValueSource(strings = {"SENT", "CANNOT_UPLOAD", "BEING_CHECKED", "suspended"})
   void theReasonGoesWithItsPause(String what) {
     var which = all.opened("WA");
     assertDone(all.pause(which, "8/1/2027", REASON, null, null));
     switch (what) {
       case "SENT" -> {}
-      case "the link" -> all.endLinkAt(which, "2027-01-02T12:00");
       case "suspended" -> practices.suspend(all.one());
       default -> all.move(which, Status.valueOf(what));
     }
@@ -657,6 +656,21 @@ class PauseRemindersTest {
     all.cleanUp();
     assertThat(all.stored(which)).isEqualTo("- - -");
     assertThat(all.historyOf(which)).containsExactly(days(PAUSED, null, "2027-01-08"));
+  }
+
+  /** With its link over, the Request closes before the pause is, and the reason goes at once. */
+  @Test
+  void theReasonGoesWithTheEndOfTheLink() {
+    var which = all.opened("WA");
+    assertDone(all.pause(which, "8/1/2027", REASON, null, null));
+    all.endLinkAt(which, "2027-01-02T12:00");
+    all.at("2027-01-02T11:59");
+    all.cleanUp();
+    assertThat(all.stored(which)).isEqualTo("2027-01-08 " + REASON + " -");
+    all.at("2027-01-02T12:01");
+    all.cleanUp();
+    assertThat(all.stored(which)).isEqualTo("- - -");
+    assertThat(all.historyOf(which)).startsWith(days(PAUSED, null, "2027-01-08"));
   }
 
   @Test

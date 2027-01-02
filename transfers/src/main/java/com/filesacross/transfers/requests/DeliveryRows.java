@@ -242,7 +242,8 @@ final class DeliveryRows {
         connection.prepareStatement(
             """
             UPDATE transfers.delivery SET state = 'SENT', kind = ?, sender_name = ?, press = ?,
-              sent_at = ?, returned_at = NULL, returned_why = NULL, refused_whys = '{}'
+              sent_at = ?, returned_at = NULL, returned_why = NULL, refused_whys = '{}',
+              copy_tries = 0, copy_next_at = NULL
             WHERE id = ?\
             """)) {
       change.setString(1, kind.name());

@@ -38,6 +38,13 @@ final class PracticeTables {
    *       only. The application has no right to it
    *   <li>scan_alert: when the Super Admin was told last that files wait too long, without a word
    *       about whose. The application has no right to it
+   *   <li>file_alert: the IDs of files about which the Super Admin must still be told, without a
+   *       word about whose. The application has no right to it
+   *   <li>page_search_count: how often somebody searched from public pages, by keyed hashes of the
+   *       browser and of the network, which is counted over all pages. Nobody reaches it through an
+   *       endpoint, also not the helping Super Admin
+   *   <li>page_try: how often codes were asked for and typed on public pages, as above, and by
+   *       keyed hashes of the address and of the page
    * </ul>
    */
   static final Set<String> SHARED =
@@ -54,7 +61,10 @@ final class PracticeTables {
           "transfers.past_hold",
           "transfers.stopped_mailbox",
           "transfers.renewed_mark",
-          "core.scan_alert");
+          "core.scan_alert",
+          "core.file_alert",
+          "core.page_search_count",
+          "core.page_try");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -80,10 +90,12 @@ final class PracticeTables {
           Map.entry("core.practice_identity", List.of("SELECT")),
           Map.entry("core.practice_check", List.of("SELECT")),
           Map.entry("core.reply_inbox", List.of("INSERT", "SELECT", "UPDATE")),
+          Map.entry("core.public_page", List.of("SELECT")),
+          Map.entry("core.public_page_address", List.of("SELECT")),
           Map.entry("core.practice_setting", List.of("ALL")),
           Map.entry("core.practice_setting_for_open_work", List.of("SELECT")),
           // Only whether a wish about open Requests is done.
-          Map.entry("core.job", List.of("SELECT REQUEST_TO_SEND REQUEST_TO_SIGN")),
+          Map.entry("core.job", List.of("SELECT REQUEST_TO_SEND REQUEST_TO_SIGN UPLOAD_LINK")),
           // Nobody can be added but by joining, and no sign-in can be made, only ended.
           Map.entry("core.person", List.of("SELECT", "UPDATE")),
           Map.entry("core.set_up_link", List.of("ALL")),
@@ -122,7 +134,9 @@ final class PracticeTables {
                   "SELECT CODE_REFUSED CODE_SENT_AGAIN EMAIL_CHANGED INVITATION_ACCEPTED"
                       + " INVITATION_CANCELLED INVITATION_REFUSED INVITATION_SENT"
                       + " INVITATION_SENT_AGAIN PERSON_REMOVED PRACTICE_CHECKS_ENDED"
-                      + " PRACTICE_DETAILS_CHANGED REPLY_INBOX_CHANGED REPLY_INBOX_CONFIRMED"
+                      + " PRACTICE_DETAILS_CHANGED PUBLIC_PAGE_ADDRESS_ADDED"
+                      + " PUBLIC_PAGE_SWITCHED_OFF PUBLIC_PAGE_SWITCHED_ON"
+                      + " REPLY_INBOX_CHANGED REPLY_INBOX_CONFIRMED"
                       + " REPLY_INBOX_WITHDRAWN RESET_CALL_RECORDED RESET_LINK_SENT_AGAIN"
                       + " ROLE_CHANGED SETTING_CHANGED SIGN_IN_RESET")));
 
@@ -132,7 +146,7 @@ final class PracticeTables {
    * <ul>
    *   <li>FILE_CHANGED: about a file of a Request
    *   <li>REQUEST, REQUEST_ENDED, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE,
-   *       REQUEST_REMINDER, FORM_TO_SIGN: about a Request
+   *       REQUEST_REMINDER, FORM_TO_SIGN, LINK_ENDS_SOON: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
@@ -140,7 +154,10 @@ final class PracticeTables {
    *       nobody may see through a second door
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
-   *       CHECK_DELAYED_FOR_PRACTICE: about the Records that somebody sent for a Request
+   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
+   *       RECORD_ARRIVED, DELIVERY_RECEIPT, DELIVERY_RECEIPT_COPY, FILES_DELETED_SOON: about the
+   *       Records that somebody sent for a Request
+   *   <li>PAGE_CODE, PAGE_FORM_SIGNED: to somebody who fills in the form on the public page
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -168,22 +185,35 @@ final class PracticeTables {
           "FILES_DELETED",
           "CHECK_DELAYED",
           "CHECK_DELAYED_FOR_PRACTICE",
-          "FORM_TO_SIGN");
+          "FORM_TO_SIGN",
+          "LINK_ENDS_SOON",
+          "FILES_GONE",
+          "SENDING_RECEIPT",
+          "SENDING_RECEIPT_INCOMPLETE",
+          "RECORD_ARRIVED",
+          "PAGE_CODE",
+          "PAGE_FORM_SIGNED",
+          "DELIVERY_RECEIPT",
+          "DELIVERY_RECEIPT_COPY",
+          "FILES_DELETED_SOON");
 
   /**
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
-   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
-   *       what. One person could otherwise propose another address and approve it
+   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, what was asked for,
+   *       and who looked at what. One person could otherwise propose another address and approve it
    *   <li>stored_file: signed forms
    *   <li>incoming_file, incoming_part, upload_start: Records that somebody sends, with the names
    *       of their files
    *   <li>refused_file: as those, with the names and why each wasn't accepted
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
+   *   <li>page_visit: who has the public page open at this moment
+   *   <li>page_code, page_confirmation: who confirms an address there
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
    *   <li>outside_entry: which Requests ended
+   *   <li>invitation_answer: the address of another business, and it is about no practice
    * </ul>
    */
   static final Set<String> CLOSED_WHILE_HELPING =
@@ -192,6 +222,9 @@ final class PracticeTables {
           "core.link_visit",
           "core.remembered_browser",
           "core.link_try",
+          "core.page_visit",
+          "core.page_code",
+          "core.page_confirmation",
           "core.passkey",
           "core.passkey_challenge",
           "core.practice_help",
@@ -201,12 +234,16 @@ final class PracticeTables {
           "core.incoming_part",
           "core.upload_start",
           "core.refused_file",
+          "core.invitation_answer",
           "transfers.address_change",
+          "transfers.call_again",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.delivery",
           "transfers.file_confirmation",
+          "transfers.patient_call",
           "transfers.patient_check",
+          "transfers.receipt",
           "transfers.request",
           "transfers.request_answer",
           "transfers.request_opening",
@@ -220,7 +257,9 @@ final class PracticeTables {
           "transfers.signed_recipient",
           "transfers.signer",
           "transfers.signer_check",
-          "transfers.signing_pack");
+          "transfers.signing_pack",
+          "transfers.typed_recipient",
+          "transfers.files_asked");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
@@ -238,8 +277,8 @@ final class PracticeTables {
    * <ul>
    *   <li>history: an entry stays when what it is about is deleted
    *   <li>practice_check.checked_by, reset_call.called_by, directory_call.decided_by_platform,
-   *       email_wording.made_by, practice_stop.started_by, practice_stop.ended_by: the Super Admin
-   *       belongs to no practice
+   *       email_wording.made_by, practice_stop.started_by, practice_stop.ended_by,
+   *       public_page_address.added_by: the Super Admin belongs to no practice
    *   <li>practice_help.helped_practice_id: the row belongs to the platform, and only names the
    *       practice, which a lookup found
    *   <li>practice_help.session_id: the row stays when the session goes, so that its end is written
@@ -251,7 +290,12 @@ final class PracticeTables {
    *   <li>incoming_file.subject_id, upload_start.subject_id, refused_file.subject_id: as
    *       stored_file.subject_id
    *   <li>refused_file.replaced_by: the file that was added in its place. That one can go first
+   *   <li>invitation_answer.subject_id: as stored_file.subject_id
+   *   <li>delivery.copy_run: made by chance for one run of the job that copies its files
    *   <li>incoming_file.stored_name: as stored_file.stored_name
+   *   <li>file_alert.file_id: an exchanged file is refused, and its row goes about an hour later,
+   *       but the Super Admin must hear of it all the same. The email that tells it deletes the row
+   *       here: at once, or a day after the last one of its kind at the latest
    *   <li>upload_start.press, delivery.press, delivery.presses: made by the browser for one file,
    *       and for sending all
    *   <li>file_confirmation.file_id: of another module, and the file can go long before what was
@@ -266,6 +310,7 @@ final class PracticeTables {
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>request_answer.press: made by the browser for one answer
    *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
+   *   <li>files_asked.press: made by the browser each time that somebody asks for more files
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id, address_change.form_id: made by the browser for one form
    *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark,
@@ -274,6 +319,8 @@ final class PracticeTables {
    *       one
    *   <li>address_change.second_by_platform, address_change.platform_by,
    *       address_change.reversed_by: the Super Admin, as above
+   *   <li>page_code, page_confirmation: the visit can go first, a form is only named by the page,
+   *       the code goes before what it confirmed, and the SigningPack comes later
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -286,9 +333,12 @@ final class PracticeTables {
           "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
+          "core.invitation_answer.subject_id",
+          "transfers.delivery.copy_run",
           "transfers.delivery.presses",
           "core.incoming_file.subject_id",
           "core.incoming_file.stored_name",
+          "core.file_alert.file_id",
           "core.upload_start.subject_id",
           "core.upload_start.press",
           "core.refused_file.subject_id",
@@ -304,6 +354,7 @@ final class PracticeTables {
           "core.practice_help.session_id",
           "core.practice_stop.started_by",
           "core.practice_stop.ended_by",
+          "core.public_page_address.added_by",
           "core.link_visit.basis",
           "core.remembered_browser.basis",
           "core.reset_call.called_by",
@@ -332,7 +383,14 @@ final class PracticeTables {
           "transfers.delivery.press",
           "transfers.file_confirmation.file_id",
           "transfers.request_note.press",
-          "transfers.request_note_deletion.press");
+          "transfers.request_note_deletion.press",
+          "core.page_code.visit_id",
+          "core.page_code.form_id",
+          "core.page_confirmation.visit_id",
+          "core.page_confirmation.form_id",
+          "core.page_confirmation.pack_id",
+          "core.page_confirmation.code_id",
+          "transfers.files_asked.press");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

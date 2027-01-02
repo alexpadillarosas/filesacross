@@ -26,6 +26,8 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.RunningTries;
 import com.filesacross.transfers.directory.Addresses;
+import com.filesacross.transfers.requests.MissingFiles.Added;
+import com.filesacross.transfers.requests.RequestLinks.Held;
 import com.filesacross.transfers.requests.RequestLinks.OpenVisit;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -95,6 +97,7 @@ public class Deliveries {
   private final RequestLifecycle lifecycle;
   private final IncomingFiles files;
   private final FileNotices notices;
+  private final DraftEnd drafts;
   private final UploadSwitch uploads;
   private final History history;
   private final Clock clock;
@@ -106,6 +109,7 @@ public class Deliveries {
       RequestLifecycle lifecycle,
       IncomingFiles files,
       FileNotices notices,
+      DraftEnd drafts,
       UploadSwitch uploads,
       History history,
       Clock clock) {
@@ -115,6 +119,7 @@ public class Deliveries {
     this.lifecycle = lifecycle;
     this.files = files;
     this.notices = notices;
+    this.drafts = drafts;
     this.uploads = uploads;
     this.history = history;
     this.clock = clock;
@@ -149,20 +154,23 @@ public class Deliveries {
               var held = visits.held(connection, by.visit(), by.visiting(), Action.SEE_UPLOADS);
               return held.isEmpty()
                   ? new UploadResult.NotOpen()
-                  : new UploadResult.Shown(shown(connection, held.get().request()));
+                  : new UploadResult.Shown(shown(connection, held.get()));
             });
   }
 
-  private ShownDelivery shown(Connection connection, UUID request) throws SQLException {
-    var limits = IncomingFiles.limits(connection);
-    var status = RequestRows.statusOf(connection, request);
-    if (isOpen(status)) {
+  private ShownDelivery shown(Connection connection, Held held) throws SQLException {
+    var request = held.request();
+    var limits =
+        Added.of(connection, request, held.link()).leftOf(IncomingFiles.limits(connection));
+    var stage = FilesStage.of(connection, request);
+    if (stage == FilesStage.OPEN) {
       var draft = DeliveryRows.draft(connection, request);
       return draft.isEmpty()
-          ? new ShownDelivery(true, List.of(), Set.of(), List.of(), null, null, null, null, limits)
+          ? empty(connection, held, true, limits)
           : shown(
               connection,
               true,
+              held,
               draft.get(),
               null,
               DeliveryRows.returned(connection, request)
@@ -172,15 +180,15 @@ public class Deliveries {
               limits);
     }
     var sent =
-        status == Status.BEING_CHECKED ? DeliveryRows.sent(connection, request).orElse(null) : null;
+        stage == FilesStage.CHECKING ? DeliveryRows.sent(connection, request).orElse(null) : null;
     if (sent == null) {
-      return new ShownDelivery(
-          false, List.of(), Set.of(), List.of(), null, null, null, null, limits);
+      return empty(connection, held, false, limits);
     }
     var progress = DeliveryProgress.of(connection, request, sent, clock.instant());
     return shown(
         connection,
         false,
+        held,
         sent.id(),
         sent.sent(),
         null,
@@ -188,9 +196,40 @@ public class Deliveries {
         limits);
   }
 
+  private ShownDelivery empty(
+      Connection connection, Held held, boolean isOpen, IncomingFiles.Limits limits)
+      throws SQLException {
+    return new ShownDelivery(
+        isOpen,
+        held.isFinishing(),
+        List.of(),
+        Set.of(),
+        List.of(),
+        null,
+        null,
+        null,
+        null,
+        limits,
+        adding(connection, held));
+  }
+
+  /** Null for every link but one that is only for missing files. */
+  private ShownDelivery.Adding adding(Connection connection, Held held) throws SQLException {
+    return held.link().isForAdding()
+        ? MissingFiles.shown(
+            connection,
+            held.request(),
+            held.link(),
+            Added.of(connection, held.request(), held.link())
+                .isFull(IncomingFiles.limits(connection)),
+            clock.instant())
+        : null;
+  }
+
   private ShownDelivery shown(
       Connection connection,
       boolean isOpen,
+      Held held,
       UUID delivery,
       ShownDelivery.Sent sent,
       ReturnedWhy returned,
@@ -203,6 +242,7 @@ public class Deliveries {
     var gone = refused.stream().map(RefusedFiles.Shown::id).collect(Collectors.toSet());
     return new ShownDelivery(
         isOpen,
+        held.isFinishing(),
         files.stream().filter(file -> !gone.contains(file.id())).toList(),
         IncomingFiles.late(connection, delivery, clock.instant()),
         refused,
@@ -210,22 +250,22 @@ public class Deliveries {
         returned,
         answerBy,
         isOpen ? IncomingFiles.keptUntil(connection, delivery) : null,
-        limits);
+        limits,
+        adding(connection, held));
   }
 
-  /** While a Record can be sent. Whoever asked for help can still do it. */
-  private static boolean isOpen(Status status) {
-    return status == Status.OPENED || status == Status.CANNOT_UPLOAD;
+  private static boolean isOpen(Connection connection, UUID request) throws SQLException {
+    return FilesStage.of(connection, request) == FilesStage.OPEN;
   }
 
   /** What to do with a Request whose files can be changed now. */
   private interface WithRequest {
-    UploadResult run(Connection connection, UUID request) throws SQLException;
+    UploadResult run(Connection connection, Held held) throws SQLException;
   }
 
   /** What to do with the files that were added or sent last. Nothing changes them meanwhile. */
   private interface WithDelivery {
-    UploadResult run(Connection connection, UUID request, UUID delivery, boolean isSent)
+    UploadResult run(Connection connection, Held held, UUID delivery, boolean isSent)
         throws SQLException;
   }
 
@@ -257,9 +297,7 @@ public class Deliveries {
             PackRows.hold(connection, RequestRows.packOf(connection, link.get()).orElseThrow());
           }
           var held = visits.held(connection, by.visit(), by.visiting(), action);
-          return held.isEmpty()
-              ? new UploadResult.NotOpen()
-              : work.run(connection, held.get().request());
+          return held.isEmpty() ? new UploadResult.NotOpen() : work.run(connection, held.get());
         });
   }
 
@@ -268,9 +306,9 @@ public class Deliveries {
         by,
         action,
         false,
-        (connection, request) ->
-            isOpen(RequestRows.statusOf(connection, request))
-                ? work.run(connection, request)
+        (connection, held) ->
+            isOpen(connection, held.request())
+                ? work.run(connection, held)
                 : new UploadResult.Closed());
   }
 
@@ -280,10 +318,11 @@ public class Deliveries {
         by,
         action,
         false,
-        (connection, request) -> {
-          var status = RequestRows.statusOf(connection, request);
-          var isSent = status == Status.BEING_CHECKED;
-          if (!isSent && !isOpen(status)) {
+        (connection, held) -> {
+          var request = held.request();
+          var stage = FilesStage.of(connection, request);
+          var isSent = stage == FilesStage.CHECKING;
+          if (stage == FilesStage.NONE) {
             return new UploadResult.Closed();
           }
           var delivery =
@@ -294,7 +333,7 @@ public class Deliveries {
             return new UploadResult.NoSuchFile();
           }
           IncomingFiles.hold(connection, delivery.get());
-          return work.run(connection, request, delivery.get(), isSent);
+          return work.run(connection, held, delivery.get(), isSent);
         });
   }
 
@@ -302,16 +341,19 @@ public class Deliveries {
     return withOpen(
         by,
         action,
-        (connection, request) -> {
-          var draft = DeliveryRows.draft(connection, request);
-          var found =
-              draft.isEmpty()
-                  ? Optional.<Upload>empty()
-                  : IncomingFiles.find(connection, draft.get(), file);
+        (connection, held) -> {
+          var found = fileOf(connection, held, file);
           return found.isEmpty()
               ? new UploadResult.NoSuchFile()
               : work.run(connection, found.get());
         });
+  }
+
+  /** One of the draft. */
+  private static Optional<Upload> fileOf(Connection connection, Held held, UUID file)
+      throws SQLException {
+    var draft = DeliveryRows.draft(connection, held.request());
+    return draft.isEmpty() ? Optional.empty() : IncomingFiles.find(connection, draft.get(), file);
   }
 
   /** One that is still being uploaded. */
@@ -327,8 +369,9 @@ public class Deliveries {
   }
 
   /**
-   * Writes a file down. The store hears of it with its first part, so this also works while the
-   * store is away, and nobody can send the records without a file that a colleague has chosen.
+   * Writes a file down, unless the time of the link is over. The store hears of it with its first
+   * part, so this also works while the store is away, and nobody can send the records without a
+   * file that a colleague has chosen.
    *
    * @param replaces one that wasn't accepted, or null. It is forgotten only when this one arrives
    */
@@ -336,13 +379,31 @@ public class Deliveries {
     return withOpen(
         by,
         Action.UPLOAD_FILE,
-        (connection, request) -> {
+        (connection, held) -> {
+          var request = held.request();
           var draft = DeliveryRows.draft(connection, request).orElse(null);
           var before = IncomingFiles.ofPress(connection, draft, request, file.press());
+          // A repeat of one that was begun in time still hears what became of it.
+          if (before.isEmpty() && held.isFinishing()) {
+            return new UploadResult.Closed();
+          }
           if (before.isEmpty()) {
+            var added = Added.of(connection, request, held.link());
+            if (added.isFull(IncomingFiles.limits(connection))) {
+              return new UploadResult.Refused(AddedFile.Why.TOO_MANY);
+            }
             var delivery =
-                draft == null ? DeliveryRows.begin(connection, request, clock.instant()) : draft;
-            before = Optional.of(files.begin(connection, Purpose.RECORD, delivery, request, file));
+                draft == null ? DeliveryRows.begin(connection, request, held.at()) : draft;
+            before =
+                Optional.of(
+                    files.begin(
+                        connection,
+                        Purpose.RECORD,
+                        delivery,
+                        added.deliveries(),
+                        request,
+                        file,
+                        held.at()));
             if (before.get() instanceof AddedFile.Begun begun) {
               RefusedFiles.addedAnother(connection, delivery);
               forgetIfOnlyNotTheirs(connection, delivery, begun.file());
@@ -563,13 +624,14 @@ public class Deliveries {
 
   /**
    * Whoever has the Request open can remove any file, also after "Send records". Then one must be
-   * left: without any, {@link #cancel} is what they want.
+   * left: without any, {@link #cancel} is what they want. After the time of the link, removing the
+   * last one of a draft ends the Request for them: nothing is left to finish then.
    */
   public UploadResult remove(Visitor by, UUID file) {
     return withDelivery(
         by,
         Action.REMOVE_UPLOAD,
-        (connection, request, delivery, isSent) -> {
+        (connection, held, delivery, isSent) -> {
           var found = IncomingFiles.find(connection, delivery, file);
           if (found.isEmpty()) {
             return new UploadResult.NoSuchFile();
@@ -582,10 +644,12 @@ public class Deliveries {
           }
           files.remove(connection, found.get());
           if (isSent) {
-            recordGone(connection, HistoryEvent.SENT_FILE_REMOVED, request, clock.instant());
+            recordGone(connection, HistoryEvent.SENT_FILE_REMOVED, held.request(), clock.instant());
             if (found.get().state() == IncomingState.NEEDS_CONFIRMATION) {
-              noteAnswered(connection, request, delivery);
+              noteAnswered(connection, held.request(), delivery);
             }
+          } else {
+            drafts.forgetIfOver(connection, held.request());
           }
           return new UploadResult.Done();
         });
@@ -634,13 +698,14 @@ public class Deliveries {
     return withDelivery(
         by,
         Action.CONFIRM_FILE,
-        (connection, request, delivery, isSent) -> {
+        (connection, held, delivery, isSent) -> {
+          var request = held.request();
           var found =
               IncomingFiles.of(connection, delivery).stream()
                   .filter(one -> one.id().equals(file))
                   .findFirst();
           if (found.isEmpty() || found.get().state() != IncomingState.NEEDS_CONFIRMATION) {
-            return answeredBefore(connection, request, delivery, file, isTheirs);
+            return answeredBefore(connection, held, delivery, file, isTheirs);
           }
           var now = clock.instant();
           if (!isTheirs) {
@@ -662,18 +727,24 @@ public class Deliveries {
           }
           if (isSent) {
             if (IncomingFiles.of(connection, delivery).isEmpty()) {
-              giveBack(connection, request, delivery, ReturnedWhy.NOT_THEIRS);
+              giveBack(connection, held, delivery, ReturnedWhy.NOT_THEIRS);
+              if (endsWith(held)) {
+                // With this answer the link ended, so nobody sees a name with it any more.
+                return new UploadResult.NotOpen();
+              }
             } else {
               noteAnswered(connection, request, delivery);
             }
+          } else {
+            drafts.forgetIfOver(connection, request);
           }
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
   }
 
   /** Nothing is asked about it now. */
   private UploadResult answeredBefore(
-      Connection connection, UUID request, UUID delivery, UUID file, boolean isTheirs)
+      Connection connection, Held held, UUID delivery, UUID file, boolean isTheirs)
       throws SQLException {
     var isConfirmed =
         IncomingFiles.of(connection, delivery).stream()
@@ -685,7 +756,7 @@ public class Deliveries {
       return new UploadResult.NoSuchFile();
     }
     return isConfirmed == isTheirs
-        ? new UploadResult.Shown(shown(connection, request))
+        ? new UploadResult.Shown(shown(connection, held))
         : new UploadResult.Answered();
   }
 
@@ -694,7 +765,7 @@ public class Deliveries {
     return withDelivery(
         by,
         Action.CONFIRM_FILE,
-        (connection, request, delivery, isSent) -> {
+        (connection, held, delivery, isSent) -> {
           if (isSent) {
             return new UploadResult.Closed();
           }
@@ -708,7 +779,7 @@ public class Deliveries {
             return new UploadResult.NoSuchFile();
           }
           files.askAgain(connection, file);
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
   }
 
@@ -720,7 +791,8 @@ public class Deliveries {
     return withDelivery(
         by,
         Action.LEAVE_OUT_UPLOAD,
-        (connection, request, delivery, isSent) -> {
+        (connection, held, delivery, isSent) -> {
+          var request = held.request();
           var refused =
               RefusedFiles.of(connection, delivery).stream()
                   .filter(one -> one.id().equals(file))
@@ -731,7 +803,7 @@ public class Deliveries {
                     && !RefusedFiles.isReplaced(connection, delivery, file)
                     && IncomingFiles.of(connection, delivery).stream()
                         .noneMatch(one -> one.id().equals(file))
-                ? new UploadResult.Shown(shown(connection, request))
+                ? new UploadResult.Shown(shown(connection, held))
                 : new UploadResult.NoSuchFile();
           }
           // All of them are held, so the last one can't be refused at the same moment.
@@ -745,7 +817,7 @@ public class Deliveries {
           if (isSent) {
             noteLeftOut(connection, request, delivery);
           }
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
   }
 
@@ -778,30 +850,33 @@ public class Deliveries {
   /**
    * Whoever wants to replace what wasn't accepted after "Send records" goes on with a draft: with
    * the same files, their results, and the time of new ones. Only an open refusal allows that.
-   * Whoever comes too late, or a second time, sees how it is now.
+   * Whoever comes too late, or a second time, sees how it is now. Once the time of the link is
+   * over, nobody can replace anything: the others can only be sent without it.
    */
   public UploadResult takeBack(Visitor by) {
     return withHeld(
         by,
         Action.TAKE_BACK_UPLOADS,
         false,
-        (connection, request) -> {
-          var status = RequestRows.statusOf(connection, request);
-          if (isOpen(status)) {
-            return new UploadResult.Shown(shown(connection, request));
+        (connection, held) -> {
+          var request = held.request();
+          var stage = FilesStage.of(connection, request);
+          if (stage == FilesStage.OPEN) {
+            return new UploadResult.Shown(shown(connection, held));
           }
           var sent =
-              status == Status.BEING_CHECKED
+              stage == FilesStage.CHECKING
                   ? DeliveryRows.sent(connection, request).map(DeliveryRows.Row::id)
                   : Optional.<UUID>empty();
-          if (sent.isEmpty()) {
+          // A draft again would have the whole time of new files, and could get others.
+          if (sent.isEmpty() || held.isFinishing()) {
             return new UploadResult.Closed();
           }
           IncomingFiles.hold(connection, sent.get());
           if (RefusedFiles.open(connection, sent.get()).count() > 0) {
-            giveBack(connection, request, sent.get(), ReturnedWhy.REPLACING);
+            giveBack(connection, held, sent.get(), ReturnedWhy.REPLACING);
           }
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
   }
 
@@ -816,26 +891,33 @@ public class Deliveries {
         by,
         Action.TAKE_BACK_UPLOADS,
         false,
-        (connection, request) -> {
-          var status = RequestRows.statusOf(connection, request);
-          if (!isOpen(status) && status != Status.BEING_CHECKED) {
+        (connection, held) -> {
+          var request = held.request();
+          var stage = FilesStage.of(connection, request);
+          if (stage == FilesStage.NONE) {
             return new UploadResult.Closed();
           }
           var sent =
-              status == Status.BEING_CHECKED
+              stage == FilesStage.CHECKING
                   ? DeliveryRows.sent(connection, request)
                       .filter(row -> row.sent().at().equals(sentAt))
                   : Optional.<DeliveryRows.Row>empty();
           if (sent.isPresent()) {
             IncomingFiles.hold(connection, sent.get().id());
-            giveBack(connection, request, sent.get().id(), ReturnedWhy.CANCELLED);
+            giveBack(connection, held, sent.get().id(), ReturnedWhy.CANCELLED);
           }
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
   }
 
-  private void giveBack(Connection connection, UUID request, UUID delivery, ReturnedWhy why)
+  /** Whether the link ends as soon as nothing is sent any more: nobody can add another one. */
+  private static boolean endsWith(Held held) {
+    return held.link().isForAdding() && held.isFinishing();
+  }
+
+  private void giveBack(Connection connection, Held held, UUID delivery, ReturnedWhy why)
       throws SQLException {
+    var request = held.request();
     var now = clock.instant();
     DeliveryWork.noteRefused(connection, history, request, delivery);
     DeliveryRows.giveBack(connection, delivery, why, now);
@@ -845,9 +927,16 @@ public class Deliveries {
       var latest = oldest.plus(IncomingFiles.LONGEST_KEPT);
       IncomingFiles.keepUntil(connection, delivery, end.isBefore(latest) ? end : latest);
     }
-    lifecycle.change(connection, Actor.VISITOR, request, Status.OPENED, null);
+    lifecycle.noteFilesBack(connection, Actor.VISITOR, request);
     if (why != ReturnedWhy.NOT_THEIRS) {
       history.record(connection, HistoryEvent.FILES_TAKEN_BACK, Actor.VISITOR, request);
+    }
+    if (endsWith(held)) {
+      // The time to add a missing file is over, and nothing is left that was sent before.
+      lifecycle.endAdding(connection, Actor.VISITOR, request, false);
+    } else {
+      // Without a file that can still be sent, nobody needs what was refused.
+      drafts.forgetIfOver(connection, request);
     }
   }
 
@@ -862,6 +951,7 @@ public class Deliveries {
    *     with their name, and a colleague can have said so since
    * @param typed the name of whoever sends it
    * @param press made by the page before its first try, and the same with each repeat
+   * @param kind or null for a missing file, which is of the same kind as what arrived before
    */
   public UploadResult send(
       Visitor by,
@@ -875,12 +965,17 @@ public class Deliveries {
         by,
         Action.SEND_RECORDS,
         true,
-        (connection, request) -> {
+        (connection, held) -> {
+          var request = held.request();
           if (DeliveryRows.hasPress(connection, request, press)) {
-            return new UploadResult.Shown(shown(connection, request));
+            return new UploadResult.Shown(shown(connection, held));
           }
-          if (!isOpen(RequestRows.statusOf(connection, request))) {
+          if (!isOpen(connection, request)) {
             return new UploadResult.Closed();
+          }
+          var sentAs = held.link().isForAdding() ? kindBefore(connection, request) : kind;
+          if (sentAs == null) {
+            return new UploadResult.KindMissing();
           }
           if (TypedName.isMissing(name)) {
             return new UploadResult.NameMissing();
@@ -921,19 +1016,19 @@ public class Deliveries {
           if (!idsOf(vouchedFor).equals(Set.copyOf(confirmed))) {
             return new UploadResult.FilesChanged();
           }
-          DeliveryRows.send(connection, draft.get(), kind, name, press, now);
+          DeliveryRows.send(connection, draft.get(), sentAs, name, press, now);
           var progress =
               DeliveryProgress.of(
                   connection, request, DeliveryRows.sent(connection, request).orElseThrow(), now);
           IncomingFiles.keepUntil(connection, draft.get(), progress.end().plus(DeliveryWork.NET));
-          lifecycle.change(connection, Actor.VISITOR, request, Status.BEING_CHECKED, null);
+          lifecycle.noteFilesSent(connection, request);
           history.record(
               connection,
               HistoryEvent.RECORDS_SENT,
               Actor.VISITOR,
               request,
               Detail.of(Detail.Name.FILES, there.size()),
-              Detail.of(Detail.Name.CHOICE, kind));
+              Detail.of(Detail.Name.CHOICE, sentAs));
           // Also what was left out before anybody but the sender could hear of it.
           recordLeftOut(connection, request, draft.get());
           RefusedFiles.forgetNames(connection, draft.get());
@@ -952,8 +1047,13 @@ public class Deliveries {
                 request,
                 Detail.of(Detail.Name.FILES, vouchedFor.size()));
           }
-          return new UploadResult.Shown(shown(connection, request));
+          return new UploadResult.Shown(shown(connection, held));
         });
+  }
+
+  /** Nobody is asked again what the Record is that a missing file belongs to. */
+  private static DeliveryKind kindBefore(Connection connection, UUID request) throws SQLException {
+    return ReleaseRows.rounds(connection, request).getFirst().kind();
   }
 
   private static Set<UUID> idsOf(List<Upload.Shown> files) {

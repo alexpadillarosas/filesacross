@@ -205,6 +205,7 @@ export async function scans({ uploads }, make, { scan = scanned, say = console.l
 export function make(kind) {
   const classes = [
     'transfers/target/test-classes',
+    'transfers/target/classes',
     readFileSync('transfers/target/invented-files.classpath', 'utf8'),
   ];
   const maker = 'com.filesacross.transfers.files.InventedFiles';

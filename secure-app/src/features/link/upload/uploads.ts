@@ -109,7 +109,8 @@ export interface NotAdded {
     /** Without the last one, nothing would be sent. */
     | 'KEPT_LAST'
     | 'NOT_LEFT_OUT'
-    | 'LAST';
+    | 'LAST'
+    | 'TIME_OVER';
   nextAt?: string | undefined;
   /** Of the file, when the server knew it. */
   id?: string | undefined;
@@ -175,6 +176,11 @@ export interface UploadView {
   sending: boolean;
   /** By somebody on this page. */
   justSent: boolean;
+  /**
+   * Whether the practice got something while the page was open, and a file is missing in it. Until
+   * somebody here wants to add that.
+   */
+  hasArrived: boolean;
   /** Whether what was sent stopped being sent while this page showed it. */
   cameBack: boolean;
   /** How many times somebody on this page took back what was sent. */
@@ -324,8 +330,13 @@ interface Hooks {
   onClosed: () => void;
   /** The files were sent, by this page or by somebody else. */
   onSent: () => void;
-  /** They aren't sent any more, so the Request can be answered in another way again, too. */
+  /**
+   * They aren't sent any more, or the time of the Request is over. So what can be answered in
+   * another way is different now, too.
+   */
   onReturned: () => void;
+  /** The link is only for adding missing files now, so many. It says so with each list. */
+  onAdding: (missing: number) => void;
 }
 
 /**
@@ -333,7 +344,7 @@ interface Hooks {
  * says where each part goes, and everything is asked again after a lost answer. Nothing here is kept
  * in the browser, so whoever comes back chooses the same file again, and only the rest is sent.
  */
-export function createUploads(link: string, hooks: Hooks) {
+export function createUploads(link: string, hooks: Hooks, hasArrived = false) {
   let view: UploadView = {
     known: 'loading',
     files: [],
@@ -347,6 +358,7 @@ export function createUploads(link: string, hooks: Hooks) {
     kind: undefined,
     sending: false,
     justSent: false,
+    hasArrived,
     cameBack: false,
     tookBack: 0,
     answering: false,
@@ -648,7 +660,7 @@ export function createUploads(link: string, hooks: Hooks) {
         notAdd(job, { why: 'LIMIT', nextAt: answer.nextAt });
         return false;
       case 'files-closed':
-        // Shown only when the list says that somebody sent the others.
+        // The list says whether somebody sent the others, or the time of the Request is over.
         set({ notSent: [...view.notSent, job.file.name] });
         break;
       default:
@@ -733,7 +745,26 @@ export function createUploads(link: string, hooks: Hooks) {
     if (answer.is !== 'yes' && answer.is !== 'file-changed') {
       throw new Ended(answer.is);
     }
-    if (answer.is !== 'yes' && before.name === job.file.name) {
+    let isTooLate = typeof view.known !== 'string' && view.known.timeOver;
+    const isInItsPlace = answer.is !== 'yes' && before.name === job.file.name;
+    if (isInItsPlace) {
+      // What this page knows can be old, and after the time nothing could take its place.
+      const { answer: list } = await patiently((now) => seeFiles(link, now), signal);
+      signal.throwIfAborted();
+      if (list.is !== 'yes') {
+        throw new Ended(list.is);
+      }
+      if (list.data.sent || !list.data.open) {
+        throw new Ended('files-closed');
+      }
+      isTooLate = list.data.timeOver;
+    }
+    if (isTooLate) {
+      // So the one that is there waits for the right file.
+      notAdd(job, { why: 'TIME_OVER' });
+      return false;
+    }
+    if (isInItsPlace) {
       // Only its name, size and date are the same. The old one can never be finished with this.
       const { answer: end } = await patiently(() => removeFile(link, id), signal);
       if (end.is !== 'yes' && end.is !== 'not-found') {
@@ -890,8 +921,10 @@ export function createUploads(link: string, hooks: Hooks) {
     view.files.some(({ state }) => state === 'checking') ||
     (typeof view.known !== 'string' &&
       Boolean(view.known.sent) &&
-      (view.files.some(({ state }) => state === 'question') ||
-        view.refused.some(({ leftOut }) => !leftOut)));
+      // Once the practice has it, the link goes on when a file is missing. Only the list says so.
+      (view.known.adding !== undefined ||
+        view.files.some(({ state }) => state === 'question') ||
+        view.refused.length > 0));
 
   function onVisible() {
     if (document.visibilityState === 'visible' && isGoingOn()) {
@@ -1016,8 +1049,16 @@ export function createUploads(link: string, hooks: Hooks) {
       .forEach(drop);
     // The refusal says more than that it isn't there.
     const notAdded = view.notAdded.filter(({ id }) => !known.refused.some((one) => one.id === id));
-    const isBack = !known.sent && Boolean(wasSent);
-    if (isBack) {
+    const isTooLate = known.timeOver && known.open && !known.sent;
+    if (isTooLate) {
+      notAdded.push(...view.notSent.map((name) => ({ name, why: 'TIME_OVER' as const })));
+    }
+    /** From now on, nobody can answer in another way either. */
+    const hasJustEnded =
+      known.timeOver && typeof view.known !== 'string' && !view.known.timeOver && !known.sent;
+    const hasArrived = isArrival(known);
+    const isBack = !known.sent && Boolean(wasSent) && !hasArrived;
+    if (isBack || hasArrived) {
       // The next time they are sent, that is another delivery.
       press = crypto.randomUUID();
     }
@@ -1030,19 +1071,36 @@ export function createUploads(link: string, hooks: Hooks) {
       ...{ known, notAdded, ...(news.length > 0 && { news }), ...afterDoubt(known, hasChanged) },
       ...(known.sent && { cameBack: false }),
       ...((!isSaid || !known.sent) && { answerProblem: undefined }),
+      ...(isTooLate && { notSent: [] }),
       ...(isBack && { cameBack: true, justSent: false, notSent: [], problems: [] }),
+      ...(hasArrived && { hasArrived, justSent: false, news: [], notSent: [], problems: [] }),
       ...(isByOther && { problems: [isCancelled(known) ? 'cancelled' : 'taken-back'] }),
       ...became,
     });
     if (became || !view.answering) {
       wish = undefined;
     }
+    if (known.adding) {
+      hooks.onAdding(known.adding.missing.length);
+    }
     if (known.sent && !wasSent) {
       hooks.onSent();
-    } else if (isBack) {
+    } else if (isBack || hasJustEnded) {
       hooks.onReturned();
     }
   }
+
+  /**
+   * Whether the practice got something since the list before. The list of what it has can get shorter
+   * at the same time, so the newest of them says it.
+   */
+  const isArrival = ({ adding }: UploadedFiles) =>
+    adding !== undefined &&
+    typeof view.known !== 'string' &&
+    newestIn(adding) > newestIn(view.known.adding);
+
+  const newestIn = (adding: UploadedFiles['adding']) =>
+    Math.max(0, ...(adding?.sent ?? []).map(({ at }) => Date.parse(at)));
 
   const isCancelled = ({ returned }: UploadedFiles) =>
     returned === 'CANCELLED' && !(typeof wish === 'object' && 'cancel' in wish);
@@ -1086,6 +1144,9 @@ export function createUploads(link: string, hooks: Hooks) {
     }
     const { size, files: most, endings } = known.limits;
     const ending = endingOf(file.name);
+    if (known.timeOver) {
+      return 'TIME_OVER';
+    }
     if (isFolder) {
       return 'FOLDER';
     }
@@ -1286,6 +1347,10 @@ export function createUploads(link: string, hooks: Hooks) {
     await look();
   }
 
+  /** After the time of the Request, nobody can go on without a file. What is so then, the next list says. */
+  const isNothingLeft = ({ timeOver, open, files }: UploadedFiles) =>
+    timeOver && open && files.length === 0;
+
   /** What becomes of the refused files after "Send records". The next list says what it led to. */
   async function answerAbout(
     wanted: NonNullable<typeof wish>,
@@ -1317,7 +1382,11 @@ export function createUploads(link: string, hooks: Hooks) {
         // Something else is asked by now.
         set({ answering: false, ...(isOpen() && { answerProblem: 'changed' }) });
         wish = undefined;
-        later();
+        if (isNothingLeft(answer.data)) {
+          await look();
+        } else {
+          later();
+        }
         return;
       case 'too-busy':
       case 'lost':
@@ -1414,7 +1483,11 @@ export function createUploads(link: string, hooks: Hooks) {
         set({ confirming: undefined, turnedTo: { key } });
         keep(answer.data);
         set({ news: view.news.filter((one) => one.id !== id) });
-        later();
+        if (isNothingLeft(answer.data)) {
+          await look();
+        } else {
+          later();
+        }
         return true;
       case 'file-answered':
         set({ confirming: undefined, confirmProblem: { is: 'answered' } });
@@ -1469,6 +1542,7 @@ export function createUploads(link: string, hooks: Hooks) {
       }
     }
     const { files, refused, known, kind } = view;
+    const isAdding = typeof known !== 'string' && known.adding !== undefined;
     const name = view.name.trim();
     const problems: SendProblem[] = [
       ...(files.length === 0
@@ -1480,9 +1554,10 @@ export function createUploads(link: string, hooks: Hooks) {
       ...(files.some(({ state }) => state === 'question') ? (['waiting'] as const) : []),
       ...(isWhole() ? [] : (['unfinished'] as const)),
       ...(name ? [] : (['name-missing'] as const)),
-      ...(kind ? [] : (['kind-missing'] as const)),
+      // Nobody is asked what a missing file is.
+      ...(kind || isAdding ? [] : (['kind-missing'] as const)),
     ];
-    if (problems.length > 0 || kind === undefined || typeof known === 'string' || !known.open) {
+    if (problems.length > 0 || typeof known === 'string' || !known.open) {
       set({ sending: false, problems });
       return;
     }
@@ -1492,7 +1567,8 @@ export function createUploads(link: string, hooks: Hooks) {
       ...jobs.flatMap(({ id, state }) => (id !== undefined && state === 'arrived' ? [id] : [])),
     ]);
     const answer = await sendRecords(link, {
-      ...{ press, name, kind },
+      ...{ press, name },
+      ...(kind && !isAdding && { kind }),
       files: [...ids].filter((id) => !removed.has(id)),
       confirmedFiles: confirmed,
     }).catch((e: unknown) => (e instanceof TooManyCalls ? 'too-busy' : 'not-sent'));
@@ -1509,7 +1585,7 @@ export function createUploads(link: string, hooks: Hooks) {
         press = crypto.randomUUID();
         set({ sending: false, justSent: Boolean(answer.data.sent) });
         keep(answer.data);
-        if (!answer.data.sent) {
+        if (!answer.data.sent && !view.hasArrived) {
           // It had arrived before, and then somebody else stopped it.
           set({ problems: [whyBack(answer.data)] });
         }
@@ -1633,6 +1709,10 @@ export function createUploads(link: string, hooks: Hooks) {
     },
     send: () => {
       void send();
+    },
+    /** From the page that says what arrived. */
+    addMissing: () => {
+      set({ hasArrived: false });
     },
   };
 }

@@ -123,17 +123,26 @@ class StopRequestTest {
     return postIn(
         session,
         path(request, "withdraw"),
-        Map.of("status", status, "telling", "NOBODY", "pressedBy", staff.email()));
+        Map.of(
+            "status",
+            status,
+            "since",
+            helper.sinceOf(request),
+            "telling",
+            "NOBODY",
+            "pressedBy",
+            staff.email()));
   }
 
   private Response close(String request, String status, String choice, String note) {
-    return postIn(session, path(request, "close"), closing(staff, status, choice, note));
+    return postIn(session, path(request, "close"), closing(request, staff, status, choice, note));
   }
 
-  private static Map<String, Object> closing(
-      Person who, String status, String choice, String note) {
+  private Map<String, Object> closing(
+      String request, Person who, String status, String choice, String note) {
     var body = new HashMap<String, Object>();
     body.put("status", status);
+    body.put("since", helper.sinceOf(request));
     body.put("telling", "NOBODY");
     body.put("pressedBy", who.email());
     body.put("choice", choice);
@@ -401,7 +410,15 @@ class StopRequestTest {
   void aBodyThatMissesSomethingIsRefused(String what) {
     var before = everything();
     var whole =
-        Map.of("status", "WAITING_FOR_SIGNATURE", "telling", "NOBODY", "pressedBy", staff.email());
+        Map.of(
+            "status",
+            "WAITING_FOR_SIGNATURE",
+            "since",
+            helper.sinceOf(first),
+            "telling",
+            "NOBODY",
+            "pressedBy",
+            staff.email());
     for (var missing : whole.keySet()) {
       var body = new HashMap<>(whole);
       body.remove(missing);
@@ -415,6 +432,8 @@ class StopRequestTest {
                 staff.email(),
                 "status",
                 "OPENED",
+                "since",
+                helper.sinceOf(first),
                 "telling",
                 "NOBODY",
                 "choice",
@@ -466,7 +485,7 @@ class StopRequestTest {
             postIn(
                 other,
                 path(first, "close"),
-                closing(admin, "WAITING_FOR_SIGNATURE", "NOT_NEEDED", null));
+                closing(first, admin, "WAITING_FOR_SIGNATURE", "NOT_NEEDED", null));
     var lock = "SELECT 1 FROM core.practice FOR UPDATE";
     var answers = helper.whileLocked(lock, withdrawn, closed);
     var codes = List.of(answers.get(0).get().statusCode(), answers.get(1).get().statusCode());
@@ -487,6 +506,8 @@ class StopRequestTest {
                     Map.of(
                         "status",
                         "WAITING_FOR_SIGNATURE",
+                        "since",
+                        helper.sinceOf(second),
                         "telling",
                         "NOBODY",
                         "pressedBy",
@@ -798,6 +819,8 @@ class StopRequestTest {
             Map.of(
                 "status",
                 "WAITING_FOR_SIGNATURE",
+                "since",
+                helper.sinceOf(first),
                 "telling",
                 "NOBODY",
                 "pressedBy",
@@ -808,7 +831,7 @@ class StopRequestTest {
         postIn(
             session,
             path(first, "close"),
-            closing(admin, "WAITING_FOR_SIGNATURE", "NOT_NEEDED", null)),
+            closing(first, admin, "WAITING_FOR_SIGNATURE", "NOT_NEEDED", null)),
         404,
         "not-found");
     assertThat(everything()).isEqualTo(before);

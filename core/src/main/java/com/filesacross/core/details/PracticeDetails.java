@@ -87,9 +87,12 @@ public class PracticeDetails {
           HistoryEvent.REPLY_INBOX_WITHDRAWN,
           HistoryEvent.REPLY_INBOX_CONFIRMED,
           HistoryEvent.CODE_SENT_AGAIN,
-          HistoryEvent.PRACTICE_CHECKS_ENDED);
+          HistoryEvent.PRACTICE_CHECKS_ENDED,
+          HistoryEvent.PUBLIC_PAGE_SWITCHED_ON,
+          HistoryEvent.PUBLIC_PAGE_SWITCHED_OFF,
+          HistoryEvent.PUBLIC_PAGE_ADDRESS_ADDED);
 
-  /** What was changed in the details and the Reply Inbox, and by whom. */
+  /** What was changed in the details, the Reply Inbox and the public page, and by whom. */
   public PracticeChange.Newest changes(PracticeScope own) {
     return transactions.run(own, connection -> History.changes(connection, CHANGES));
   }

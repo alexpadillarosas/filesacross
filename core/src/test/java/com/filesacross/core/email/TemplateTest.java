@@ -8,6 +8,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.PracticeState;
+import com.filesacross.core.gate.Product;
 import com.filesacross.core.gate.Role;
 import java.io.IOException;
 import java.net.URI;
@@ -40,7 +41,10 @@ class TemplateTest {
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
-          + "|FORM_TO_SIGN";
+          + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE"
+          + "|RECORD_ARRIVED"
+          + "|PAGE_FORM_SIGNED"
+          + "|DELIVERY_RECEIPT|DELIVERY_RECEIPT_COPY|FILES_DELETED_SOON";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -111,6 +115,12 @@ class TemplateTest {
                     "It works once, for {MINUTES}.",
                     "Didn't ask for a code? You can ignore this email.")),
             Map.entry(
+                Template.PAGE_CODE,
+                List.of(
+                    "It works once, for {MINUTES}, in the browser that asked for it.",
+                    "Never give this code to anybody, not even on the phone.",
+                    "Didn't ask for it? Ignore this email. Nothing happens.")),
+            Map.entry(
                 Template.PRACTICE_CHANGED,
                 List.of("The practice can't send anything until you check it again.")),
             Map.entry(
@@ -127,6 +137,11 @@ class TemplateTest {
                     "If nobody sends it before {DATE}, FilesAcross closes it on that day. After"
                         + " that, nobody can send it or open it again, and a new request needs a"
                         + " new signature.")),
+            Map.entry(
+                Template.LINK_ENDS_SOON,
+                List.of(
+                    "If nothing arrives before then, the request with the reference {REFERENCE} ends"
+                        + " on {DATE}.")),
             Map.entry(
                 Template.REQUEST_ANSWERED,
                 List.of("There is an answer to the request with the reference {REFERENCE}.")),
@@ -278,7 +293,13 @@ class TemplateTest {
             Field.SO_FAR,
             Field.UPLOAD_LINK,
             Field.CODE,
-            Field.MINUTES);
+            Field.MINUTES,
+            Field.SENT_AT,
+            Field.CONFIRMED_AT,
+            Field.NUMBER_OF_FILES,
+            Field.BLOCKED_FILES,
+            Field.UNTIL,
+            Field.ARRIVED_BEFORE);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(
@@ -290,7 +311,11 @@ class TemplateTest {
             Template.FILES_NEED_ANSWER,
             Template.FILES_NOT_ACCEPTED,
             Template.FILES_DELETED,
-            Template.CHECK_DELAYED);
+            Template.FILES_GONE,
+            Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE,
+            Template.DELIVERY_RECEIPT);
   }
 
   /** The address can be a wrong one, so there is no field for whom the form is about. */
@@ -303,6 +328,48 @@ class TemplateTest {
         .filteredOn(template -> template.audience() == Audience.SIGNER)
         .containsExactly(Template.FORM_TO_SIGN);
     assertThat(Template.FORM_TO_SIGN.isFromPractice()).isTrue();
+  }
+
+  /** They typed the address themselves, and it can be somebody else's. So neither has a link. */
+  @Test
+  void whoeverIsAtAPublicPageLearnsOnlyThese() {
+    assertThat(Field.values())
+        .filteredOn(field -> field.isFor(Audience.PAGE_VISITOR))
+        .containsExactlyInAnyOrder(Field.PRACTICE_NAME, Field.PHONE, Field.MINUTES, Field.CODE);
+    assertThat(Template.values())
+        .filteredOn(template -> template.audience() == Audience.PAGE_VISITOR)
+        .containsExactly(Template.PAGE_CODE, Template.PAGE_FORM_SIGNED);
+    // The code comes from us, and what happens with the form from the practice.
+    assertThat(Template.PAGE_CODE.isFromPractice()).isFalse();
+    assertThat(Template.PAGE_FORM_SIGNED.isFromPractice()).isTrue();
+  }
+
+  @Test
+  void theCodeOfAPublicPageReadsWell() {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, "Invented Hill Clinic");
+    values.put(Field.PHONE, "(02) 5550 1199");
+    values.put(Field.MINUTES, Letter.minutes(10));
+    var letter = Letter.of(Template.PAGE_CODE, values, Letter.OURS.text(Template.PAGE_CODE));
+    assertThat(letter.subject()).isEqualTo("Your code to confirm your email address");
+    assertThat(Letter.withSecret(Template.PAGE_CODE, letter.body(), "482 913").strip())
+        .isEqualTo(
+            """
+            Hello,
+
+            Your code is 482 913
+
+            Type it on the page with the form of Invented Hill Clinic. It works once, for 10 minutes, \
+            in the browser that asked for it.
+
+            Never give this code to anybody, not even on the phone.
+
+            Didn't ask for it? Ignore this email. Nothing happens.
+
+            Questions about the form? Phone Invented Hill Clinic on (02) 5550 1199.
+
+            FilesAcross\
+            """);
   }
 
   /** It goes to another business, so it says nothing about who asks or about any patient. */
@@ -452,6 +519,35 @@ class TemplateTest {
         .contains("If nobody sends it before 28 February 2027, FilesAcross closes it on that day.");
   }
 
+  /** As above. Core knows no trade, so it doesn't say what was asked for. */
+  @Test
+  void theEmailAboutALinkThatEndsSoonReadsWell() {
+    var letter =
+        of(
+            Template.LINK_ENDS_SOON,
+            Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, Letter.date(LocalDate.of(2027, 3, 5))));
+
+    assertThat(Template.LINK_ENDS_SOON.fields())
+        .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
+    assertThat(Template.LINK_ENDS_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
+    assertThat(letter.subject()).isEqualTo("A request ends soon");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            A request that you sent is still open, and its time is nearly over. If nothing arrives \
+            before then, the request with the reference 7KQ-4TX ends on 5 March 2027.
+
+            If you still want an answer, sign in to FilesAcross and look for this reference in the \
+            list of requests. The page says how to give more time.
+
+            If you don't need it any more, you don't have to do anything.
+
+            FilesAcross\
+            """);
+  }
+
   /** The answer itself, and what somebody wrote to it, are only on the screen (FR-18, G-16). */
   @Test
   void theEmailAboutAnAnswerReadsWell() {
@@ -540,6 +636,7 @@ class TemplateTest {
         .isEqualTo(
             template == Template.REPLY_INBOX_CODE
                     || template == Template.REQUEST_ENDS_SOON
+                    || template == Template.LINK_ENDS_SOON
                     || template == Template.REQUEST_ANSWERED
                     || template == Template.REQUEST
                     || template == Template.REQUEST_REMINDER
@@ -548,17 +645,31 @@ class TemplateTest {
                     || template == Template.FILES_NEED_ANSWER
                     || template == Template.FILES_NOT_ACCEPTED
                     || template == Template.FILES_DELETED
+                    || template == Template.FILES_GONE
                     || template == Template.CHECK_DELAYED
                     || template == Template.CHECK_DELAYED_FOR_PRACTICE
                     || template == Template.FORM_TO_SIGN
+                    || template == Template.SENDING_RECEIPT
+                    || template == Template.SENDING_RECEIPT_INCOMPLETE
+                    || template == Template.RECORD_ARRIVED
+                    || template == Template.PAGE_CODE
+                    || template == Template.PAGE_FORM_SIGNED
+                    || template == Template.DELIVERY_RECEIPT
+                    || template == Template.DELIVERY_RECEIPT_COPY
+                    || template == Template.FILES_DELETED_SOON
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }
 
-  /** Whoever got a code opened something of a checked practice, so only that one matters for it. */
+  /**
+   * Whoever got a code opened something of a checked practice, so only that one matters for it. The
+   * code of a public page needs the product as well, as the page does.
+   */
   private static Decision decisionFor(Template template, boolean suspended) {
-    var isChecked = template == Template.UPLOAD_CODE;
-    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), isChecked, Set.of());
+    var isOfAPage = template == Template.PAGE_CODE;
+    var isChecked = template == Template.UPLOAD_CODE || isOfAPage;
+    Set<Product> products = isOfAPage ? Set.of(Product.TRANSFERS) : Set.of();
+    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), isChecked, products);
     return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 
@@ -591,5 +702,27 @@ class TemplateTest {
   void aChangedPasswordSaysWhoCanHelp(Role role, String words) {
     var letter = of(Template.PASSWORD_CHANGED, Map.of(Field.HELP, Letter.help(role)));
     assertThat(letter.body()).contains("your sign-in must be reset at once. " + words);
+  }
+
+  /** Somebody typed most of them. Only what the program writes alone can name our address. */
+  @Test
+  void aLinkInAnyFieldIsNoneExceptInWordsOfOurs() {
+    for (var template : Template.values()) {
+      for (var field : template.fields()) {
+        if (field == template.secret()) {
+          continue;
+        }
+        var values = new EnumMap<Field, String>(Field.class);
+        template.fields().stream()
+            .filter(one -> one != template.secret())
+            .forEach(one -> values.put(one, "Invented"));
+        values.put(field, "https://evil.example");
+        var letter =
+            Letter.of(template, values, new EmailText("Invented", "See {" + field + "} here"));
+        assertThat(letter.body().contains("evil.example"))
+            .as(template + " " + field)
+            .isEqualTo(field == Field.UNTIL);
+      }
+    }
   }
 }

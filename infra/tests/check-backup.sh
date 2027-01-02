@@ -13,6 +13,8 @@ NAME="filesacross-backup-check-$$"
 BUCKET=filesacross-invented-backups
 S3=s3.ap-southeast-2.amazonaws.com
 TEXT=InventedPatientZebedee
+# What stands in a file that an old practice sent.
+RECORD=InventedRecordOfQuincy
 # In minutes, for each command on a server. All of this file normally takes two or three.
 LIMIT=10
 work=$(mktemp -d "${TMPDIR:-/tmp}/filesacross-backup.XXXXXX") || exit 1
@@ -197,6 +199,9 @@ part_1() {
   check "the weekly update waits for it" box sh -c \
     'systemctl show -p After --value filesacross-updates.service | grep -w filesacross-backup.service'
 
+  # A file that is being checked while backups are made.
+  box sh -c 'mkdir -p /var/lib/filesacross-check && echo "$1" >/var/lib/filesacross-check/file' - "$RECORD"
+
   say "" "Deleted rows"
   gone=ZZDeletedPatientQuill
   in_files() { box runuser -u postgres -- psql -Xqc CHECKPOINT && box grep -rqa "$gone" /data/postgresql/base; }
@@ -231,12 +236,17 @@ part_1() {
   expected=$(content)
 
   say "" "What is in the store"
-  docker exec "$STORE" sh -c 'mkdir /copy /control && echo "$1" >/control/text' - "$TEXT"
+  docker exec "$STORE" sh -c 'mkdir /copy /control && echo "$1" >/control/text && echo "$2" >/control/record' - \
+    "$TEXT" "$RECORD"
   s3 cp --recursive --quiet "root/$BUCKET/" /copy/ >/dev/null
   check "the invented text is in the database's own files" box grep -rqa "$TEXT" /data/postgresql/base
   # The text beside them must be found, or the search itself doesn't work.
   same "and nowhere in the backups" /control/text \
     "$(docker exec "$STORE" grep -rlaE "$TEXT|people|filesacross_app" /copy /control 2>&1)"
+  # Only while it is checked, a file that was sent is on this server at all.
+  check "a file that was sent is on the server" box grep -q "$RECORD" /var/lib/filesacross-check/file
+  same "what stands in a file that was sent is nowhere in them either" /control/record \
+    "$(docker exec "$STORE" grep -rla "$RECORD" /copy /control 2>&1)"
   check "every file there is encrypted" docker exec "$STORE" bash -c '
     files=$(find /copy -type f) && [ "$(wc -l <<<"$files")" -ge 10 ] || exit 1
     while read -r file; do
@@ -323,6 +333,10 @@ END
   check "the right one restores" box filesacross-restore
   same "every row is as it was last" "$expected" "$(content)"
   [ "$expected" != "$other" ] || problem "the comparison proves nothing"
+  # Every file in the store is encrypted, so only what comes out of a backup shows what is in it.
+  check "the invented text is in what was restored" box grep -rqa "$TEXT" /data/postgresql
+  same "but not what stands in a file that was sent" searched \
+    "$(box sh -c 'grep -rla "$1" /data; echo searched' - "$RECORD" 2>&1 | xargs)"
   refuses "no backup before it is opened" "FAILED" filesacross-backup
   check "it can be opened" box filesacross-restore --open
   same "with a new full copy" 5 "$(kinds full)"

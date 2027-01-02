@@ -6,7 +6,9 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -29,6 +31,8 @@ public record Letter(Template template, String subject, String body) {
   static final Words OURS = Words.beside(Letter.class, "en-AU.properties");
   private static final DateTimeFormatter DATE =
       DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.forLanguageTag("en-AU"));
+  private static final DateTimeFormatter MOMENT =
+      DateTimeFormatter.ofPattern("d MMMM yyyy, h:mm a zzzz", Locale.forLanguageTag("en-AU"));
   private static final Pattern PLACE = Pattern.compile("\\{([A-Z_]+)}");
 
   /** Also as a wide or small character, which a mail program could read as the same. */
@@ -104,7 +108,8 @@ public record Letter(Template template, String subject, String body) {
       throw new IllegalArgumentException(template + " needs " + wanted);
     }
     var harmless = new EnumMap<Field, String>(Field.class);
-    values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
+    values.forEach(
+        (field, value) -> harmless.put(field, field.isOnlyOurs() ? value : withoutLinks(value)));
     if (template.secret() != null) {
       harmless.put(template.secret(), placeOf(template.secret()));
     }
@@ -173,6 +178,11 @@ public record Letter(Template template, String subject, String body) {
   /** "20 minutes". The range of every such setting begins with more than one. */
   public static String minutes(long number) {
     return number + " minutes";
+  }
+
+  /** "28 February 2027, 1:05 pm Australian Eastern Daylight Time". */
+  public static String moment(Instant moment, ZoneId zone) {
+    return MOMENT.format(moment.atZone(zone));
   }
 
   /** "28 February 2027". */

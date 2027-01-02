@@ -23,11 +23,14 @@ export FILESACROSS_FILES=${FILESACROSS_FILES:-$PWD/target/files}
 # asks it reads the lines that begin with INCOMING.
 export FILESACROSS_UPLOADS=${FILESACROSS_UPLOADS:-http://127.0.0.1:$FILESACROSS_STORE_PORT/incoming}
 export INCOMING_ADDRESS=$FILESACROSS_UPLOADS
+export RECORDS_ADDRESS=${FILESACROSS_UPLOADS%/*}/records
 export INCOMING_KEY=dev-only-store
 export INCOMING_SECRET=dev-only-store-secret
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
 # Forms can be emailed to whoever signs them. Not in production yet.
 export FILESACROSS_FORM_BY_EMAIL_ENABLED=${FILESACROSS_FORM_BY_EMAIL_ENABLED:-true}
+# Practices can switch their public page on. Not in production yet: there the server doesn't start with it.
+export FILESACROSS_PUBLIC_PAGES=${FILESACROSS_PUBLIC_PAGES-open}
 # Makes the links with which Old Practices send files.
 export FILESACROSS_LINK_KEY_VERSION=1
 export FILESACROSS_LINK_KEY=dev-only-link-key
