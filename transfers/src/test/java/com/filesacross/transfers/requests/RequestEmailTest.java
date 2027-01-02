@@ -378,6 +378,13 @@ class RequestEmailTest {
   // The emails about files that were sent
 
   private static Letter aboutFiles(Template template, String practice) {
+    return aboutFiles(template, practice, "");
+  }
+
+  /**
+   * @param before that files which arrived before aren't affected, or nothing
+   */
+  private static Letter aboutFiles(Template template, String practice, String before) {
     var reference =
         template.fields().contains(Field.DATE)
             ? Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, "4 February 2027")
@@ -392,7 +399,28 @@ class RequestEmailTest {
                 Field.REFERENCE,
                 "7KQ-4TX")
             : reference;
-    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
+    var all = new EnumMap<Field, String>(values);
+    if (template.fields().contains(Field.ARRIVED_BEFORE)) {
+      all.put(Field.ARRIVED_BEFORE, before);
+    }
+    return Wordings.example(template, all, RequestEmails.WORDS.text(template));
+  }
+
+  /** Whoever added a missing file must not think that the rest is gone, too. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"FILES_DELETED", "FILES_GONE"})
+  void aboutFilesThatWereAddedLaterTheEmailSaysThatTheOthersAreThere(Template template) {
+    var practice = "Invented Harbour Practice";
+    var before = RequestEmails.arrivedBefore();
+    assertThat(before)
+        .isEqualTo(
+            "This is only about files that you added later. The files that we received before"
+                + " aren't affected.");
+    var body = aboutFiles(template, practice, before).body();
+    assertThat(body).contains("\n\n" + before + "\n\n");
+    assertThat(body.replace(before + "\n\n", "")).isEqualTo(aboutFiles(template, practice).body());
   }
 
   @Test
@@ -589,7 +617,14 @@ class RequestEmailTest {
     }
     var fields = template.fields();
     assertThat(fields).contains(Field.REFERENCE);
-    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.DATE))
+    assertThat(
+            List.of(
+                Field.PRACTICE_NAME,
+                Field.PHONE,
+                Field.REFERENCE,
+                Field.DATE,
+                // A sentence of ours about all files together, or nothing.
+                Field.ARRIVED_BEFORE))
         .containsAll(fields);
     assertThat(fields.contains(Field.DATE))
         .isEqualTo(template == Template.RECORD_ARRIVED || template == Template.FILES_DELETED_SOON);
@@ -699,23 +734,34 @@ class RequestEmailTest {
     }
   }
 
+  /** What the program says of a missing file that can be added. */
+  private static final String STILL_OPEN =
+      new Receipts(null, null, null, null).wordsOf(Field.UNTIL);
+
   private static Letter receipt(Template template, String practice, String business) {
-    return Wordings.example(
-        template,
-        Map.of(
-            Field.BUSINESS_NAME,
-            business,
-            Field.PRACTICE_NAME,
-            practice,
-            Field.PHONE,
-            "(02) 5550 1199",
-            Field.REFERENCE,
-            "7KQ-4TX",
-            Field.SENT_AT,
-            "5 January 2027, 10:07 am Australian Eastern Daylight Time",
-            Field.NUMBER_OF_FILES,
-            "3"),
-        RequestEmails.WORDS.text(template));
+    return receipt(template, practice, business, STILL_OPEN);
+  }
+
+  private static Letter receipt(Template template, String practice, String business, String until) {
+    var values =
+        new EnumMap<Field, String>(
+            Map.of(
+                Field.BUSINESS_NAME,
+                business,
+                Field.PRACTICE_NAME,
+                practice,
+                Field.PHONE,
+                "(02) 5550 1199",
+                Field.REFERENCE,
+                "7KQ-4TX",
+                Field.SENT_AT,
+                "5 January 2027, 10:07 am Australian Eastern Daylight Time",
+                Field.NUMBER_OF_FILES,
+                "3"));
+    if (template.fields().contains(Field.UNTIL)) {
+      values.put(Field.UNTIL, until);
+    }
+    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
   }
 
   @Test
@@ -735,20 +781,35 @@ class RequestEmailTest {
             Keep this email as your receipt. You don't need to do anything. Questions? Phone \
             Invented Harbour Practice: (02) 5550 1199.\
             """);
-    var incomplete =
-        receipt(
-            Template.SENDING_RECEIPT_INCOMPLETE,
-            "Invented Harbour Practice",
-            "Invented Hill Clinic");
-    assertThat(incomplete.subject()).isEqualTo(whole.subject());
-    assertThat(incomplete.body())
+    var left =
+        "Files: 3\n\nAt least one file was left out. Invented Harbour Practice knows this.\n\n";
+    assertThat(STILL_OPEN)
         .isEqualTo(
-            whole
-                .body()
-                .replace(
-                    "Files: 3\n\n",
-                    "Files: 3\n\nAt least one file was left out. Invented Harbour Practice knows"
-                        + " this.\n\n"));
+            """
+            You can still add it until the end of 28 February 2027. Open the link in the email \
+            that asked for these records.
+
+            Can't find that email? Go to secure.filesacross.com and type 7KQ-4TX.
+
+            Nothing else to add? Then you don't need to do anything.\
+            """);
+    for (var until : List.of(STILL_OPEN, RequestEmails.WORDS.line("nothing-to-do"))) {
+      var incomplete =
+          receipt(
+              Template.SENDING_RECEIPT_INCOMPLETE,
+              "Invented Harbour Practice",
+              "Invented Hill Clinic",
+              until);
+      assertThat(incomplete.subject()).isEqualTo(whole.subject());
+      assertThat(incomplete.body())
+          .isEqualTo(
+              whole
+                  .body()
+                  .replace("Files: 3\n\n", left + until + "\n\n")
+                  .replace("your receipt. You don't need to do anything.", "your receipt."));
+    }
+    assertThat(RequestEmails.WORDS.line("nothing-to-do"))
+        .isEqualTo("You don't need to do anything.");
   }
 
   /** It has no link at all, sells nothing, and asks for nothing. */
@@ -760,7 +821,8 @@ class RequestEmailTest {
     for (var typed :
         List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
       var letter = receipt(template, typed, typed);
-      var all = letter.subject() + "\n" + letter.body();
+      // Only our own sentence says where to type the reference, and what follows is the same.
+      var all = (letter.subject() + "\n" + letter.body()).replace(STILL_OPEN, "");
       assertThat(LINK_LIKE.matcher(all).find()).isFalse();
       assertThat(all)
           .doesNotContain("**", "{", "#")

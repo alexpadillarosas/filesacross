@@ -108,7 +108,8 @@ public record Letter(Template template, String subject, String body) {
       throw new IllegalArgumentException(template + " needs " + wanted);
     }
     var harmless = new EnumMap<Field, String>(Field.class);
-    values.forEach((field, value) -> harmless.put(field, withoutLinks(value)));
+    values.forEach(
+        (field, value) -> harmless.put(field, field.isOnlyOurs() ? value : withoutLinks(value)));
     if (template.secret() != null) {
       harmless.put(template.secret(), placeOf(template.secret()));
     }

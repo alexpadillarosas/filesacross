@@ -90,6 +90,15 @@ public enum Field {
         || this == ARRIVED_BEFORE;
   }
 
+  /**
+   * Whether the program writes all of it, with nothing in it that anybody typed. Only then can it
+   * name our own address as it is. Whoever adds a field here must show that nothing typed can get
+   * into it, also not the name of a practice.
+   */
+  boolean isOnlyOurs() {
+    return this == UNTIL;
+  }
+
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
     return this == URGENT || this == USB || this == BLOCKED_FILES || this == ARRIVED_BEFORE;

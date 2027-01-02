@@ -9,8 +9,11 @@ import static com.filesacross.server.testing.TestSender.files;
 import static com.filesacross.server.testing.TestSender.leaveOut;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.equalTo;
 
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
@@ -60,6 +63,7 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -95,6 +99,8 @@ class MissingFileTest {
   @Inject DeliveryWork deliveries;
   @Inject EmailWorker emails;
   @Inject RequestLinks links;
+  @Inject UploadLinks uploadLinks;
+  @Inject Transactions transactions;
   @Inject SentRequests sentRequests;
   @Inject ReminderDates reminders;
   @Inject RequestAnswers answers;
@@ -121,17 +127,22 @@ class MissingFileTest {
 
   // What the Old Practice does
 
-  /** With a code, as after some days. */
+  /** With a code, as after some days. Whoever works at the practice signs in again, too. */
   private void come() {
     emails.sendDue();
     opened.cookies().clear();
     requests.enter(opened);
+    all.signInAgain();
   }
 
   /**
    * @param kind left out as the page does it for a missing file
    */
   private Response send(String kind, String... files) {
+    return opened.post("/send", sending(kind, files));
+  }
+
+  private Map<String, Object> sending(String kind, String... files) {
     var body = new HashMap<String, Object>();
     body.put("press", UUID.randomUUID());
     body.put("files", List.of(files));
@@ -140,7 +151,7 @@ class MissingFileTest {
     if (kind != null) {
       body.put("kind", kind);
     }
-    return opened.post("/send", body);
+    return body;
   }
 
   private void refuse(String file, RefusedWhy why) {
@@ -208,11 +219,11 @@ class MissingFileTest {
   private void assertClosed(String arrived) {
     assertThat(grant("ended_at IS NOT NULL")).isEqualTo("t");
     assertThat(all.count("core.refused_file")).isEqualTo("0");
-    // Only why something came back stays, for Staff.
+    // Only why something came back stays, or that something was sent and never arrived, for Staff.
     assertThat(
             all.count(
-                "transfers.delivery WHERE released_at IS NULL AND NOT (state = 'DRAFT'"
-                    + " AND returned_why IS NOT NULL)"))
+                "transfers.delivery WHERE released_at IS NULL AND state = 'DRAFT'"
+                    + " AND returned_why IS NULL"))
         .isEqualTo("0");
     assertThat(
             all.count(
@@ -224,7 +235,7 @@ class MissingFileTest {
 
   private List<String> receipts() {
     return helper.asAdministrator(
-        "SELECT body FROM core.email WHERE template LIKE 'SENDING_RECEIPT%' ORDER BY made_at, id");
+        "SELECT body FROM core.email WHERE template LIKE 'SENDING_RECEIPT%' ORDER BY due_at, id");
   }
 
   private static final String PRACTICE_ROW =
@@ -285,14 +296,13 @@ class MissingFileTest {
   void whatIsAddedArrivesAndEndsTheLink() {
     var first = incomplete();
     var since = request("status_since");
-    var mark = request("mark");
     var end = all.endOf(first);
     clock.forward(Duration.ofDays(2));
     come();
     var later = added();
     assertThat(all.status()).isEqualTo("RECEIVED");
     assertThat(files(opened).getString("sent.at")).isNotNull();
-    all.signInAgain();
+    var mark = all.onMap().getString("now.mark");
     var page = all.page();
     assertThat(page.getString("adding.until")).isEqualTo("2027-01-18");
     assertThat(page.getInt("adding.files")).isEqualTo(1);
@@ -311,7 +321,7 @@ class MissingFileTest {
     assertThat(all.stateOf(later)).isEqualTo("PASSED");
     assertClosed2(first, later);
     assertThat(request("status_since")).isEqualTo(since);
-    assertThat(request("mark")).isNotEqualTo(mark);
+    assertThat(all.onMap().getString("now.mark")).isNotEqualTo(mark);
     assertThat(all.history(STATUS)).filteredOn(line -> line.contains("RECEIVED")).hasSize(1);
     assertThat(all.history("FILES_RECEIVED")).hasSize(2);
     // Each time has its own 30 days.
@@ -383,6 +393,7 @@ class MissingFileTest {
     assertThat(all.status()).isEqualTo("RECEIVED");
     assertThat(files(opened).getMap("sent")).isNull();
     assertThat(grant("ended_at IS NULL")).isEqualTo("t");
+    leaveOut(opened, bad).then().statusCode(200);
     arrives(added());
     assertThat(rounds()).isEqualTo("2");
     assertThat(all.stateOf(first)).isEqualTo("PASSED");
@@ -457,6 +468,7 @@ class MissingFileTest {
     all.work();
     assertThat(lettersToOldPractice()).hasSize(1);
     if (isInTime) {
+      leaveOut(opened, file).then().statusCode(200);
       arrives(added());
       assertThat(rounds()).isEqualTo("2");
     }
@@ -544,7 +556,11 @@ class MissingFileTest {
       page = files(opened);
       assertThat(page.getInt("limits.files")).isZero();
       assertThat(page.getBoolean("adding.full")).isTrue();
-      opened.post("/files/add", bodyFor("")).then().statusCode(409);
+      opened
+          .post("/files/add", bodyFor(""))
+          .then()
+          .statusCode(422)
+          .body("why", equalTo("TOO_MANY"));
       assertThat(files(opened).getList("files")).isEmpty();
       assertThat(grant("ended_at IS NULL")).isEqualTo("t");
     } finally {
@@ -554,16 +570,14 @@ class MissingFileTest {
 
   /** So many arrive, and one more was left out. */
   private void addedWithout(int count) {
+    // It takes no place from the others once it is refused.
+    refuse(sender.upload(opened, MISSING), RefusedWhy.PASSWORD);
     var files = new ArrayList<String>();
     for (var at = 0; at < count; at++) {
       files.add(sender.upload(opened, at + " " + ReceivedFiles.NAME));
     }
-    var bad = sender.upload(opened, MISSING);
-    send(null, Stream.concat(files.stream(), Stream.of(bad)).toArray(String[]::new))
-        .then()
-        .statusCode(200);
+    send(null, files.toArray(String[]::new)).then().statusCode(200);
     files.forEach(file -> sender.check(file, Compared.MATCHED));
-    refuse(bad, RefusedWhy.PASSWORD);
     releases.runDue();
     clock.forward(SECOND);
   }
@@ -577,7 +591,7 @@ class MissingFileTest {
       all.laterRound(first, time + 2, false);
     }
     assertThat(files(opened).getBoolean("adding.full")).isEqualTo(isFull);
-    opened.post("/files/add", bodyFor("")).then().statusCode(isFull ? 409 : 200);
+    opened.post("/files/add", bodyFor("")).then().statusCode(isFull ? 422 : 200);
   }
 
   // OTHER_ACTS, BEFORE_CODE
@@ -598,11 +612,20 @@ class MissingFileTest {
           Map.entry("POST /files/{file}/finish", List.of(404, 401)),
           Map.entry("POST /files/{file}/remove", List.of(404, 401)),
           Map.entry("POST /files/{file}/leave-out", List.of(404, 404)),
-          Map.entry("POST /files/take-back", List.of(409, 401)),
+          // Nothing was sent that it could stop, so it only gives the list.
+          Map.entry("POST /files/take-back", List.of(200, 401)),
           Map.entry("POST /files/{file}/confirm", List.of(404, 404)),
-          Map.entry("POST /files/{file}/ask-again", List.of(404, 401)),
+          // What was sent keeps its "yes".
+          Map.entry("POST /files/{file}/ask-again", List.of(404, 409)),
           Map.entry("POST /files/cancel", List.of(409, 401)),
           Map.entry("POST /send", List.of(409, 401)));
+
+  /**
+   * With the ID of a file that arrived or was left out, which this browser had. It was there, so it
+   * gets the list, and the check of what is stored says that nothing else happened.
+   */
+  private static final Map<String, List<Integer>> WITH_A_RELEASED_FILE =
+      Map.of("POST /files/{file}/leave-out", List.of(200, 200));
 
   private static List<EndpointRegistry.Entry> calls() {
     return EndpointRegistry.ENTRIES.stream()
@@ -650,21 +673,30 @@ class MissingFileTest {
         .extracting(MissingFileTest::nameOf)
         .containsExactlyInAnyOrderElementsOf(CALLS.keySet());
     var everything = released(first);
+    var checked = new SoftAssertions();
     for (var entry : all) {
       var name = nameOf(entry);
+      var expected =
+          isOfAReleasedFile
+              ? WITH_A_RELEASED_FILE.getOrDefault(name, CALLS.get(name))
+              : CALLS.get(name);
       for (var file :
           isOfAReleasedFile ? List.of(first, missing) : List.of(UUID.randomUUID().toString())) {
         var what = name.substring(name.indexOf(' ') + 1).replace("{file}", file);
         var answer =
             opened.call(entry.method(), what, entry.method().equals("GET") ? null : bodyFor(name));
-        assertThat(answer.statusCode())
+        checked
+            .assertThat(answer.statusCode())
             .as(name + " " + answer.asString())
-            .isEqualTo(CALLS.get(name).get(isInTime ? 0 : 1));
-        assertThat(answer.asString())
+            .isEqualTo(expected.get(isInTime ? 0 : 1));
+        checked
+            .assertThat(answer.asString())
+            .as(name)
             .doesNotContain(
                 first, missing, CLINIC.entry().toString(), "@", "MATCHED", "storedName");
       }
     }
+    checked.assertAll();
     // Neither does the news of a release, which belongs to a link that has ended.
     assertThat(opened.post("/released", null).jsonPath().getBoolean("released")).isFalse();
     assertThat(opened.post("/invitation", Map.of("answer", "YES", "wording", "FIRST")).statusCode())
@@ -972,8 +1004,9 @@ class MissingFileTest {
     sender.check(file, Compared.MATCHED);
     var sentAt = sentAt();
     var presses = new ArrayList<Integer>();
+    // The second copy: the first one was of what arrived before.
     records.beforeCopy(
-        1,
+        2,
         () -> {
           presses.add(press(what, first, null).statusCode());
           presses.add(press(what, first, sentAt).statusCode());
@@ -1012,8 +1045,9 @@ class MissingFileTest {
     var file = sender.upload(opened, "1 " + ReceivedFiles.NAME);
     clock.stopAt(until().minus(SECOND));
     assertThat(files(opened).getBoolean("open")).isTrue();
+    var sending = sending(null, file);
     clock.stopAt(until());
-    send(null, file).then().statusCode(401);
+    opened.post("/send", sending).then().statusCode(401);
     opened.post("/files", null).then().statusCode(401);
     assertThat(shownState()).isEqualTo("EXPIRED");
     assertThat(all.page().getMap("adding")).isNull();
@@ -1115,6 +1149,13 @@ class MissingFileTest {
 
   @Test
   void theWholeLastDayCountsWhenTheClocksChange() {
+    // Its own time would be over in March.
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE core.access_grant SET expires_at = '2027-04-20T00:00:00Z' WHERE id = '%s'\
+        """
+            .formatted(opened.link()));
     clock.stopAt(ReceivedFiles.moment("2027-03-31T10:00:00"));
     incompleteFromNow();
     assertThat(until()).isEqualTo(ReceivedFiles.moment("2027-04-07T23:59:00"));
@@ -1378,7 +1419,7 @@ class MissingFileTest {
     var file = added();
     sender.check(file, Compared.MATCHED);
     records.beforeCopy(
-        1, () -> practices.replaceAddress(all.practice(), CLINIC.entry(), "new@middle.example"));
+        2, () -> practices.replaceAddress(all.practice(), CLINIC.entry(), "new@middle.example"));
     releases.runDue();
     assertThat(rounds()).isEqualTo("1");
     changes.runDue();
@@ -1387,6 +1428,8 @@ class MissingFileTest {
 
   /** As twenty strangers would, each from another place. */
   private void lockWithWrongCodes() {
+    emails.sendDue();
+    SentEmails.clear();
     opened.cookies().clear();
     opened.post("/code", Map.of("token", opened.token(), "codesSent", 0)).then().statusCode(200);
     emails.sendDue();
@@ -1461,16 +1504,14 @@ class MissingFileTest {
     assertThat(all.page().getString("adding.stopped")).isEqualTo("LOCKED");
   }
 
-  /** A suspension made the time of the link longer, and not that of the files. */
+  /** A hold of the address made the time of the link longer, and not that of the files. */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void whenTheFilesEndTheLinkEndsToo(boolean isSent) {
     setting("upload-link.incomplete", 14);
     var first = incomplete();
     clock.forward(Duration.ofDays(1));
-    all.suspend();
-    clock.forward(Duration.ofDays(22));
-    all.endSuspension();
+    stop(false, Duration.ofDays(22));
     for (var day = 0; day < 20 && !all.status().equals("NOT_COLLECTED"); day++) {
       // The link is alive until the files go.
       assertThat(grant("ended_at IS NULL")).as("day " + day).isEqualTo("t");
@@ -1683,5 +1724,23 @@ class MissingFileTest {
     assertThat(rounds()).isEqualTo("2");
     assertThat(all.history("FILES_RECEIVED")).hasSize(2);
     assertThat(records.names()).hasSize(2);
+  }
+
+  /** Staff are refused before that, so only a direct call gets here. */
+  @Test
+  void nothingMovesTheEndOfALinkForMissingFiles() {
+    incomplete();
+    var before = grant("expires_at, adding_until, times_extended");
+    assertThatThrownBy(() ->
+            transactions.run(
+                PracticeScope.of(all.practice().id()),
+                connection -> {
+                  var link = uploadLinks.current(connection, UUID.fromString(opened.request()));
+                  uploadLinks.moveEnd(
+                      connection, link.orElseThrow(), clock.instant().plus(Duration.ofDays(3)));
+                  return null;
+                }))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThat(grant("expires_at, adding_until, times_extended")).isEqualTo(before);
   }
 }

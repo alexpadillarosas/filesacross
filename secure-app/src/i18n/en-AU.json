@@ -603,7 +603,7 @@
       "heading_other": "The missing files",
       "drop_one": "Drop the missing file here",
       "drop_other": "Drop the missing files here",
-      "all": "Add everything that is missing before you send. After that, this link closes.",
+      "all": "Add everything that is missing before you send. This link closes once the files have arrived, unless one is left out again.",
       "full": "No more files can be added here. Please phone {{name}} on {{phone}}.",
       "send_one": "Send missing file",
       "send_other": "Send {{count}} missing files",

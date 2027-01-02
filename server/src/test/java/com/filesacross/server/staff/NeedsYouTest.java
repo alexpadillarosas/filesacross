@@ -1179,7 +1179,8 @@ class NeedsYouTest {
 
   /**
    * The same when files have arrived for nearly half of them, each with one that has a virus, and
-   * somebody has asked for more once. So each row asks when that was.
+   * somebody has asked for more once. So each row asks when that was. Each link is for missing
+   * files now, and for half of them some were sent that are still being checked.
    */
   @Test
   void amongManyWithBlockedFilesItIsFast() {
@@ -1209,6 +1210,14 @@ class NeedsYouTest {
           asked_by, press, asked_at)
         SELECT gen_random_uuid(), '%1$s', id, 0, 'Invented', '%3$s', gen_random_uuid(), '%4$s'
         FROM arrived;
+        UPDATE core.access_grant SET adding_from = '%4$s',
+            adding_until = '%4$s'::timestamptz + interval '7 days'
+          WHERE subject_id IN (SELECT id FROM arrived) AND purpose = 'UPLOAD';
+        INSERT INTO transfers.delivery (id, practice_id, request_id, round, state, made_at, kind,
+          sender_name, press, sent_at)
+        SELECT gen_random_uuid(), '%1$s', a.id, 100, 'SENT', '%4$s', 'FULL', 'Invented',
+          gen_random_uuid(), '%4$s' FROM arrived a JOIN transfers.signing_pack p ON p.id = a.id
+        WHERE substring(p.patient_name FROM '[0-9]+$')::int %% 2 = 0;
         DROP TABLE arrived\
         """
             .formatted(
@@ -1228,6 +1237,21 @@ class NeedsYouTest {
             tasks.getList("tasks.findAll { it.reasons.reason.contains('RECORD_ARRIVED') }.request"))
         .hasSize(2351);
     isFast(practice, session, "needs-you", "needs-you/mark", "requests/list");
+
+    // So many fit into the Map, which also says what is being added.
+    change(
+        """
+        SET LOCAL session_replication_role = replica;
+        DELETE FROM transfers.request r USING transfers.signing_pack p WHERE p.id = r.pack_id
+          AND r.practice_id = '%s' AND (r.status <> 'RECEIVED'
+            OR substring(p.patient_name FROM '[0-9]+$')::int %% 8 < 2)\
+        """
+            .formatted(practice.id()));
+    helper.asAdministrator(ANALYZE);
+    var open = getIn(session, here(practice, "requests/open")).jsonPath();
+    assertThat(open.getList("requests")).hasSizeBetween(1700, 1800);
+    assertThat(open.getList("requests.findAll { it.addedAt != null }")).hasSizeBetween(850, 900);
+    isFast(practice, session, "requests/open", "requests/open/mark", "requests/list");
   }
 
   private String here(String what) {

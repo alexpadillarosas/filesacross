@@ -175,6 +175,11 @@ describe('the link of a record without one of its files', () => {
     );
     expect(text()).toContain('letters.pdf');
     expect(text()).toContain('history.pdf');
+    // Nothing more can happen by itself, so the page stops asking.
+    await pass(60_000);
+    const asked = bodies.length;
+    await pass(1_800_000);
+    expect(bodies.slice(asked).filter(({ what }) => what === 'files')).toHaveLength(0);
     // Nothing of the Request is here any more, and nobody is asked twice about a job.
     expect(text()).not.toContain('Possum Rooms');
     await press('Add the missing file');
@@ -190,7 +195,7 @@ describe('the link of a record without one of its files', () => {
     expect(text()).toContain("You can see what you sent, but you can't open or change it here.");
     expect(text()).toContain('Your link works until the end of 18 January 2027.');
     expect(text()).toContain(
-      'Add everything that is missing before you send. After that, this link closes.',
+      'Add everything that is missing before you send. This link closes once the files have arrived, unless one is left out again.',
     );
     expect(screen.getByText('Drop the missing files here')).toBeTruthy();
     expect(text()).toContain('letters.pdf');
@@ -242,8 +247,42 @@ describe('the link of a record without one of its files', () => {
     await saysLater('You can also do this later.');
     expect(title()).toBe('Sent. No USB, no post office.');
     expect(text()).toContain('two.pdf');
+    // This page says that the link stays open, so nothing on it says that the link closes.
+    expect(text()).not.toMatch(/link (closes|is closed)/);
     await press('Add the missing files');
     expect(title()).toBe("Add the missing files to Zoë Nguyễn's record");
+  });
+
+  it('sends another delivery the second time, and not the first one again', async () => {
+    const first = file('history.pdf', 'CHECKING');
+    files = [first];
+    refused = [{ id: crypto.randomUUID(), ...MISSING, inner: null, leftOut: true }];
+    await open('Zoë Nguyễn');
+    typeName();
+    fireEvent.click(screen.getByRole('radio', { name: /^Full record/ }));
+    // The answer is lost, so only the list says that it was sent.
+    send = () => problem(503, 'not-available');
+    await press('Send records');
+    await saysLater("we're checking");
+    send = list;
+    arrived(MISSING);
+    // A colleague added it in another window.
+    files = [file('letters again.pdf', 'PASSED')];
+    await saysLater('You can also do this later.');
+    await press('Add the missing file');
+    await says('letters again.pdf');
+    if (!screen.queryByDisplayValue('Robin Invented')) {
+      typeName();
+    }
+    await press('Send missing file');
+    await says("we're checking");
+    const [one, two, ...others] = bodies.filter(({ what }) => what === 'send');
+    expect(others).toHaveLength(0);
+    expect(one?.body).toMatchObject({ files: [first.id] });
+    expect(two?.body).toMatchObject({ files: [files[0]?.id] });
+    // With the same one, the server would take it for the first and send nothing.
+    expect(two?.body.press).toMatch(/^[\w-]{36}$/);
+    expect(two?.body.press).not.toBe(one?.body.press);
   });
 
   it('never says that the record is complete when nobody knows it', async () => {

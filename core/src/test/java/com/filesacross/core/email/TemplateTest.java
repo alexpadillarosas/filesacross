@@ -703,4 +703,26 @@ class TemplateTest {
     var letter = of(Template.PASSWORD_CHANGED, Map.of(Field.HELP, Letter.help(role)));
     assertThat(letter.body()).contains("your sign-in must be reset at once. " + words);
   }
+
+  /** Somebody typed most of them. Only what the program writes alone can name our address. */
+  @Test
+  void aLinkInAnyFieldIsNoneExceptInWordsOfOurs() {
+    for (var template : Template.values()) {
+      for (var field : template.fields()) {
+        if (field == template.secret()) {
+          continue;
+        }
+        var values = new EnumMap<Field, String>(Field.class);
+        template.fields().stream()
+            .filter(one -> one != template.secret())
+            .forEach(one -> values.put(one, "Invented"));
+        values.put(field, "https://evil.example");
+        var letter =
+            Letter.of(template, values, new EmailText("Invented", "See {" + field + "} here"));
+        assertThat(letter.body().contains("evil.example"))
+            .as(template + " " + field)
+            .isEqualTo(field == Field.UNTIL);
+      }
+    }
+  }
 }
