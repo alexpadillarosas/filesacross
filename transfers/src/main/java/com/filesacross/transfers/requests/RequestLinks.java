@@ -717,8 +717,9 @@ public class RequestLinks {
 
   private Optional<Held> held(Connection connection, UUID grant, String visiting)
       throws SQLException {
-    var at = clock.instant();
     var link = links.hold(connection, grant);
+    // Everything is held now, so this one moment decides, and not one from before the wait.
+    var at = clock.instant();
     if (link.isPresent() && !link.get().isTimeOver() && !link.get().until().isAfter(at)) {
       link = links.find(connection, grant);
     }

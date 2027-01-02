@@ -207,7 +207,7 @@ final class ReleaseRows {
             WHERE d.id = ? AND d.copy_run = ? AND r.id = d.request_id
             RETURNING d.state = 'SENT' AND %s\
             """
-                .formatted(FilesStage.IS_CHECKED))) {
+                .formatted("(r.status = 'BEING_CHECKED')"))) {
       change.setObject(1, until.atOffset(ZoneOffset.UTC));
       change.setObject(2, delivery);
       change.setObject(3, run);
