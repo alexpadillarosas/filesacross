@@ -29,6 +29,8 @@ import java.util.UUID;
  * @param sent what became of it since it was sent, or null when it never was
  * @param checked what is known of the files while they are checked, or null
  * @param received what the practice got, while nobody has done anything with it, or null
+ * @param rounds what the practice still has of what it got, in every status, the newest first.
+ *     Whoever opens a Request may also download: already the name of a file can say a lot
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -59,6 +61,7 @@ public record OpenedRequest(
     Sent sent,
     Checked checked,
     Received received,
+    List<RecordDownloads.Round> rounds,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -177,7 +180,7 @@ public record OpenedRequest(
   /**
    * @param files how many
    * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
-   *     missing
+   *     missing. Null is a reason that only a later release knows
    */
   public record Received(Instant at, int files, SortedMap<RefusedWhy, Integer> leftOut) {}
 

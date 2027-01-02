@@ -553,13 +553,16 @@ public class SignInHelper {
       String sql, List<Callable<T>> works, Runnable then, boolean keeps) throws Exception {
     var running = new ArrayList<Future<T>>();
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      try (var connection = administratorDatabase().getConnection();
+      // Its own, because one of the works can wait while it has the connection of the
+      // administrator.
+      try (var looking = administratorDatabase().getConnection();
+          var connection = administratorDatabase().getConnection();
           var statement = connection.createStatement()) {
         connection.setAutoCommit(false);
         statement.execute(sql);
         for (var work : works) {
           running.add(callers.submit(work));
-          waitUntilWaiting(running.size());
+          waitUntilWaiting(looking, running.size());
         }
         then.run();
         if (keeps) {
@@ -572,14 +575,23 @@ public class SignInHelper {
     return running;
   }
 
-  private void waitUntilWaiting(int count) throws InterruptedException {
+  private static void waitUntilWaiting(Connection looking, int count)
+      throws InterruptedException, SQLException {
     var limit = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
-    while (!asAdministrator("SELECT count(*) FROM pg_locks WHERE NOT granted")
-        .equals(List.of("" + count))) {
-      if (System.nanoTime() > limit) {
-        throw new IllegalStateException("The work never waited for the lock");
+    try (var question =
+        looking.prepareStatement("SELECT count(*) = ? FROM pg_locks WHERE NOT granted")) {
+      question.setInt(1, count);
+      while (true) {
+        try (var answer = question.executeQuery()) {
+          if (answer.next() && answer.getBoolean(1)) {
+            return;
+          }
+        }
+        if (System.nanoTime() > limit) {
+          throw new IllegalStateException("The work never waited for the lock");
+        }
+        Thread.sleep(10);
       }
-      Thread.sleep(10);
     }
   }
 

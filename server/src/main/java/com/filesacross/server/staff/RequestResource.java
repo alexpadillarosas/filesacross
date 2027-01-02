@@ -3,6 +3,7 @@ package com.filesacross.server.staff;
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.SigningDevice;
@@ -46,6 +47,7 @@ import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
+import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
 import com.filesacross.transfers.requests.RequestHistoryEntry;
 import com.filesacross.transfers.requests.RequestPage;
@@ -544,6 +546,8 @@ public class RequestResource {
    * @param earlierSending whether it is about the email of a sending that wasn't the last one then
    * @param emailProblem what went wrong with the email with the form, or null
    * @param leftOut how many files were left out of what the practice got, or null
+   * @param file the number of the one that was downloaded, or null. Never its name
+   * @param round with which time something was received it came, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -579,7 +583,9 @@ public class RequestResource {
       Integer reminder,
       boolean earlierSending,
       FormEmailProblem emailProblem,
-      Integer leftOut) {
+      Integer leftOut,
+      Integer file,
+      Integer round) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -619,7 +625,9 @@ public class RequestResource {
           entry.reminder(),
           entry.isEarlierSending(),
           entry.emailProblem(),
-          entry.leftOut());
+          entry.leftOut(),
+          entry.file(),
+          entry.round());
     }
   }
 
@@ -895,9 +903,10 @@ public class RequestResource {
     }
   }
 
-  @Schema(
-      name = "RefusedCount",
-      requiredProperties = {"why", "count"})
+  /**
+   * @param why left out when this version doesn't know it
+   */
+  @Schema(name = "RefusedCount", requiredProperties = "count")
   public record RefusedCountAnswer(RefusedWhy why, int count) {
 
     private static List<RefusedCountAnswer> of(Map<RefusedWhy, Integer> reasons) {
@@ -908,7 +917,7 @@ public class RequestResource {
   }
 
   /**
-   * The practice has what the Old Practice sent. Nothing opens the files yet.
+   * The practice has what the Old Practice sent. The files themselves are in the rounds.
    *
    * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
    *     missing. Never the name of a file
@@ -923,6 +932,88 @@ public class RequestResource {
           ? null
           : new ReceivedAnswer(
               received.at(), received.files(), RefusedCountAnswer.of(received.leftOut()));
+    }
+  }
+
+  /**
+   * What came at one time, as far as the practice still has it.
+   *
+   * @param senderName as somebody of the Old Practice typed it
+   * @param round which sending it was, as the History says it, too
+   * @param kind left out when this version doesn't know it
+   * @param leftOut how many the Old Practice left out of it, for each reason. Never the name of a
+   *     file
+   */
+  @Schema(
+      name = "ReceivedRound",
+      requiredProperties = {"round", "receivedAt", "senderName", "leftOut", "files"})
+  public record RoundAnswer(
+      int round,
+      Instant receivedAt,
+      String senderName,
+      DeliveryKind kind,
+      List<RefusedCountAnswer> leftOut,
+      List<ReceivedFileAnswer> files) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "RoundAnswer " + receivedAt;
+    }
+
+    static RoundAnswer of(RecordDownloads.Round round) {
+      return new RoundAnswer(
+          round.round(),
+          round.at(),
+          round.senderName(),
+          round.kind(),
+          RefusedCountAnswer.of(round.leftOut()),
+          round.files().stream().map(ReceivedFileAnswer::of).toList());
+    }
+  }
+
+  /**
+   * One file.
+   *
+   * @param name as its sender wrote it. It can name the Patient
+   * @param number its place among those that came together. It stays when another one is deleted
+   * @param savedAs what it is called on the computer of whoever downloads it
+   * @param compared only a hint: whether the name and the date of birth of the Patient were found
+   *     in it. It names nobody else. Left out when this version doesn't know it
+   * @param blocked whether a virus was found in it after it was received. Then nobody can download
+   *     it
+   * @param firstDownloadedAt when somebody of the practice got it for the first time. Left out when
+   *     nobody did
+   */
+  @Schema(
+      name = "ReceivedFile",
+      requiredProperties = {"id", "name", "size", "number", "savedAs", "blocked"})
+  public record ReceivedFileAnswer(
+      UUID id,
+      String name,
+      long size,
+      int number,
+      String savedAs,
+      Compared compared,
+      boolean blocked,
+      Instant firstDownloadedAt) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "ReceivedFileAnswer " + id;
+    }
+
+    static ReceivedFileAnswer of(RecordDownloads.Shown file) {
+      return new ReceivedFileAnswer(
+          file.id(),
+          file.name(),
+          file.size(),
+          file.number(),
+          file.savedAs(),
+          file.compared(),
+          file.isBlocked(),
+          file.firstDownloadedAt());
     }
   }
 
@@ -1054,6 +1145,7 @@ public class RequestResource {
    * @param sent left out when it was never sent
    * @param checked left out unless files are being checked
    * @param received left out unless the practice has files that nobody has done anything with
+   * @param rounds the files that the practice has, the newest time first. Empty when there are none
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
    * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
@@ -1109,6 +1201,7 @@ public class RequestResource {
         "refusedToo",
         "perhapsWrong",
         "sentOthers",
+        "rounds",
         "answers",
         "history",
         "moreHistory",
@@ -1133,6 +1226,7 @@ public class RequestResource {
       SentAnswer sent,
       CheckedAnswer checked,
       ReceivedAnswer received,
+      List<RoundAnswer> rounds,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
       ReturnedWhy takenBack,
@@ -1191,6 +1285,7 @@ public class RequestResource {
           SentAnswer.of(opened.sent()),
           CheckedAnswer.of(opened.checked()),
           ReceivedAnswer.of(opened.received()),
+          opened.rounds().stream().map(RoundAnswer::of).toList(),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
           opened.takenBack(),

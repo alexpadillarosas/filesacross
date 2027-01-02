@@ -367,7 +367,14 @@ public enum Action implements Gate.Rule {
   /** Of those who are asked, only what everybody may know, for the form on that page. */
   SEARCH_FROM_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
   /** What was typed on that page, to show the form with it. Nothing of it is stored. */
-  CHECK_PUBLIC_FORM(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS);
+  CHECK_PUBLIC_FORM(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /**
+   * Also to read the names of what the practice received, so nobody sees a file that they can't
+   * download. Never the Super Admin, in no mode: what is in a Record is no business of ours.
+   */
+  DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That files are here. It waits for the end of a suspension until it is too old. */
+  EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

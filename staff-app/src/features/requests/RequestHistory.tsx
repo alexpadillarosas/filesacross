@@ -236,6 +236,12 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
       return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
     }
+    const { file, round } = entry;
+    if (event === 'FILE_DOWNLOADED' && file) {
+      return round && round > 1
+        ? t('history.laterFileDownloaded', { number: file, round })
+        : t('history.fileDownloaded', { number: file });
+    }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
       return t(signed as 'history.signed.PATIENT.DRAWN', { device });

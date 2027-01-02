@@ -281,6 +281,8 @@ public enum ProblemCode {
    * The form, or the practice, had too many emails for now. The answer says when the next can go.
    */
   FORM_EMAIL_LIMIT(429, "form-email-limit"),
+  /** The files of this Request were downloaded too often for now. The answer says when again. */
+  TOO_MANY_DOWNLOADS(429, "too-many-downloads"),
   /** No more notes on this Request for now. The answer says when the next one can be added. */
   NOTE_LIMIT(429, "note-limit"),
   /** Of a pause or of a reminder. The answer says why, and which days are possible. */

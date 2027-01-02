@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.email.Audience;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.EmailText;
 import com.filesacross.core.email.Field;
@@ -502,6 +503,22 @@ class RequestEmailTest {
             """);
   }
 
+  @Test
+  void theOneThatFilesHaveArrivedReadsAsAgreed() {
+    var letter = aboutFiles(Template.RECORD_ARRIVED, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Files for 7KQ-4TX have arrived");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            The files for your request 7KQ-4TX are here. Sign in to FilesAcross and open the \
+            request to download them.
+
+            Check every file before you add it to a record.\
+            """);
+    assertThat(Template.RECORD_ARRIVED.fields()).containsExactly(Field.REFERENCE);
+    assertThat(Template.RECORD_ARRIVED.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
   /** None says whom it is about, which file, how many or what was found, and none has a link. */
   @ParameterizedTest
   @EnumSource(
@@ -512,7 +529,8 @@ class RequestEmailTest {
         "FILES_DELETED",
         "FILES_GONE",
         "CHECK_DELAYED",
-        "CHECK_DELAYED_FOR_PRACTICE"
+        "CHECK_DELAYED_FOR_PRACTICE",
+        "RECORD_ARRIVED"
       })
   void theEmailsAboutFilesSayNothingOfThem(Template template) {
     for (var typed :

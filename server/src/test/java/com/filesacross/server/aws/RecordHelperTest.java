@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.files.RecordStore.Copied;
+import com.filesacross.core.files.SavedAs;
 import java.io.IOException;
 import java.net.StandardProtocolFamily;
 import java.net.UnixDomainSocketAddress;
@@ -30,10 +31,12 @@ import org.junit.jupiter.params.provider.ValueSource;
 class RecordHelperTest {
 
   private static final UUID NAME = UUID.fromString("0190c1a0-0000-4000-8000-000000000001");
+  private static final SavedAs SAVED_AS = new SavedAs("7KQ-4TX-2.pdf");
   private static final Duration LONGEST = Duration.ofSeconds(7);
 
   private final List<String> copies = new ArrayList<>();
   private final List<String> removals = new ArrayList<>();
+  private final List<String> links = new ArrayList<>();
 
   private RecordHelper saying(String answer) {
     return new RecordHelper(
@@ -45,6 +48,10 @@ class RecordHelperTest {
           removals.add(question);
           return answer;
         },
+        question -> {
+          links.add(question);
+          return answer;
+        },
         LONGEST);
   }
 
@@ -53,8 +60,10 @@ class RecordHelperTest {
     saying("ok\n").copy(NAME, "abc-2", 17);
     saying("found 17\n").find(NAME);
     saying("ok\n").remove(NAME);
+    saying("missing\n").link(NAME, 17, SAVED_AS);
     assertThat(copies).containsExactly("copy " + NAME + " abc-2 17");
     assertThat(removals).containsExactly("find " + NAME, "remove " + NAME);
+    assertThat(links).containsExactly("link " + NAME + " 17 7KQ-4TX-2.pdf");
     assertThat(saying("").longest()).isEqualTo(LONGEST);
   }
 
@@ -103,6 +112,38 @@ class RecordHelperTest {
         .isInstanceOf(TemporarilyUnavailableException.class);
   }
 
+  @Test
+  void anAddressIsGivenOutAsItIs() {
+    var address = "https://invented.example/a/b?X-Amz-Date=1&one=attachment%3B%20x_~-.";
+    var given = saying("ok " + address + "\n").link(NAME, 17, SAVED_AS).orElseThrow();
+    assertThat(given.address()).isEqualTo(address);
+    // It is a secret, so it never gets into a log by itself.
+    assertThat(given.toString()).doesNotContain("invented");
+    assertThat(saying("missing\n").link(NAME, 17, SAVED_AS)).isEmpty();
+  }
+
+  /** Nobody gets half an address, or one that is none. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "",
+        "ok\n",
+        "ok \n",
+        "failed\n",
+        "missing",
+        "ok https://invented.example/a",
+        "ok https://invented.example/a\nmore\n",
+        "ok https://invented.example/a b\n",
+        "ok javascript:alert(1)\n",
+        "ok https://invented.example/\"><script>\n"
+      })
+  void anythingElseIsNoAddress(String answer) {
+    assertThatThrownBy(() -> saying(answer).link(NAME, 17, SAVED_AS))
+        .isInstanceOf(TemporarilyUnavailableException.class)
+        .message()
+        .doesNotContain(NAME.toString(), "invented", "7KQ");
+  }
+
   /** The way of production: one connection for each question. */
   @Test
   void theSocketCarriesTheQuestion() throws Exception {
@@ -127,16 +168,27 @@ class RecordHelperTest {
                   copies.add(e.toString());
                 }
               });
-      var store = new S3RecordStore(socket, Duration.ofSeconds(2), Duration.ofSeconds(5));
+      var store =
+          new S3RecordStore(
+              socket,
+              folder.resolve("none"),
+              Duration.ofSeconds(2),
+              Duration.ofSeconds(5),
+              Duration.ofSeconds(5));
       assertThat(store.copy(NAME, "abc", 17)).isEqualTo(Copied.CHANGED);
       helper.join();
       assertThat(copies).containsExactly(expected);
       assertThat(store.longest()).isEqualTo(Duration.ofSeconds(7));
+      // Downloads have a way of their own, so nobody who waits for a file waits for a copy.
+      assertThatThrownBy(() -> store.link(NAME, 17, SAVED_AS))
+          .isInstanceOf(TemporarilyUnavailableException.class);
+      assertThat(copies).containsExactly(expected);
     } finally {
       Files.deleteIfExists(socket);
       Files.delete(folder);
     }
-    var gone = new S3RecordStore(socket, Duration.ofSeconds(1), Duration.ofSeconds(1));
+    var second = Duration.ofSeconds(1);
+    var gone = new S3RecordStore(socket, socket, second, second, second);
     assertThatThrownBy(() -> gone.remove(NAME)).isInstanceOf(TemporarilyUnavailableException.class);
   }
 
@@ -154,7 +206,7 @@ class RecordHelperTest {
     assertThat(program.find()).isTrue();
     var ends = Integer.parseInt(unit.group(1));
     assertThat(Integer.parseInt(program.group(1))).isLessThan(ends);
-    assertThat(new S3RecordStore(S3RecordStore.SOCKET).longest())
+    assertThat(new S3RecordStore(S3RecordStore.SOCKET, S3RecordStore.DOWNLOADS).longest())
         .isGreaterThan(Duration.ofSeconds(ends));
   }
 }

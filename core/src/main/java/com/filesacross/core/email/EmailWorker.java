@@ -84,7 +84,8 @@ public class EmailWorker {
           Template.CHECK_DELAYED,
           Template.SENDING_RECEIPT,
           Template.SENDING_RECEIPT_INCOMPLETE,
-          Template.CHECK_DELAYED_FOR_PRACTICE);
+          Template.CHECK_DELAYED_FOR_PRACTICE,
+          Template.RECORD_ARRIVED);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);

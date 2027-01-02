@@ -441,6 +441,10 @@
         "type" : "string",
         "enum" : [ "WORKS", "TOO_OLD", "TOO_MANY_TRIES" ]
       },
+      "Compared" : {
+        "type" : "string",
+        "enum" : [ "MATCHED", "DIFFERENT", "NOT_FOUND", "NOT_READABLE" ]
+      },
       "ConfirmationRequest" : {
         "type" : "object",
         "properties" : {
@@ -497,6 +501,15 @@
           },
           "noPalette" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "DownloadFileRequest" : {
+        "required" : [ "openedBy" ],
+        "type" : "object",
+        "properties" : {
+          "openedBy" : {
+            "type" : "string"
           }
         }
       },
@@ -982,6 +995,18 @@
       "Field" : {
         "type" : "string",
         "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK" ]
+      },
+      "FileDownload" : {
+        "required" : [ "address", "firstDownloadedAt" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
+          },
+          "firstDownloadedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
       },
       "FinishNewAppRequest" : {
         "required" : [ "code" ],
@@ -2275,7 +2300,7 @@
         }
       },
       "OpenedRequest" : {
-        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "answers", "history", "moreHistory", "notes", "moreNotes" ],
+        "required" : [ "id", "pack", "packVersion", "reference", "since", "days", "oldPractice", "patient", "dateOfBirth", "someoneElseSigns", "canCheckPatient", "notBelieved", "missing", "filesDeleted", "refusedToo", "perhapsWrong", "sentOthers", "rounds", "answers", "history", "moreHistory", "notes", "moreNotes" ],
         "type" : "object",
         "properties" : {
           "id" : {
@@ -2332,6 +2357,12 @@
           },
           "received" : {
             "$ref" : "#/components/schemas/ReceivedFiles"
+          },
+          "rounds" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReceivedRound"
+            }
           },
           "notAccepted" : {
             "$ref" : "#/components/schemas/NotAcceptedFiles"
@@ -3401,6 +3432,38 @@
           }
         }
       },
+      "ReceivedFile" : {
+        "type" : "object",
+        "required" : [ "id", "name", "size", "number", "savedAs", "blocked" ],
+        "properties" : {
+          "id" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "number" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "savedAs" : {
+            "type" : "string"
+          },
+          "compared" : {
+            "$ref" : "#/components/schemas/Compared"
+          },
+          "blocked" : {
+            "type" : "boolean"
+          },
+          "firstDownloadedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          }
+        }
+      },
       "ReceivedFiles" : {
         "type" : "object",
         "required" : [ "at", "files", "leftOut" ],
@@ -3416,6 +3479,37 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/RefusedCount"
+            }
+          }
+        }
+      },
+      "ReceivedRound" : {
+        "type" : "object",
+        "required" : [ "round", "receivedAt", "senderName", "leftOut", "files" ],
+        "properties" : {
+          "round" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "receivedAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "senderName" : {
+            "type" : "string"
+          },
+          "kind" : {
+            "$ref" : "#/components/schemas/DeliveryKind"
+          },
+          "leftOut" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefusedCount"
+            }
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReceivedFile"
             }
           }
         }
@@ -3437,7 +3531,7 @@
       },
       "RefusedCount" : {
         "type" : "object",
-        "required" : [ "why", "count" ],
+        "required" : [ "count" ],
         "properties" : {
           "why" : {
             "$ref" : "#/components/schemas/RefusedWhy"
@@ -3600,7 +3694,7 @@
       },
       "RequestEvent" : {
         "type" : "string",
-        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED", "LINK_END_WARNED", "FILES_RECEIVED", "RECEIPT_NOT_DELIVERED" ]
+        "enum" : [ "SIGNING_PACK_PREPARED", "SIGNING_PACK_CHANGED", "REQUEST_STATUS_CHANGED", "REQUEST_DEADLINE_CHANGED", "SIGNING_CODE_SHOWN", "SIGNING_OPENED", "SIGNING_RETURNED", "SIGNING_ENDED", "SIGNING_FINISHED", "SIGNED_FORM_OPENED", "SIGNED_FORM_CHANGED", "SIGNER_CHECKED", "SIGNER_CHECK_CORRECTED", "PRIVATE_PERSON_CHECKED", "PRIVATE_PERSON_CHECK_CHANGED", "PRIVATE_PERSON_CHECK_WITHDRAWN", "PRIVATE_PERSON_CHECK_ENDED", "PRIVATE_PERSON_NOT_BELIEVED", "SENDING_STARTED", "SENDING_UNDONE", "SENDING_STOPPED", "SENT_EMAIL_CAME_BACK", "SENT_EMAIL_MARKED_AS_SPAM", "SENT_EMAIL_NEVER_LEFT", "ENDED_EMAIL_NOT_DELIVERED", "ADDRESS_ON_HOLD", "ADDRESS_HOLD_ENDED", "ADDRESS_REPLACED", "RECIPIENT_MERGED", "LINK_OPENED", "BROWSER_REMEMBERED", "LINK_OPENED_WITHOUT_CODE", "LINK_WRONG_CODES", "LINK_LOCKED", "LINK_UNLOCKED", "LINK_CODE_NEVER_LEFT", "LINK_CODE_CAME_BACK", "LINK_CODE_MARKED_AS_SPAM", "SIGNED_FORM_COPY_SAVED", "SIGNED_FORM_NOT_READABLE", "NOTE_DELETED", "RECORDS_SENT", "UNSENT_FILES_DELETED", "REMINDER_MADE", "REMINDER_NEVER_LEFT", "REMINDER_UNCLEAR", "REMINDERS_RAN_OUT", "ANSWER_TIME_OVER", "FILES_REFUSED", "FILES_LEFT_OUT", "FILES_TAKEN_BACK", "FILES_RETURNED", "CHECK_DELAYED", "REMINDERS_PAUSED", "PAUSE_ENDED", "REMINDER_CHOSEN", "LINK_EXTENDED", "SIGNING_LINK_EMAILED", "SIGNING_LINK_RETURNED", "FILES_CONFIRMED", "FILE_NOT_THEIRS", "SENT_FILE_REMOVED", "LINK_END_WARNED", "FILES_RECEIVED", "RECEIPT_NOT_DELIVERED", "FILE_DOWNLOADED", "ARRIVAL_EMAIL_NOT_DELIVERED" ]
       },
       "RequestHistoryEntry" : {
         "type" : "object",
@@ -3703,6 +3797,14 @@
             "$ref" : "#/components/schemas/FormEmailProblem"
           },
           "leftOut" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "file" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "round" : {
             "type" : "integer",
             "format" : "int32"
           }
@@ -4340,7 +4442,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -4975,7 +5077,7 @@
       },
       "Template" : {
         "type" : "string",
-        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "LINK_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "FILES_GONE", "CHECK_DELAYED", "SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN" ]
+        "enum" : [ "INVITATION", "REPLY_INBOX_CODE", "PRACTICE_CHANGED", "PRACTICE_STILL_SUSPENDED", "FILE_CHANGED", "SCANS_LATE", "REQUEST_ENDS_SOON", "LINK_ENDS_SOON", "REQUEST_ANSWERED", "REQUEST", "REQUEST_REMINDER", "REQUEST_ENDED", "FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "FILES_GONE", "CHECK_DELAYED", "SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE", "CHECK_DELAYED_FOR_PRACTICE", "UPLOAD_CODE", "CHANGE_WAITS", "CHANGE_WAITS_FOR_SUPER_ADMIN", "ADDRESS_REPLACED", "SIGN_IN_RESET", "COLLEAGUE_RESET", "SUPER_ADMIN_RESET", "PASSWORD_CHANGED", "PASSKEY_ADDED", "PASSKEY_REMOVED", "PASSKEYS_COMPLETE", "PASSKEY_COPIED", "FORM_TO_SIGN", "RECORD_ARRIVED" ]
       },
       "ThisComputer" : {
         "required" : [ "remembered", "possible" ],
@@ -11959,6 +12061,119 @@
         },
         "summary" : "Extend Link",
         "tags" : [ "Request Link Resource" ],
+        "x-sign-in" : "PERSON_OF_PRACTICE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/staff/practices/{practice}/requests/{request}/files/{file}/download" : {
+      "post" : {
+        "operationId" : "downloadFile",
+        "parameters" : [ {
+          "name" : "file",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "practice",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        }, {
+          "name" : "request",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DownloadFileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "Each time is written into the History, also when the file never arrives",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileDownload"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "not-signed-in",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "not-allowed, or practice-suspended",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, also for a file of another practice or Request, for one that was deleted or blocked, and when somebody else is signed in by now",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-downloads, when the files of this Request were downloaded too often. Nothing was recorded",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RequestLimitProblem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when the store doesn't answer or it takes too long. Nobody got the file",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Download File",
+        "tags" : [ "Request File Resource" ],
         "x-sign-in" : "PERSON_OF_PRACTICE",
         "x-roles" : [ ]
       }

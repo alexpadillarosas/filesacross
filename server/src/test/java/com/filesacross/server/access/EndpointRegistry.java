@@ -529,6 +529,12 @@ public final class EndpointRegistry {
               "POST",
               "signing-packs/{pack}/patient-check/withdraw",
               new Id("pack", Practice::signingPack)),
+          // And in RecordDownloadTest, with a file that the other practice really has.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/files/{file}/download",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.

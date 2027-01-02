@@ -1,0 +1,91 @@
+#!/usr/bin/env -S python3 -I
+"""Gives out the address of one received file, from which a browser saves it. The server asks for it through
+filesacross-downloads.socket, because it can't reach AWS itself. One line comes in:
+  link <name> <size> <saved as>   gives "ok <address>" when a file of exactly this size lies there, or "missing" when
+                                  none does, or one of another size. Whoever has the address can begin to download this
+                                  file for 60 seconds, and it is always saved, as <saved as>
+Every other answer is "failed". An address is a secret: it is only in the answer, never in an argument or in the log.
+
+No part of a file comes through this computer: the browser asks the store itself. How long the address works, that the
+file is saved and never shown, and its type are written here and are part of the signature, so neither the server nor
+whoever has the address can change them.
+"""
+
+import re
+import signal
+import sys
+from importlib.machinery import SourceFileLoader
+from os import environ
+from pathlib import Path
+from types import ModuleType
+from urllib.parse import urlsplit
+
+sys.dont_write_bytecode = True
+# How to ask a store.
+uploads = ModuleType("uploads")
+SourceFileLoader("uploads", str(Path(__file__).resolve().with_name("upload-one"))).exec_module(uploads)
+Failed = uploads.Failed
+
+# As SavedAs in the server: a Reference, a number and an ending, and nothing that anybody typed.
+SAVED_AS = r"[A-Z0-9-]{1,20}(?:-round[0-9]{1,10})?-[0-9]{1,10}\.[a-z]{3,4}"
+LINK = re.compile(f"link ({uploads.NAME}) ([1-9][0-9]{{0,12}}) ({SAVED_AS})")
+# How long a download can begin. One that has begun runs to its end.
+SECONDS = 60
+# filesacross-downloads@.service ends it after 11 seconds. Somebody waits for it.
+LONGEST = 10
+
+
+def size_of(store, name):
+    """Of the file that lies there, or None. A question for the file itself, so it also shows that it can be read."""
+    parts = urlsplit(store.sign("HEAD", name, {}, {}, SECONDS))
+    line = uploads.connection(parts)
+    try:
+        line.request("HEAD", f"{parts.path}?{parts.query}")
+        answer = line.getresponse()
+        # There is no text that says what is missing. The store itself is there, or nothing could be released.
+        if answer.status == 404:
+            return None
+        if answer.status != 200:
+            raise uploads.Refused(answer.status, "")
+        return answer.headers["Content-Length"]
+    finally:
+        line.close()
+
+
+def link(name, size, saved_as):
+    store = uploads.Store()
+    store.address = environ["RECORDS_ADDRESS"]
+    if size_of(store, name) != size:
+        return "missing"
+    return "ok " + store.sign("GET", name, {
+        "response-content-disposition": f'attachment; filename="{saved_as}"',
+        # Never what the store says about it, so no browser shows it.
+        "response-content-type": "application/octet-stream",
+        "response-cache-control": "no-store",
+    }, {}, SECONDS)
+
+
+def main():
+    signal.signal(signal.SIGALRM, uploads.took_too_long)
+    # Whoever asks and then says nothing doesn't keep the place.
+    signal.alarm(2)
+    line = sys.stdin.readline(500)
+    signal.alarm(LONGEST)
+    question = LINK.fullmatch(line.removesuffix("\n"))
+    if not line.endswith("\n") or not question:
+        raise Failed("this is not a question")
+    return link(*question.groups())
+
+
+if __name__ == "__main__":
+    said = "failed"
+    try:
+        said = main()
+    except Failed as problem:
+        print(problem, file=sys.stderr)
+    except uploads.Refused as refusal:
+        print(f"Amazon S3 refused: {refusal.status} {refusal.code}".rstrip(), file=sys.stderr)
+    except Exception as problem:  # Its text can hold an address.
+        print(f"no address could be given out: {type(problem).__name__}", file=sys.stderr)
+    signal.alarm(0)
+    print(said)

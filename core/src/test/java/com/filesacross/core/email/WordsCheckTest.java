@@ -86,7 +86,8 @@ class WordsCheckTest {
         "CHECK_DELAYED_FOR_PRACTICE",
         "FORM_TO_SIGN",
         "SENDING_RECEIPT",
-        "SENDING_RECEIPT_INCOMPLETE"
+        "SENDING_RECEIPT_INCOMPLETE",
+        "RECORD_ARRIVED"
       })
   void noFieldOfOtherReadersCanBeInAnyEmail(Template template) {
     var text = Letter.OURS.text(template);
@@ -349,7 +350,8 @@ class WordsCheckTest {
         "CHECK_DELAYED_FOR_PRACTICE",
         "FORM_TO_SIGN",
         "SENDING_RECEIPT",
-        "SENDING_RECEIPT_INCOMPLETE"
+        "SENDING_RECEIPT_INCOMPLETE",
+        "RECORD_ARRIVED"
       })
   void everyFixedSentenceMustStay(Template template) {
     var text = Letter.OURS.text(template);

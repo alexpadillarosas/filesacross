@@ -47,6 +47,7 @@ import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TestUploads;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import com.filesacross.transfers.requests.ArrivalNotices;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.DeliveryWork;
 import com.filesacross.transfers.requests.LinkDeadlines;
@@ -129,6 +130,7 @@ class ReleaseWorkTest {
   @Inject ReleaseWork releases;
   @Inject ReleasedFiles releasedFiles;
   @Inject Receipts receipts;
+  @Inject ArrivalNotices arrivals;
   @Inject History events;
   @Inject LateAlert alerts;
   @Inject Gate gate;
@@ -247,6 +249,11 @@ class ReleaseWorkTest {
             .formatted(of.request()));
   }
 
+  /** Of the practice, where whatever it asks for arrives. */
+  private static final String INBOX = "checked@clinic.example";
+
+  private static final String ARRIVALS = "core.email WHERE template = 'RECORD_ARRIVED'";
+
   private static final String RECEIPTS = "core.email WHERE template LIKE 'SENDING_RECEIPT%'";
 
   /** All that one release does, and only once. */
@@ -302,7 +309,7 @@ class ReleaseWorkTest {
 
   private ReleaseWork anotherServer() {
     return new ReleaseWork(
-        transactions, releasedFiles, receipts, lifecycle, events, alerts, gate, clock);
+        transactions, releasedFiles, receipts, arrivals, lifecycle, events, alerts, gate, clock);
   }
 
   private void suspend() {
@@ -709,6 +716,7 @@ class ReleaseWorkTest {
             transactions,
             releasedFiles,
             new Receipts(outbox, vault, events, clock),
+            arrivals,
             lifecycle,
             events,
             alerts,
@@ -760,7 +768,8 @@ class ReleaseWorkTest {
         "core.history | INSERT | NEW.type = 'REQUEST_STATUS_CHANGED'",
         "core.history | INSERT | NEW.type = 'FILES_RECEIVED'",
         "transfers.receipt | INSERT | true",
-        "core.email | INSERT | NEW.template = 'SENDING_RECEIPT'"
+        "core.email | INSERT | NEW.template = 'SENDING_RECEIPT'",
+        "core.email | INSERT | NEW.template = 'RECORD_ARRIVED'"
       })
   void aFaultUndoesAllOfItAndTheNextRunFindsIt(String table, String change, String when) {
     var files = ready(3);
@@ -768,11 +777,13 @@ class ReleaseWorkTest {
     releases.runDue();
     assertNothingIsReleased(opened);
     assertThat(files).allSatisfy(file -> assertThat(stateOf(file)).isEqualTo("CLEARED"));
+    assertThat(count(ARRIVALS)).isEqualTo("0");
     opened.post("/files", null).then().statusCode(200);
     failNoMore();
     clock.forward(FIRST_PAUSE);
     releases.runDue();
     assertReleased(opened, files, "");
+    assertThat(count(ARRIVALS)).isEqualTo("1");
   }
 
   /** The last of the files fails, after the others were written down. */
@@ -814,6 +825,7 @@ class ReleaseWorkTest {
     }
     assertReleased(opened, files, "");
     assertThat(records.copied()).hasSize(2);
+    assertThat(count(ARRIVALS)).isEqualTo("1");
   }
 
   /** While one still deletes the copies, another one may not release them. */
@@ -1444,6 +1456,16 @@ class ReleaseWorkTest {
 
   // RECEIPT
 
+  /** What the Old Practice got. Its own inbox tells the practice only that files are here. */
+  private static List<EmailSender.Email> sentReceipts() {
+    var all = SentEmails.all();
+    assertThat(all)
+        .filteredOn(email -> email.to().equals(INBOX))
+        .allSatisfy(
+            email -> assertThat(email.subject()).isEqualTo("Files for 7KQ-4TX have arrived"));
+    return all.stream().filter(email -> !email.to().equals(INBOX)).toList();
+  }
+
   private String receiptText() {
     return new String(
         StoredFiles.read(
@@ -1475,14 +1497,15 @@ class ReleaseWorkTest {
         (02) 5550 1199.\
         """
             .formatted(name);
-    assertThat(SentEmails.all())
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(sentReceipts())
         .singleElement()
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(address);
           assertThat(email.subject()).isEqualTo("Receipt for 7KQ-4TX");
           assertThat(email.text().strip()).isEqualTo(body);
           assertThat(email.text()).doesNotContain("http", "@", TestSender.NAME);
-          assertThat(email.sender().replyTo()).isEqualTo("checked@clinic.example");
+          assertThat(email.sender().replyTo()).isEqualTo(INBOX);
         });
     var stored = receiptText();
     assertThat(stored)
@@ -1542,12 +1565,15 @@ class ReleaseWorkTest {
   @Test
   void aVirusThatWasLeftOutMakesItIncomplete() {
     var files = sentBy(opened, 2);
-    pass(files.subList(0, 1));
-    sender.say(files.get(1), "THREATS_FOUND");
+    pass(files.subList(1, 2));
+    sender.say(files.get(0), "THREATS_FOUND");
     scans.runDue();
-    leaveOut(opened, files.get(1)).then().statusCode(200);
+    leaveOut(opened, files.get(0)).then().statusCode(200);
     releases.runDue();
-    assertReleased(opened, files.subList(0, 1), "VIRUS");
+    assertReleased(opened, files.subList(1, 2), "VIRUS");
+    // What was left out takes no number from what the practice got.
+    assertThat(one("SELECT number FROM core.incoming_file WHERE id = '%s'".formatted(files.get(1))))
+        .isEqualTo("1");
   }
 
   /** Nobody will ever ask for a file that was never meant to be sent. */
@@ -1585,7 +1611,7 @@ class ReleaseWorkTest {
               .formatted(what, CLINIC.entry()));
     }
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertThat(sentReceipts()).isEmpty();
     assertThat(history(opened)).last().isEqualTo("RECEIPT_NOT_DELIVERED JOB {}");
     assertThat(status(opened)).isEqualTo("RECEIVED");
     assertThat(stateOf(files.getFirst())).isEqualTo("PASSED");
@@ -1600,7 +1626,7 @@ class ReleaseWorkTest {
     ready(1);
     releases.runDue();
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(1);
+    assertThat(sentReceipts()).hasSize(1);
     var id = one("SELECT message_id FROM " + RECEIPTS);
     for (var time = 0; time < 2; time++) {
       report(new EmailReports.Report(id, kind, "receipt"));
@@ -1646,7 +1672,7 @@ class ReleaseWorkTest {
     endSuspension();
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(1);
+    assertThat(sentReceipts()).hasSize(1);
     assertThat(history(opened)).noneMatch(line -> line.startsWith("RECEIPT_NOT_DELIVERED"));
   }
 
@@ -1827,7 +1853,16 @@ class ReleaseWorkTest {
         "delivery_released_stays | DELETE FROM transfers.delivery WHERE released_at IS NOT NULL",
         "delivery_left_out_check | UPDATE transfers.delivery SET released_at = now(), left_out = '{NOT_THEIRS}' WHERE released_at IS NULL",
         // All of it or nothing, from both sides. The database says so at the end.
-        "delivery_released_whole | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now() WHERE state = 'CLEARED'",
+        "delivery_released_whole | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        // Every file of a practice has its number, and keeps it.
+        "incoming_file_numbered_check | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now() WHERE state = 'CLEARED'",
+        "incoming_file_numbered_check | UPDATE core.incoming_file SET number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_same_number | UPDATE core.incoming_file SET number = 2 WHERE state = 'PASSED'",
+        "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'CLEARED'",
+        // Written once. The first statement is allowed.
+        "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = '2026-12-01T00:00:00Z' WHERE state = 'PASSED'; UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'PASSED'",
+        "incoming_file_subject_id_number_key | UPDATE core.incoming_file SET state = 'CLEARED', asked_at = NULL WHERE state = 'NEEDS_CONFIRMATION'; UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now(), virus_found_at = now() WHERE state = 'PASSED'",
         "delivery_released_whole | UPDATE transfers.delivery SET released_at = now(), left_out = '{}' WHERE released_at IS NULL",
         // A receipt is about a delivery of the same request.
         "receipt_delivery_id_request_id_practice_id_fkey | INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at) SELECT gen_random_uuid(), r.request_id, d.id, 'SENDING', f.file_id, now() FROM transfers.receipt r, transfers.delivery d, transfers.signed_form f WHERE d.released_at IS NULL LIMIT 1"

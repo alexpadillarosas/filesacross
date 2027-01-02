@@ -523,7 +523,7 @@ class PracticeTablesTest {
           'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED',
           'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
           'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
-          'RECEIPT_NOT_DELIVERED']) type\
+          'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -1852,6 +1852,60 @@ class PracticeTablesTest {
                 now() + interval '20 minutes', '%s')\
               """
                   .formatted(practice));
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was released before Story 4.7 gets its number, of every practice, and also while it is
+   * being removed. The owner of the table sees none of these rows by itself.
+   */
+  @Test
+  void whatWasReleasedBeforeGetsItsNumber() throws SQLException {
+    withOldDatabase(
+        "45",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now()),
+                ('%2$s', 'B', 'B', '98999999903', gen_random_uuid(), now());
+              INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size,
+                modified, part_size, state, started_at, finished_at, etag, delete_at, compared,
+                passed_at, next_try, removing_since, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'RECORD',
+                format('00000000-0000-0000-0000-0000000000d%%s', about)::uuid, gen_random_uuid(),
+                CASE WHEN state <> 'REMOVING' THEN 'a.pdf' END, 1, 1, 1, state,
+                now() - later * interval '1 minute', now(), 'tag', now(), 'MATCHED',
+                CASE WHEN state <> 'CLEARED' THEN now() END,
+                CASE WHEN state <> 'CLEARED' THEN now() END,
+                CASE WHEN state = 'REMOVING' THEN now() END, practice::uuid
+              FROM (VALUES
+                -- The one that was added first has the later ID.
+                (1, 1, 'PASSED', 1, '%1$s'), (2, 1, 'PASSED', 2, '%1$s'),
+                (3, 2, 'CLEARED', 1, '%1$s'),
+                (4, 3, 'REMOVING', 2, '%2$s'), (5, 3, 'PASSED', 1, '%2$s'))
+                AS t (n, about, state, later, practice)\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(id::text, 1), coalesce(number::text, '-'),
+                        first_downloaded_at IS NULL) FROM core.incoming_file ORDER BY 1\
+                      """))
+              .containsExactly("1 2 t", "2 1 t", "3 - t", "4 1 t", "5 2 t");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

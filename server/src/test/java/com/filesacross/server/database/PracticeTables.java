@@ -151,8 +151,8 @@ final class PracticeTables {
    *       nobody may see through a second door
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
-   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE:
-   *       about the Records that somebody sent for a Request
+   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
+   *       RECORD_ARRIVED: about the Records that somebody sent for a Request
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -184,7 +184,8 @@ final class PracticeTables {
           "LINK_ENDS_SOON",
           "FILES_GONE",
           "SENDING_RECEIPT",
-          "SENDING_RECEIPT_INCOMPLETE");
+          "SENDING_RECEIPT_INCOMPLETE",
+          "RECORD_ARRIVED");
 
   /**
    * Those that stay closed then. Each needs a reason:

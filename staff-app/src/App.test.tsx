@@ -6942,6 +6942,7 @@ describe('the Requests', () => {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    rounds: [],
     refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
@@ -7196,6 +7197,11 @@ describe('the Requests', () => {
       s: { event: 'FILES_RECEIVED', files: 1, leftOut: 2 },
       t: { event: 'FILES_RECEIVED' },
       u: { event: 'RECEIPT_NOT_DELIVERED' },
+      v: { event: 'FILE_DOWNLOADED', file: 3, round: 1 },
+      w: { event: 'FILE_DOWNLOADED', file: 1, round: 2 },
+      // A later server knows more than this page, or an earlier one less.
+      x: { event: 'FILE_DOWNLOADED' },
+      y: { event: 'ARRIVAL_EMAIL_NOT_DELIVERED' },
     };
     answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
     await open('/requests/one');
@@ -7225,6 +7231,10 @@ describe('the Requests', () => {
       'Your practice received 1 file from the Old Practice. 2 files were left out.',
       'Your practice received the files.',
       "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
+      'File 3 was downloaded.',
+      'File 1 of round 2 was downloaded.',
+      'A file was downloaded.',
+      "The email that files have arrived couldn't be delivered to your practice. The files are here all the same.",
     ]);
   });
 
@@ -7272,7 +7282,7 @@ describe('the Requests', () => {
     expect(text()).toContain(
       'Incomplete: 3 files were left out: 2 with a password and 1 with a virus.',
     );
-    // Nothing opens them before Story 4.7.
+    // The server names no file here, so there is nothing to download.
     expect(screen.queryByRole('button', { name: /[Dd]ownload/ })).toBeNull();
   });
 

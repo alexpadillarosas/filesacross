@@ -584,6 +584,7 @@ describe('the store of incoming files', () => {
       's3:ListBucket',
       's3:PutObject',
       's3:DeleteObject',
+      's3:GetObject',
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
       'guardduty:SendObjectMalwareScan',
@@ -594,8 +595,8 @@ describe('the store of incoming files', () => {
       withEffect('Allow')
         .filter((/** @type {Loose} */ { Action }) => /GetObject|sqs|guardduty/.test(String(Action)))
         .map((/** @type {Loose} */ { Resource }) => Resource),
-    ).toEqual(['Sub:${Incoming.Arn}/*', 'GetAtt:ScanResults.Arn', '*']);
-    const [refused, refusedThere, ...others] = withEffect('Deny');
+    ).toEqual(['Sub:${Incoming.Arn}/*', 'Sub:${Records.Arn}/*', 'GetAtt:ScanResults.Arn', '*']);
+    const [refused, withoutAddress, tooOld, refusedThere, ...others] = withEffect('Deny');
     expect(others).toEqual([]);
     // Exactly these rights on exactly this store.
     const named = (/** @type {string} */ wanted) =>
@@ -612,11 +613,34 @@ describe('the store of incoming files', () => {
       Action: ['s3:PutObject', 's3:DeleteObject'],
       Resource: 'Sub:${Records.Arn}/*',
     });
-    // Nothing of the server can read what was received.
+    expect(named('GiveOutReceivedFiles')).toEqual({
+      Sid: 'GiveOutReceivedFiles',
+      Effect: 'Allow',
+      Action: 's3:GetObject',
+      Resource: 'Sub:${Records.Arn}/*',
+    });
+    // And only through an address that was signed less than a minute ago.
+    expect([withoutAddress, tooOld]).toEqual([
+      {
+        Sid: 'NoReceivedFileWithoutAnAddress',
+        Effect: 'Deny',
+        Action: 's3:GetObject',
+        Resource: 'Sub:${Records.Arn}/*',
+        Condition: { StringNotEquals: { 's3:authType': 'REST-QUERY-STRING' } },
+      },
+      {
+        Sid: 'NoAddressAfterAMinute',
+        Effect: 'Deny',
+        Action: 's3:GetObject',
+        Resource: 'Sub:${Records.Arn}/*',
+        Condition: { NumericGreaterThan: { 's3:signatureAge': 60_000 } },
+      },
+    ]);
+    // Nothing else with what was received: no other version, no tags, no rules of the store.
     expect(refusedThere).toEqual({
       Sid: 'NothingElseWithReceivedFiles',
       Effect: 'Deny',
-      NotAction: ['s3:ListBucket', 's3:PutObject', 's3:DeleteObject'],
+      NotAction: ['s3:ListBucket', 's3:PutObject', 's3:DeleteObject', 's3:GetObject'],
       Resource: ['GetAtt:Records.Arn', 'Sub:${Records.Arn}/*'],
     });
     expect(refused).toEqual({
@@ -876,6 +900,25 @@ describe('the store of incoming files', () => {
     expect(read('infra/server/units/filesacross.service')).toMatch(
       /^ExecStopPost=.*systemctl stop .*filesacross-records@\*\.service/m,
     );
+    expect(unit).toContain('\nDynamicUser=yes\n');
+    expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User)=/m);
+  });
+
+  it('gives out addresses through a program of its own, so that no copy holds up a download', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3RecordStore.java');
+    const unit = read('infra/server/units/filesacross-downloads@.service');
+    const program = read('infra/server/bin/download-one');
+    const socket = read('infra/server/units/filesacross-downloads.socket');
+    const most = Number((/RuntimeMaxSec=(\d+)/.exec(unit) ?? [])[1]);
+    const waits = Number((/LONGEST_LINK = Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [])[1]);
+    const alarm = Number((/^LONGEST = (\d+)/m.exec(program) ?? [])[1]);
+    expect(alarm).toBeGreaterThan(0);
+    expect(most).toBeGreaterThan(alarm);
+    expect(waits).toBeGreaterThan(most);
+    const atOnce = Number((/LINKS_AT_ONCE = (\d+)/.exec(store) ?? [])[1]);
+    expect(Number((/MaxConnections=(\d+)/.exec(socket) ?? [])[1])).toBe(atOnce + 1);
+    expect(socket).toContain('\nSocketUser=filesacross\nSocketMode=0600\n');
+    expect(program).toMatch(/^SECONDS = 60$/m);
     expect(unit).toContain('\nDynamicUser=yes\n');
     expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User)=/m);
   });

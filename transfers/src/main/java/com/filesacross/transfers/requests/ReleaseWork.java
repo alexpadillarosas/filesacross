@@ -107,6 +107,7 @@ public class ReleaseWork {
   private final Transactions transactions;
   private final ReleasedFiles files;
   private final Receipts receipts;
+  private final ArrivalNotices arrivals;
   private final RequestLifecycle lifecycle;
   private final History history;
   private final LateAlert alerts;
@@ -125,6 +126,7 @@ public class ReleaseWork {
       Transactions transactions,
       ReleasedFiles files,
       Receipts receipts,
+      ArrivalNotices arrivals,
       RequestLifecycle lifecycle,
       History history,
       LateAlert alerts,
@@ -133,6 +135,7 @@ public class ReleaseWork {
     this.transactions = transactions;
     this.files = files;
     this.receipts = receipts;
+    this.arrivals = arrivals;
     this.lifecycle = lifecycle;
     this.history = history;
     this.alerts = alerts;
@@ -616,7 +619,7 @@ public class ReleaseWork {
         connection, request, delivery, prepared.receipt(), prepared.file(), leftOut.isEmpty())) {
       throw new TemporarilyUnavailableException("A receipt was stored too long ago");
     }
-    // Here story 4.7 adds its email to the Reply Inbox: the practice has new files.
+    arrivals.tell(connection, request, delivery);
     // Nobody can open the page any more that asked about them. What counts is written down above.
     RefusedFiles.forget(connection, delivery);
     return Outcome.RELEASED;

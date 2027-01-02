@@ -593,7 +593,15 @@ public enum Setting {
       5000,
       50_000,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /**
+   * Of the received files of one request, all together. One person gets at most half of them, so
+   * that nobody can use up what the others need. That is three times as many as {@link
+   * #UPLOAD_FILES}, and far more than anybody needs, so it stops only programs. It doesn't limit
+   * how many different files somebody can take with a session that isn't theirs.
+   */
+  DOWNLOADS_PER_DAY(
+      "download.per-day", Type.COUNT, 600, 100, 3000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

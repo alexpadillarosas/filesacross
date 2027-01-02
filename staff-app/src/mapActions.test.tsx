@@ -194,6 +194,10 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST signing-packs/{pack}/signed-form/open': {
     ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
   },
+  'POST requests/{request}/files/{file}/download': {
+    ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
+    answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
+  },
   'POST requests/{request}/notes': {
     ...LONG,
     in: 'sent',
@@ -229,7 +233,7 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
 
 const addressOf = (endpoint: string) => {
   const [method = '', path = ''] = endpoint.split(' ');
-  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note' };
+  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note', '{file}': 'file-1' };
   const rest = Object.entries(ids).reduce((now, [name, id]) => now.replace(name, id), path);
   return `${method} practices/${PRACTICE}/${rest}`;
 };

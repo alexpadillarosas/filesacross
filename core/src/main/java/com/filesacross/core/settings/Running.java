@@ -117,7 +117,8 @@ public enum Running {
           UPLOAD_LINK_WARNING,
           PAGE_SEARCHES_PER_BROWSER,
           PAGE_SEARCHES_PER_NETWORK,
-          PAGE_SEARCHES_PER_WIDE_NETWORK ->
+          PAGE_SEARCHES_PER_WIDE_NETWORK,
+          DOWNLOADS_PER_DAY ->
           NOTHING;
     };
   }

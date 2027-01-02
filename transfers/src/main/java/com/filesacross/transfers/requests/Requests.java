@@ -35,6 +35,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -263,6 +264,7 @@ public class Requests {
               sent(connection, request),
               one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
               one.status() == Status.RECEIVED ? received(connection, request) : null,
+              RecordDownloads.rounds(connection, request),
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -355,7 +357,7 @@ public class Requests {
             : null);
   }
 
-  /** Without the files themselves: this page opens none yet. */
+  /** Only how many. {@link RecordDownloads#rounds} has the files themselves. */
   private static OpenedRequest.Received received(Connection connection, UUID request)
       throws SQLException {
     var released = ReleaseRows.released(connection, request);
@@ -379,8 +381,9 @@ public class Requests {
             connection, request, Outbox.Subject.refusedFiles(request), returned.at()));
   }
 
-  private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
-    var reasons = new TreeMap<RefusedWhy, Integer>();
+  /** Last is null, for every reason that this release doesn't know. */
+  static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
+    var reasons = new TreeMap<RefusedWhy, Integer>(Comparator.nullsLast(Comparator.naturalOrder()));
     refused.forEach(why -> reasons.merge(why, 1, Integer::sum));
     return reasons;
   }

@@ -40,7 +40,8 @@ class TemplateTest {
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
-          + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE";
+          + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE"
+          + "|RECORD_ARRIVED";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -594,6 +595,7 @@ class TemplateTest {
                     || template == Template.FORM_TO_SIGN
                     || template == Template.SENDING_RECEIPT
                     || template == Template.SENDING_RECEIPT_INCOMPLETE
+                    || template == Template.RECORD_ARRIVED
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

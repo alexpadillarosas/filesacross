@@ -471,6 +471,8 @@ class DisposalTest {
             RequestEvent.FILE_NOT_THEIRS,
             RequestEvent.FILES_RECEIVED,
             RequestEvent.RECEIPT_NOT_DELIVERED,
+            RequestEvent.FILE_DOWNLOADED,
+            RequestEvent.ARRIVAL_EMAIL_NOT_DELIVERED,
             RequestEvent.SENT_FILE_REMOVED);
     assertThat(
             helper.asAdministrator(

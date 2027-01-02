@@ -20,9 +20,11 @@ import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestRecords;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
+import com.filesacross.server.testing.TwoPractices.Practice;
 import io.quarkus.test.junit.QuarkusMock;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
@@ -58,6 +60,7 @@ class TeamTest {
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
+  @Inject TestRecords records;
   @Inject TwoPractices practices;
   @Inject EmailWorker worker;
 
@@ -816,6 +819,7 @@ class TeamTest {
     END_PAUSE,
     ADD_NOTE,
     EMAIL_FORM,
+    DOWNLOAD_FILE,
     // Staff may not do these.
     SWITCH_PUBLIC_PAGE_ON,
     SWITCH_PUBLIC_PAGE_OFF,
@@ -927,6 +931,27 @@ class TeamTest {
         "not-allowed");
   }
 
+  /** As if its only file had passed everything and was released. */
+  private void received(Practice practice) {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.delivery SET state = 'SENT', sent_at = '%3$s', sender_name = 'Invented', press = gen_random_uuid(),
+          kind = 'FULL', released_at = '%3$s', left_out = '{}' WHERE id = '%1$s';
+        UPDATE core.incoming_file SET state = 'PASSED', etag = 'invented', upload_id = NULL,
+          finished_at = '%3$s', compared = 'MATCHED', passed_at = '%3$s', next_try = '%3$s', number = 1
+        WHERE id = '%2$s'\
+        """
+            .formatted(practice.delivery(), practice.upload(), clock.instant()));
+    records.arriveLate(
+        UUID.fromString(
+            helper
+                .asAdministrator(
+                    "SELECT stored_name FROM core.incoming_file WHERE id = '%s'"
+                        .formatted(practice.upload()))
+                .getFirst()));
+  }
+
   private Callable<Response> does(Waiting what) {
     var own = "/api/staff/practices/%s".formatted(both.one().id());
     if (what == Waiting.RECORD_OLD_PRACTICE_CALL || what == Waiting.DECIDE_OLD_PRACTICE_CALL) {
@@ -971,6 +996,9 @@ class TeamTest {
       helper.asAdministrator(
           "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
               .formatted(clock.instant(), both.one().link()));
+    }
+    if (what == Waiting.DOWNLOAD_FILE) {
+      received(both.one());
     }
     if (what == Waiting.SWITCH_PUBLIC_PAGE_ON) {
       practices.checkCompletely(both.one(), "0255501199");
@@ -1201,6 +1229,13 @@ class TeamTest {
                   session,
                   own + "/requests/%s/undo".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "version", 1));
+          case DOWNLOAD_FILE ->
+              postIn(
+                  session,
+                  own
+                      + "/requests/%s/files/%s/download"
+                          .formatted(both.one().request(), both.one().upload()),
+                  Map.of("openedBy", admin.email()));
           case UNLOCK_LINK ->
               postIn(
                   session,
@@ -1345,7 +1380,8 @@ class TeamTest {
         "PAUSE_REMINDERS",
         "END_PAUSE",
         "ADD_NOTE",
-        "EMAIL_FORM"
+        "EMAIL_FORM",
+        "DOWNLOAD_FILE"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");

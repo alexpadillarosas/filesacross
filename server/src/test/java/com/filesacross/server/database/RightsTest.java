@@ -463,8 +463,10 @@ class RightsTest {
                 + " opened_at times_extended tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
+            // The number is given at the release, and the first download by whoever downloads. A
+            // trigger keeps both from being changed afterwards.
             "core.incoming_file asked_at cancelled_at check_tries checking_since compared delete_at etag finished_at"
-                + " next_check next_try original_gone_at passed_at removing_since scan_asked_at"
+                + " first_downloaded_at next_check next_try number original_gone_at passed_at removing_since scan_asked_at"
                 + " scan_tries signed_parts state taken_until upload_id virus_found_at",
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",

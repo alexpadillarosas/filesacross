@@ -13,6 +13,9 @@ class LocalRecordStore extends RecordHelper {
 
   static final Path HELPER = Path.of("infra/server/bin/record-one");
 
+  /** Beside it. */
+  private static final String DOWNLOADS = "download-one";
+
   /** As the time that the program gives itself here, and a little more. */
   private static final Duration LONGEST = Duration.ofSeconds(22);
 
@@ -33,6 +36,8 @@ class LocalRecordStore extends RecordHelper {
     super(
         question -> LocalUploadStore.ask(helper, incoming, more, question, true),
         question -> LocalUploadStore.ask(helper, incoming, more, question, true),
+        question ->
+            LocalUploadStore.ask(helper.resolveSibling(DOWNLOADS), incoming, more, question, true),
         LONGEST);
   }
 

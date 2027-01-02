@@ -118,7 +118,9 @@ class SuspendedActionsTest {
           SEE_OWN_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_OFF,
           RELEASE_RECORDS,
-          EMAIL_SENDING_RECEIPT ->
+          EMAIL_SENDING_RECEIPT,
+          DOWNLOAD_RECORD,
+          EMAIL_RECORD_ARRIVED ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,
