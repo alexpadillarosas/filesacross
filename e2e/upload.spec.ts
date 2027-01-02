@@ -625,9 +625,10 @@ for (const mode of MODES) {
       await choose(page, 'Add another file', rest);
       await asking;
       endTime(sent);
-      await context.unrouteAll({ behavior: 'ignoreErrors' });
       page.once('dialog', (dialog) => void dialog.accept());
       await page.reload();
+      // Only now: a browser can still send what was held back, as long as its page is there.
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
     await test.step('the page says until when, and only the same file goes on', async () => {
