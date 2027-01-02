@@ -149,7 +149,9 @@ class ChangeKindsTest {
               "FILES_CONFIRMED",
               "FILE_NOT_THEIRS",
               "SENT_FILE_REMOVED",
-              "LINK_END_WARNED"));
+              "LINK_END_WARNED",
+              "FILES_RECEIVED",
+              "RECEIPT_NOT_DELIVERED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

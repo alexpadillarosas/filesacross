@@ -502,6 +502,7 @@
       "VIRUS": "Not accepted: we found a virus",
       "PASSWORD_ZIP": "Not accepted: this ZIP has a password",
       "PASSWORD_PDF": "Not accepted: this PDF has a password",
+      "PASSWORD_UNKNOWN": "Not accepted: this file has a password",
       "PASSWORD_INSIDE": "Not accepted: a file in it has a password",
       "NOT_ACCEPTED": "Not accepted: we don't take this kind of file",
       "WRONG_KIND": "Not accepted: the file isn't what its name says",
@@ -553,6 +554,29 @@
       "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
       "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept.",
       "over": "{{file}} was left out. We'll tell {{practice}}."
+    },
+    "received": {
+      "title": "Sent. No USB, no post office.",
+      "text": "{{practice}} has {{patient}}'s record now.",
+      "short": "{{practice}} has your files now.",
+      "receipt": "We're emailing a receipt to your practice's inbox.",
+      "files": "What you sent",
+      "file": "{{size}}, sent {{time}}",
+      "leftOut": "Left out",
+      "oneFile": "One file",
+      "knows_one": "{{practice}} knows that a file was left out.",
+      "knows_other": "{{practice}} knows that {{count}} files were left out.",
+      "found_one": "If you find it, phone {{practice}}: {{phone}}.",
+      "found_other": "If you find them, phone {{practice}}: {{phone}}.",
+      "end": "You can close this page."
+    },
+    "invitation": {
+      "ask": "May we email you about FilesAcross?",
+      "yes": "Yes",
+      "no": "No thanks",
+      "thanks": "Thank you. You can unsubscribe in every email.",
+      "gone": "Your answer can't be saved any more. You don't need to do anything.",
+      "failed": "We couldn't save your answer. Please try again."
     },
     "nameless": "A file about somebody else",
     "news": "{{file}}: {{result}}.",

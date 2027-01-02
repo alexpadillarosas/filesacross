@@ -165,7 +165,7 @@ public class UploadResource {
         // Never shown as passed before everything has passed.
         case SCANNING, CHECKING, REMOVING -> CHECKING;
         case NEEDS_CONFIRMATION -> QUESTION;
-        case CLEARED -> PASSED;
+        case CLEARED, PASSED -> PASSED;
       };
     }
   }

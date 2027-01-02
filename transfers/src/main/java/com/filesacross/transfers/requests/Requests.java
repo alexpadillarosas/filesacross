@@ -8,6 +8,7 @@ import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.ReleasedFiles;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
@@ -257,6 +258,7 @@ public class Requests {
                   : null,
               sent(connection, request),
               one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
+              one.status() == Status.RECEIVED ? received(connection, request) : null,
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -347,6 +349,18 @@ public class Requests {
         progress.hasQuestion() && asked != null
             ? FileNotices.toldOf(connection, Outbox.Subject.filesToAnswer(request), asked)
             : null);
+  }
+
+  /** Without the files themselves: this page opens none yet. */
+  private static OpenedRequest.Received received(Connection connection, UUID request)
+      throws SQLException {
+    var released = ReleaseRows.released(connection, request);
+    return released.isEmpty()
+        ? null
+        : new OpenedRequest.Received(
+            released.get().at(),
+            ReleasedFiles.of(connection, released.get().delivery()).size(),
+            countOf(released.get().leftOut()));
   }
 
   /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */

@@ -40,8 +40,9 @@ import org.jboss.logging.Logger;
  * Sees to it that no sent Delivery waits without an end (AD-7, AD-8): it asks the Old Practice
  * about files that weren't accepted and those that only a person can tell apart, says when the
  * checks take long, and makes it a draft again when it can't go on. What passed everything goes on
- * by itself. The story that releases it to the practice does so here. Until then it ends when its
- * oldest file can't stay any longer.
+ * by itself: {@link ReleaseWork} releases it to the practice. When that can't be, because the
+ * practice is suspended, the address on hold or the store away, it ends here when its oldest file
+ * can't stay any longer.
  *
  * <p>Each Delivery has a transaction of its own that does one thing. Everything is written down
  * together, so a crash leaves nothing half done, and the next run finds the rest.

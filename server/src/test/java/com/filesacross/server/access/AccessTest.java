@@ -62,7 +62,7 @@ class AccessTest {
     assertThat(access.action().who())
         .isEqualTo(
             switch (access.signIn()) {
-              case NONE -> Action.Who.ANYONE;
+              case NONE, RELEASED_LINK_VISITOR -> Action.Who.ANYONE;
               case ANY_SESSION -> Action.Who.ANY_SESSION;
               case CONNECTING_APP -> Action.Who.CONNECTING_APP;
               case SAVING_CODES -> Action.Who.SAVING_CODES;
@@ -85,7 +85,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void withoutASignInOnlyTheOpenOnesAnswer(Endpoints.Endpoint endpoint) {
     var answer = call(endpoint, "invented");
-    if (endpoint.access().orElseThrow().signIn() == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       assertThat(answer.statusCode()).isNotEqualTo(401);
     } else {
       assertNothingOpen(endpoint, answer);
@@ -144,7 +144,7 @@ class AccessTest {
         assertThat(answer.statusCode()).isIn(200, 204, 400, 404);
       } else if (isHiddenFromSuperAdmin(endpoint)) {
         answer.then().statusCode(404).body("code", equalTo("not-found"));
-      } else if (signIn != SignIn.NONE) {
+      } else if (!isOpen(endpoint)) {
         answer.then().statusCode(403).body("code", equalTo("not-allowed"));
       }
     }
@@ -217,7 +217,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void anEntryThatDoesNotCountNeverMeansThatThereIsNone(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE || signIn == SignIn.ANY_SESSION || isOfVisitors(endpoint)) {
+    if (isOpen(endpoint) || signIn == SignIn.ANY_SESSION || isOfVisitors(endpoint)) {
       return;
     }
     var token = helper.signedIn(helper.account());
@@ -374,7 +374,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void aVisitorReachesOnlyTheOpenFormInEachCondition(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       return;
     }
     var practice = practices.add().one();
@@ -430,7 +430,7 @@ class AccessTest {
   @MethodSource("endpoints")
   void whoeverHasALinkOpenReachesOnlyThatOne(Endpoints.Endpoint endpoint) {
     var signIn = endpoint.access().orElseThrow().signIn();
-    if (signIn == SignIn.NONE) {
+    if (isOpen(endpoint)) {
       return;
     }
     var practice = practices.add().one();
@@ -524,6 +524,11 @@ class AccessTest {
       Endpoints.Endpoint endpoint, String token, Set<SignIn> reachable) {
     var answer = call(endpoint, token);
     var signIn = endpoint.access().orElseThrow().signIn();
+    if (signIn == SignIn.RELEASED_LINK_VISITOR) {
+      // It answers everybody, and says "no" to whoever is signed in to the staff app, too.
+      assertThat(answer.statusCode()).isIn(200, 400);
+      return;
+    }
     if (isOfVisitors(endpoint)) {
       // Whoever is signed in to the staff app is nobody there.
       assertNothingOpen(endpoint, answer);
@@ -542,6 +547,15 @@ class AccessTest {
     } else {
       answer.then().statusCode(403).body("code", equalTo("not-allowed"));
     }
+  }
+
+  /**
+   * Nobody is refused. The ones about a release look at the link and the browser themselves,
+   * because the link has ended by then, and ReleaseNewsTest has the tests.
+   */
+  private static boolean isOpen(Endpoints.Endpoint endpoint) {
+    var signIn = endpoint.access().orElseThrow().signIn();
+    return signIn == SignIn.NONE || signIn == SignIn.RELEASED_LINK_VISITOR;
   }
 
   /** On the other host, where the session of a person and the header mean nothing. */

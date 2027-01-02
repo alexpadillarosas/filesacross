@@ -7178,6 +7178,11 @@ describe('the Requests', () => {
       n: { event: 'FILES_CONFIRMED', files: 2 },
       o: { event: 'FILE_NOT_THEIRS', files: 1 },
       p: { event: 'SENT_FILE_REMOVED', files: 1 },
+      q: { event: 'FILES_RECEIVED', files: 1 },
+      r: { event: 'FILES_RECEIVED', files: 12, leftOut: 1 },
+      s: { event: 'FILES_RECEIVED', files: 1, leftOut: 2 },
+      t: { event: 'FILES_RECEIVED' },
+      u: { event: 'RECEIPT_NOT_DELIVERED' },
     };
     answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
     await open('/requests/one');
@@ -7202,6 +7207,11 @@ describe('the Requests', () => {
       "Somebody at Harbour Medical said that 2 files are Zoë Invented's.",
       "The Old Practice removed a file, because it was someone else's.",
       'The Old Practice removed a file that it had sent.',
+      'Your practice received 1 file from the Old Practice.',
+      'Your practice received 12 files from the Old Practice. 1 file was left out.',
+      'Your practice received 1 file from the Old Practice. 2 files were left out.',
+      'Your practice received the files.',
+      "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
     ]);
   });
 
@@ -7230,6 +7240,27 @@ describe('the Requests', () => {
     expect(text()).toContain(
       "The Old Practice removed its files, because they were someone else's. These other files weren't accepted: 2 with a password and 1 with a virus.",
     );
+  });
+
+  it('say how many the practice received and what is missing, and never which', async () => {
+    const received = { at: '2026-12-24T01:00:00Z', files: 1, leftOut: [] };
+    answers[OPEN] = one({ status: 'RECEIVED', received });
+    const page = await open('/requests/one');
+    expect(text()).toMatch(/1 file received on .*2026.*\./);
+    expect(text()).not.toContain('Incomplete');
+    page.unmount();
+    const leftOut = [
+      { why: 'PASSWORD', count: 2 },
+      { why: 'VIRUS', count: 1 },
+    ];
+    answers[OPEN] = one({ status: 'RECEIVED', received: { ...received, files: 12, leftOut } });
+    await open('/requests/one');
+    expect(text()).toMatch(/12 files received on .*2026/);
+    expect(text()).toContain(
+      'Incomplete: 3 files were left out: 2 with a password and 1 with a virus.',
+    );
+    // Nothing opens them before Story 4.7.
+    expect(screen.queryByRole('button', { name: /[Dd]ownload/ })).toBeNull();
   });
 
   it('say that files are checked, and whether the Old Practice must answer', async () => {

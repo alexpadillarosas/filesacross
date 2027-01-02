@@ -41,6 +41,8 @@ let refused: {
   /** The file that was added in its place. */
   by?: string;
 }[];
+/** When "Send records" was pressed, as the server says it. */
+const SENT_AT = '2026-12-24T01:00:00Z';
 let sent: { at: string; name: string; kind: string } | undefined;
 let isOpen: boolean;
 let returned: string | undefined;
@@ -232,7 +234,7 @@ function answer(what: string, body: Record<string, unknown>): Response {
     case 'send':
       returned = undefined;
       refused = refused.filter(({ why }) => why !== 'NOT_THEIRS');
-      sent = { at: '2026-12-24T01:00:00Z', name: String(body.name), kind: String(body.kind) };
+      sent = { at: SENT_AT, name: String(body.name), kind: String(body.kind) };
       isOpen = false;
       return list();
     default:
@@ -1106,7 +1108,7 @@ describe('"Send records"', () => {
     choose(file('there.pdf', 'a'));
     await says('1 of 1 file has arrived.');
     const close = () => {
-      sent = { at: '2026-12-24T01:00:00Z', name: 'Robin Invented', kind: 'FULL' };
+      sent = { at: SENT_AT, name: 'Robin Invented', kind: 'FULL' };
       isOpen = false;
     };
     instead['files/add'] = () => {
@@ -1128,7 +1130,7 @@ describe('"Send records"', () => {
     choose(file('letters.pdf', 'abc'));
     await says('1 of 1 file has arrived.');
     fillIn('Priya Invented', 'Full record');
-    sent = { at: '2026-12-24T01:00:00Z', name: 'Robin Invented', kind: 'SUMMARY' };
+    sent = { at: SENT_AT, name: 'Robin Invented', kind: 'SUMMARY' };
     isOpen = false;
     instead.send = () => problem(409, 'files-closed');
     await press('Send records');
@@ -2029,7 +2031,7 @@ function late(what: string) {
 
 describe('a file about somebody else that was left out', () => {
   it('has no name any more once the others were sent', async () => {
-    sent = { at: '2026-12-24T01:00:00Z', name: 'Priya Invented', kind: 'FULL' };
+    sent = { at: SENT_AT, name: 'Priya Invented', kind: 'FULL' };
     isOpen = false;
     files.push({
       ...{ id: crypto.randomUUID(), name: 'a.pdf', size: 8, modified: 1, partSize: PART },
@@ -3004,7 +3006,7 @@ describe('files after the time of the request', () => {
       });
     };
     const isSent = () => {
-      sent = { at: '2026-12-24T01:00:00Z', name: 'Priya Invented', kind: 'FULL' };
+      sent = { at: SENT_AT, name: 'Priya Invented', kind: 'FULL' };
       isOpen = false;
     };
 
@@ -3227,5 +3229,283 @@ describe('an answer that comes after somebody left', () => {
     expect(text()).not.toContain('letters.pdf');
     expect(button("I can't send this")).toBeTruthy();
     expect(asked).toEqual([]);
+  });
+});
+
+describe('the page once the practice has the files', () => {
+  const TITLE = 'Sent. No USB, no post office.';
+  const LEFT = {
+    ...{ id: '0190c1a0-0000-7000-8000-00000000000a', name: 'old.pdf', size: 5 },
+    ...{ why: 'PASSWORD', inner: null, leftOut: true },
+  };
+  const closed = () => problem(401, 'not-signed-in');
+  /** Long after it was sent, so that no test takes one time for the other. */
+  const released = (ids: string[] = files.map(({ id }) => id), leftOut: string[] = []) =>
+    Response.json({
+      ...{ released: true, at: '2026-12-26T09:41:00Z', files: ids, leftOut },
+      address: 'records@possum.example',
+    });
+  const no = () => Response.json({ released: false, files: [], leftOut: [] });
+
+  /** Two files were sent, and the page shows that they are checked. */
+  async function send() {
+    await open();
+    choose(file('letters.pdf', 'invented'), file('scan.jpg', 'abc'));
+    await says('2 of 2 files have arrived.');
+    fillIn('Priya Invented', 'Full record');
+    await press('Send records');
+    await says(SENT);
+  }
+  /** The link has ended, as every other question hears. */
+  function end(answer: () => Response | Promise<Response>) {
+    Object.assign(instead, { files: closed, active: closed, released: answer });
+    instead[`links/${LINK}`] = closed;
+    instead['links/open'] = () =>
+      Response.json({
+        ...{ link: LINK, state: 'ENDED', practice: RED_GUM, codesSent: 1, codeSent: false },
+        ...{ codeOpen: false, rememberDays: 30 },
+      });
+  }
+
+  it('says what was sent and when, and keeps only the first name of the patient', async () => {
+    await send();
+    end(() => released());
+    await pass(5000);
+    await says(TITLE);
+    expect(document.activeElement?.textContent).toBe(TITLE);
+    expect(text()).toContain(
+      "Red Gum Clinic has Zoë's record now. We're emailing a receipt to your practice's inbox.",
+    );
+    // The time of "Send records", and not the one at which the practice got them.
+    const at = new Intl.DateTimeFormat('en-AU', { dateStyle: 'medium', timeStyle: 'short' }).format(
+      Date.parse(SENT_AT),
+    );
+    expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
+      `letters.pdf 1 KB, sent ${at}`,
+      `scan.jpg 1 KB, sent ${at}`,
+    ]);
+    expect(text()).toContain('Sent byPriya Invented');
+    expect(text()).toContain('You can close this page.');
+    expect(text()).not.toMatch(/Nguyễn|1961|0491|7KQ|Left out/);
+    // Nothing of it is kept in the browser.
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/letters|Zoë|Priya/);
+  });
+
+  it('has no way to open, download, change or remove a file', async () => {
+    await send();
+    end(() => released());
+    await pass(5000);
+    await says(TITLE);
+    expect(screen.getAllByRole('button').map((one) => one.textContent)).toEqual([
+      'Yes',
+      'No thanks',
+    ]);
+    expect(document.querySelector('main a, input, select, textarea, form')).toBeNull();
+  });
+
+  it('names what was left out with the reason, and whom to phone', async () => {
+    await send();
+    refused = [LEFT];
+    await pass(5000);
+    await says('old.pdf');
+    end(() => released(undefined, ['PASSWORD']));
+    await pass(15_000);
+    await says(TITLE);
+    expect(screen.getByRole('heading', { name: 'Left out' })).toBeTruthy();
+    expect(text()).toMatch(/old\.pdf .*password/);
+    expect(text()).toContain(
+      'Red Gum Clinic knows that a file was left out. If you find it, phone Red Gum Clinic: (02) 5550 1234.',
+    );
+    expect(screen.queryByRole('button', { name: 'Add the missing file' })).toBeNull();
+  });
+
+  it('never misses a file of somebody else, as the receipt does not', async () => {
+    await send();
+    refused = [{ ...LEFT, why: 'NOT_THEIRS' }];
+    await pass(5000);
+    await says('old.pdf');
+    end(() => released());
+    await pass(15_000);
+    await says(TITLE);
+    expect(text()).toContain('letters.pdf');
+    expect(text()).not.toMatch(/old\.pdf|Left out|left out|If you find/);
+  });
+
+  it('says what was left out in another window, as the receipt does', async () => {
+    await send();
+    end(() => released(undefined, ['VIRUS', 'PASSWORD']));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('letters.pdf');
+    expect(text()).toContain('One file Not accepted: we found a virus');
+    expect(text()).toContain('One file Not accepted: this file has a password');
+    expect(text()).toContain('Red Gum Clinic knows that 2 files were left out.');
+  });
+
+  it('forgets every name and the address when the time of the visit is over', async () => {
+    await send();
+    end(() => released(undefined, ['VIRUS']));
+    await pass(5000);
+    await says(TITLE);
+    await pass(50 * 60_000);
+    expect(text()).toContain('letters.pdf');
+    await pass(10 * 60_000);
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(TITLE);
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(text()).toContain('Red Gum Clinic knows that a file was left out.');
+    expect(text()).not.toMatch(/letters\.pdf|scan\.jpg|Zoë|Priya|possum|May we email/);
+  });
+
+  it('stays as it is while nobody knows, and asks again each time later', async () => {
+    await send();
+    let times = 0;
+    end(() => {
+      times++;
+      throw new TypeError('failed');
+    });
+    await pass(5000);
+    await settle(() => times === 1);
+    expect(text()).toContain(SENT);
+    await pass(15_000);
+    await settle(() => times >= 2);
+    expect(text()).toContain(SENT);
+    instead.released = () => released();
+    await pass(60_000);
+    await says(TITLE);
+    expect(text()).toContain('letters.pdf');
+  });
+
+  it('is closed as before when the files were not released', async () => {
+    await send();
+    end(no);
+    await pass(5000);
+    await says("This link doesn't work any more");
+    expect(text()).not.toMatch(/letters\.pdf|Zoë|No USB/);
+  });
+
+  it('is asked for too when the answer to "Send records" was lost', async () => {
+    await open();
+    choose(file('letters.pdf', 'invented'));
+    await says('1 of 1 file has arrived.');
+    fillIn('Priya Invented', 'Full record');
+    end(() => released());
+    instead.send = () => {
+      throw new TypeError('failed');
+    };
+    await press('Send records');
+    await says("We don't know whether the records were sent.");
+    await pass(15_000);
+    await says(TITLE);
+    // When they were sent, this page never heard.
+    expect(text()).toContain('letters.pdf 1 KB');
+    expect(text()).not.toContain('1 KB, sent');
+  });
+
+  it('has no list when the practice has a file that the page never heard of', async () => {
+    await send();
+    end(() => released([...files.map(({ id }) => id), crypto.randomUUID()]));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(text()).not.toMatch(/letters\.pdf|What you sent/);
+  });
+
+  it('lists only what the practice has', async () => {
+    await send();
+    end(() => released(files.slice(0, 1).map(({ id }) => id)));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('letters.pdf');
+    expect(text()).not.toContain('scan.jpg');
+  });
+
+  it('forgets the names when somebody goes elsewhere', async () => {
+    await send();
+    end(() => released());
+    await pass(5000);
+    await says(TITLE);
+    fireEvent(window, new Event('pagehide'));
+    await pass(0);
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(text()).not.toMatch(/letters\.pdf|Zoë|possum/);
+  });
+
+  it('forgets them also while it is still asked', async () => {
+    await send();
+    let give: (answer: Response) => void = () => undefined;
+    let isAsked = false;
+    end(() => {
+      isAsked = true;
+      return new Promise((resolve) => (give = resolve));
+    });
+    await pass(5000);
+    await settle(() => isAsked);
+    fireEvent(window, new Event('pagehide'));
+    give(released());
+    await pass(0);
+    await settle(() => true);
+    expect(text()).not.toMatch(/letters\.pdf|Zoë/);
+  });
+
+  describe('asks whether it may email', () => {
+    const QUESTION = 'May we email you about FilesAcross?';
+    const kept = () => asked.filter(({ what }) => what === 'invitation').map(({ body }) => body);
+    async function receive() {
+      await send();
+      end(() => released());
+      instead.invitation = nothing;
+      await pass(5000);
+      await says(QUESTION);
+    }
+
+    it('with two equal answers, of which none is chosen', async () => {
+      await receive();
+      const [yes, no] = [button('Yes'), button('No thanks')];
+      expect(yes.className).toBe(no.className);
+      expect(yes.getAttribute('type')).toBe('button');
+      expect(no.getAttribute('type')).toBe('button');
+      expect(document.activeElement).not.toBe(yes);
+      expect(document.activeElement).not.toBe(no);
+      expect(document.querySelector('form, input')).toBeNull();
+      expect(text()).toContain('records@possum.example');
+      expect(kept()).toEqual([]);
+    });
+
+    it('and keeps a yes', async () => {
+      await receive();
+      await press('Yes');
+      await says('Thank you. You can unsubscribe in every email.');
+      expect(kept()).toEqual([{ answer: 'YES', wording: 'FIRST' }]);
+      expect(text()).not.toContain(QUESTION);
+      expect(document.activeElement?.textContent).toContain('Thank you.');
+    });
+
+    it('and tells nobody of a no', async () => {
+      await receive();
+      await press('No thanks');
+      expect(text()).not.toContain(QUESTION);
+      expect(kept()).toEqual([]);
+      expect(document.activeElement?.textContent).toBe('You can close this page.');
+    });
+
+    it('and says when a yes could not be kept', async () => {
+      await receive();
+      instead.invitation = () => problem(503, 'temporarily-unavailable');
+      await press('Yes');
+      await says("We couldn't save your answer. Please try again.");
+      instead.invitation = nothing;
+      await press('Yes');
+      await says('Thank you.');
+    });
+
+    it('and stops asking when it can not be kept any more', async () => {
+      await receive();
+      instead.invitation = () => problem(404, 'not-found');
+      await press('Yes');
+      await says("Your answer can't be saved any more. You don't need to do anything.");
+      expect(text()).not.toMatch(/May we email|Please try again/);
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(document.activeElement?.textContent).toContain("can't be saved");
+    });
   });
 });

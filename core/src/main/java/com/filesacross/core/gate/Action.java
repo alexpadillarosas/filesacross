@@ -339,7 +339,23 @@ public enum Action implements Gate.Rule {
   SWITCH_PUBLIC_PAGE_OFF(Who.PRACTICE_ADMIN, Work.OPEN),
   SEE_PUBLIC_PAGE_OF_PRACTICE(Who.SUPER_ADMIN),
   /** Beside the one that the practice chose, which goes on. */
-  ADD_PUBLIC_PAGE_ADDRESS(Who.SUPER_ADMIN);
+  ADD_PUBLIC_PAGE_ADDRESS(Who.SUPER_ADMIN),
+  /**
+   * To the practice, once all that was sent together passed its checks. A product that is off or a
+   * check of the practice that is missing doesn't stop it, and a suspension does.
+   */
+  RELEASE_RECORDS(Who.WORKER, Work.OPEN),
+  /** Where they arrived, once the practice has them. Also while it is suspended. */
+  REMOVE_RELEASED_ORIGINALS(Who.WORKER, Work.CLEAN_UP),
+  /** The receipt for what was sent. It waits for the end of a suspension until it is too old. */
+  EMAIL_SENDING_RECEIPT(Who.WORKER, Work.OPEN),
+  /**
+   * After a release the link is over, and nothing is open any more. Only the browser that entered
+   * its code hears that it happened, and when. Everybody else hears no.
+   */
+  SEE_RELEASE(Who.ANYONE),
+  /** That one can also say once that it wants to hear of FilesAcross. */
+  ANSWER_INVITATION(Who.ANYONE);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */

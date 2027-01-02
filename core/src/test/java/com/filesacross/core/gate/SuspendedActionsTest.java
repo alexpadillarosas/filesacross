@@ -113,7 +113,9 @@ class SuspendedActionsTest {
           EMAIL_FORM,
           EMAIL_FORM_TO_SIGN,
           SEE_OWN_PUBLIC_PAGE,
-          SWITCH_PUBLIC_PAGE_OFF ->
+          SWITCH_PUBLIC_PAGE_OFF,
+          RELEASE_RECORDS,
+          EMAIL_SENDING_RECEIPT ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,
@@ -192,7 +194,10 @@ class SuspendedActionsTest {
           OPEN_EMAILED_FORM,
           OPEN_PUBLIC_PAGE,
           SEE_PUBLIC_PAGE_OF_PRACTICE,
-          ADD_PUBLIC_PAGE_ADDRESS ->
+          ADD_PUBLIC_PAGE_ADDRESS,
+          REMOVE_RELEASED_ORIGINALS,
+          SEE_RELEASE,
+          ANSWER_INVITATION ->
           Stopped.NEVER;
     };
   }

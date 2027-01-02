@@ -124,7 +124,9 @@ public class AccessFilter {
     }
     // An open endpoint doesn't need to know who asks, and works while the database is down.
     var token =
-        access.signIn() == SignIn.NONE ? null : TokenCookie.SESSION.tokenIn(request.getCookies());
+        access.signIn() == SignIn.NONE || access.signIn() == SignIn.RELEASED_LINK_VISITOR
+            ? null
+            : TokenCookie.SESSION.tokenIn(request.getCookies());
     var help = request.getHeaderString(HELP);
     var session = help == null ? sessions.find(token) : sessions.findHelping(token, entryIn(help));
     var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);

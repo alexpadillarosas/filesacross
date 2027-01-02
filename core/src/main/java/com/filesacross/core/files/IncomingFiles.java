@@ -322,7 +322,7 @@ public class IncomingFiles {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT count(*), count(*) FILTER (WHERE state NOT IN ('CLEARED', 'NEEDS_CONFIRMATION')),
+            SELECT count(*), count(*) FILTER (WHERE state NOT IN ('CLEARED', 'PASSED', 'NEEDS_CONFIRMATION')),
               count(asked_at), max(asked_at), min(started_at)
             FROM core.incoming_file WHERE subject_id = ? AND state <> 'REMOVING'\
             """)) {
@@ -779,7 +779,7 @@ public class IncomingFiles {
         connection.prepareStatement(
             """
             UPDATE core.incoming_file SET delete_at = ?
-            WHERE subject_id = ? AND state <> 'REMOVING'\
+            WHERE subject_id = ? AND state NOT IN ('REMOVING', 'PASSED')\
             """)) {
       change.setObject(1, end.atOffset(ZoneOffset.UTC));
       change.setObject(2, subject);
@@ -861,7 +861,10 @@ public class IncomingFiles {
     }
   }
 
-  /** Gives up what stayed too long, and says how many each subject had. */
+  /**
+   * Gives up what stayed too long, and says how many each subject had. Nothing that the practice
+   * has: it would go while the practice is suspended and can't even look at it.
+   */
   SortedMap<UUID, Integer> giveUpOverdue(Connection connection) throws SQLException {
     var now = clock.instant();
     var files = new ArrayList<UUID>();
@@ -870,7 +873,7 @@ public class IncomingFiles {
         connection.prepareStatement(
             """
             SELECT id, subject_id FROM core.incoming_file
-            WHERE state <> 'REMOVING' AND delete_at <= ? ORDER BY id FOR UPDATE\
+            WHERE state NOT IN ('REMOVING', 'PASSED') AND delete_at <= ? ORDER BY id FOR UPDATE\
             """)) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
@@ -885,7 +888,7 @@ public class IncomingFiles {
     return subjects;
   }
 
-  /** The database forgets the names at the same moment. */
+  /** The database forgets the names at the same moment. Never what the practice has. */
   private int giveUp(Connection connection, List<UUID> files) throws SQLException {
     var at = clock.instant();
     var now = at.atOffset(ZoneOffset.UTC);
@@ -895,7 +898,7 @@ public class IncomingFiles {
             """
             UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?,
               asked_at = NULL
-            WHERE id = ANY (?) AND state <> 'REMOVING'\
+            WHERE id = ANY (?) AND state NOT IN ('REMOVING', 'PASSED')\
             """)) {
       change.setObject(1, now);
       change.setObject(2, now);

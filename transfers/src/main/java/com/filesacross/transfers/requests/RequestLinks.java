@@ -190,11 +190,13 @@ public class RequestLinks {
 
   /**
    * Whether it works now. When it has ended or nobody may use it, whatever is open with it ends for
-   * good, so nothing comes back when that changes.
+   * good, so nothing comes back when that changes. After a release, a visit opens nothing either,
+   * but its page can still ask what came of it.
    */
   private LinkConditions conditions(Connection connection, Link link) throws SQLException {
     var conditions = LinkConditions.of(connection, gate, link, clock.instant());
-    if (conditions.state().isOver() || conditions.practice() == null) {
+    if (conditions.practice() == null
+        || conditions.state().isOver() && !ReleaseNews.isReleased(connection, links, link)) {
       LinkVisits.endAll(connection, link);
     }
     return conditions;

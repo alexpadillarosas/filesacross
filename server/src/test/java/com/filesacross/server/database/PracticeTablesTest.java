@@ -68,6 +68,7 @@ class PracticeTablesTest {
             .formatted(both.one().id()));
     for (var practice : List.of(both.one(), both.other())) {
       practices.confirmAddress(practice, practice.directoryEntry());
+      practices.addReceipt(practice);
     }
   }
 
@@ -521,7 +522,8 @@ class PracticeTablesTest {
           'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED', 'FILES_REFUSED', 'FILES_LEFT_OUT',
           'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED',
           'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
-          'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED']) type\
+          'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
+          'RECEIPT_NOT_DELIVERED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -824,12 +826,19 @@ class PracticeTablesTest {
                 + " found_kind text, found_reason text, found_started_at timestamp with time zone,"
                 + " found_started_by uuid, found_ended_at timestamp with time zone,"
                 + " found_ended_by uuid)",
+            // Only about a file of the practice in whose transaction it is called.
+            "core.note_file_alert(uuid,text) -> void",
             // It says only whether an alert is due, and writes that it was made.
             "core.note_scan_alert(text,uuid,timestamp with time zone) -> boolean",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
             // Which addresses nobody can take any more, and not whose they are.
             "core.taken_addresses(text[]) -> TABLE(found_address text)",
+            // Only how many files it is about.
+            "core.tell_file_alerts(text,uuid,timestamp with time zone) -> bigint",
+            // Only how many wait too long, as above.
+            "transfers.count_late_releases(timestamp with time zone)"
+                + " -> TABLE(found_kind text, found_count bigint)",
             // A number without any name. The program tells nobody.
             "transfers.count_reminders(text,timestamp with time zone) -> bigint",
             "transfers.entries_on_hold(timestamp with time zone) -> TABLE(found_entry_id uuid)",
@@ -843,6 +852,8 @@ class PracticeTablesTest {
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_practices_to_move(uuid) -> TABLE(found_practice_id uuid)",
+            "transfers.find_releasable_deliveries(timestamp with time zone,uuid)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_requests_to_remind(text[],date[],integer[],integer,"
                 + "timestamp with time zone,uuid[],integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -933,11 +944,13 @@ class PracticeTablesTest {
             "transfers.check_note_deletion()",
             "transfers.check_signed_recipient()",
             "transfers.check_status()",
+            "transfers.check_whole_release()",
             "transfers.has_report(text,text)",
             "transfers.keep_ended_call()",
             "transfers.keep_never_left()",
             "transfers.keep_sending()",
             "transfers.keep_signed()",
+            "transfers.looks_ready(uuid)",
             "transfers.may_be_forgotten(uuid)",
             "transfers.note_status()",
             "transfers.renew_address_mark()",
@@ -979,8 +992,8 @@ class PracticeTablesTest {
             "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
             "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"
-                + " id next_check next_try practice_id removing_since scan_asked_at scan_tries state"
-                + " stored_name subject_id taken_until",
+                + " id next_check next_try original_gone_at passed_at practice_id removing_since"
+                + " scan_asked_at scan_tries state stored_name subject_id taken_until",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.outside_counter SELECT line_id",
@@ -1006,8 +1019,9 @@ class PracticeTablesTest {
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
-            "transfers.delivery SELECT answered_at delay_told_at id practice_id question_told_at request_id round"
-                + " sent_at state",
+            "transfers.delivery SELECT answered_at copy_next_at copy_until copying_since delay_told_at"
+                + " id practice_id question_told_at released_at request_id round sent_at state"
+                + " trying trying_since",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
@@ -1053,6 +1067,31 @@ class PracticeTablesTest {
     }
     assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("true");
     assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("false");
+  }
+
+  /** And nobody else takes away what the Super Admin wasn't told yet. */
+  @Test
+  void onlyThePlatformTellsWhatWasNotedAboutAFile() {
+    var file = both.one().upload();
+    var note = "SELECT core.note_file_alert('%s', 'RECORD_MISSING')::text".formatted(file);
+    // No practice notes anything about a file of another one.
+    for (var scope :
+        List.of(PracticeScope.NONE, PracticeScope.PLATFORM, PracticeScope.of(both.other().id()))) {
+      rowsAs(transactions, scope, note);
+    }
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.file_alert")).containsExactly("0");
+    rowsAs(transactions, PracticeScope.of(both.one().id()), note);
+    rowsAs(transactions, PracticeScope.of(both.one().id()), note);
+    assertThat(helper.asAdministrator("SELECT file_id || ' ' || kind FROM core.file_alert"))
+        .containsExactly(file + " RECORD_MISSING");
+    var tell = "SELECT core.tell_file_alerts('RECORD_MISSING', gen_random_uuid(), now())::text";
+    for (var scope : List.of(PracticeScope.NONE, PracticeScope.of(both.one().id()))) {
+      assertThatThrownBy(() -> rowsAs(transactions, scope, tell))
+          .hasStackTraceContaining("Only the platform alerts itself");
+    }
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, tell)).containsExactly("1");
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, tell)).containsExactly("0");
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.file_alert")).containsExactly("0");
   }
 
   /** The two rules about checks see only what whoever asks can see. */
@@ -1174,6 +1213,8 @@ class PracticeTablesTest {
             "DELETE FROM core.incoming_file WHERE practice_id",
             "DELETE FROM core.upload_start WHERE practice_id",
             "DELETE FROM core.refused_file WHERE practice_id",
+            "DELETE FROM transfers.receipt WHERE practice_id",
+            "DELETE FROM core.invitation_answer WHERE practice_id",
             "DELETE FROM transfers.delivery WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signer_check WHERE practice_id",

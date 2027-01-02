@@ -38,6 +38,8 @@ final class PracticeTables {
    *       only. The application has no right to it
    *   <li>scan_alert: when the Super Admin was told last that files wait too long, without a word
    *       about whose. The application has no right to it
+   *   <li>file_alert: the IDs of files about which the Super Admin must still be told, without a
+   *       word about whose. The application has no right to it
    * </ul>
    */
   static final Set<String> SHARED =
@@ -54,7 +56,8 @@ final class PracticeTables {
           "transfers.past_hold",
           "transfers.stopped_mailbox",
           "transfers.renewed_mark",
-          "core.scan_alert");
+          "core.scan_alert",
+          "core.file_alert");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -144,8 +147,8 @@ final class PracticeTables {
    *       nobody may see through a second door
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
-   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE: about the Records that somebody sent for a
-   *       Request
+   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE:
+   *       about the Records that somebody sent for a Request
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -175,7 +178,9 @@ final class PracticeTables {
           "CHECK_DELAYED_FOR_PRACTICE",
           "FORM_TO_SIGN",
           "LINK_ENDS_SOON",
-          "FILES_GONE");
+          "FILES_GONE",
+          "SENDING_RECEIPT",
+          "SENDING_RECEIPT_INCOMPLETE");
 
   /**
    * Those that stay closed then. Each needs a reason:
@@ -192,6 +197,7 @@ final class PracticeTables {
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
    *   <li>outside_entry: which Requests ended
+   *   <li>invitation_answer: the address of another business, and it is about no practice
    * </ul>
    */
   static final Set<String> CLOSED_WHILE_HELPING =
@@ -210,12 +216,14 @@ final class PracticeTables {
           "core.incoming_part",
           "core.upload_start",
           "core.refused_file",
+          "core.invitation_answer",
           "transfers.address_change",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.delivery",
           "transfers.file_confirmation",
           "transfers.patient_check",
+          "transfers.receipt",
           "transfers.request",
           "transfers.request_answer",
           "transfers.request_opening",
@@ -260,7 +268,12 @@ final class PracticeTables {
    *   <li>incoming_file.subject_id, upload_start.subject_id, refused_file.subject_id: as
    *       stored_file.subject_id
    *   <li>refused_file.replaced_by: the file that was added in its place. That one can go first
+   *   <li>invitation_answer.subject_id: as stored_file.subject_id
+   *   <li>delivery.copy_run: made by chance for one run of the job that copies its files
    *   <li>incoming_file.stored_name: as stored_file.stored_name
+   *   <li>file_alert.file_id: an exchanged file is refused, and its row goes about an hour later,
+   *       but the Super Admin must hear of it all the same. The email that tells it deletes the row
+   *       here: at once, or a day after the last one of its kind at the latest
    *   <li>upload_start.press, delivery.press, delivery.presses: made by the browser for one file,
    *       and for sending all
    *   <li>file_confirmation.file_id: of another module, and the file can go long before what was
@@ -295,9 +308,12 @@ final class PracticeTables {
           "core.email_wording.made_by",
           "core.stored_file.subject_id",
           "core.stored_file.stored_name",
+          "core.invitation_answer.subject_id",
+          "transfers.delivery.copy_run",
           "transfers.delivery.presses",
           "core.incoming_file.subject_id",
           "core.incoming_file.stored_name",
+          "core.file_alert.file_id",
           "core.upload_start.subject_id",
           "core.upload_start.press",
           "core.refused_file.subject_id",

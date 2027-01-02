@@ -540,6 +540,78 @@ class RequestEmailTest {
     assertThat(kept).isNotEmpty().allMatch(standard.body()::contains);
   }
 
+  private static Letter receipt(Template template, String practice, String business) {
+    return Wordings.example(
+        template,
+        Map.of(
+            Field.BUSINESS_NAME,
+            business,
+            Field.PRACTICE_NAME,
+            practice,
+            Field.PHONE,
+            "(02) 5550 1199",
+            Field.REFERENCE,
+            "7KQ-4TX",
+            Field.SENT_AT,
+            "5 January 2027, 10:07 am Australian Eastern Daylight Time",
+            Field.NUMBER_OF_FILES,
+            "3"),
+        RequestEmails.WORDS.text(template));
+  }
+
+  @Test
+  void theReceiptReadsAsAgreed() {
+    var whole =
+        receipt(Template.SENDING_RECEIPT, "Invented Harbour Practice", "Invented Hill Clinic");
+    assertThat(whole.subject()).isEqualTo("Receipt for 7KQ-4TX");
+    assertThat(whole.body())
+        .isEqualTo(
+            """
+            Invented Hill Clinic sent files to Invented Harbour Practice for the request \
+            7KQ-4TX on 5 January 2027, 10:07 am Australian Eastern Daylight Time. Invented Harbour Practice has \
+            received them.
+
+            Files: 3
+
+            Keep this email as your receipt. You don't need to do anything. Questions? Phone \
+            Invented Harbour Practice: (02) 5550 1199.\
+            """);
+    var incomplete =
+        receipt(
+            Template.SENDING_RECEIPT_INCOMPLETE,
+            "Invented Harbour Practice",
+            "Invented Hill Clinic");
+    assertThat(incomplete.subject()).isEqualTo(whole.subject());
+    assertThat(incomplete.body())
+        .isEqualTo(
+            whole
+                .body()
+                .replace(
+                    "Files: 3\n\n",
+                    "Files: 3\n\nAt least one file was left out. Invented Harbour Practice knows"
+                        + " this.\n\n"));
+  }
+
+  /** It has no link at all, sells nothing, and asks for nothing. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"SENDING_RECEIPT", "SENDING_RECEIPT_INCOMPLETE"})
+  void theReceiptHasNoLinkAndSellsNothing(Template template) {
+    for (var typed :
+        List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
+      var letter = receipt(template, typed, typed);
+      var all = letter.subject() + "\n" + letter.body();
+      assertThat(LINK_LIKE.matcher(all).find()).isFalse();
+      assertThat(all)
+          .doesNotContain("**", "{", "#")
+          .doesNotContainIgnoringCase("FilesAcross")
+          .doesNotContainIgnoringCase("free")
+          .doesNotContainIgnoringCase("try ")
+          .doesNotContainIgnoringCase("patient");
+    }
+  }
+
   /** What the page says about it: "emailed" only when the provider had it and it didn't return. */
   @ParameterizedTest
   @EnumSource(EmailState.class)

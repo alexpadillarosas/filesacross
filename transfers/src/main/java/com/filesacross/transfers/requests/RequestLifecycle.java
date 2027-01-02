@@ -342,8 +342,14 @@ public class RequestLifecycle {
       fileNotices.removeWaiting(connection, request, reason);
     }
     if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
-      endLink(connection, request);
+      endLink(connection, request, false);
       // Of an address that was replaced it stays right: the Request ends on the same day.
+      Outbox.remove(connection, Outbox.Subject.endingLink(request));
+    } else if (to == Status.RECEIVED) {
+      // Also after files were left out. The story with the missing file (4.13) decides here when
+      // the link goes on instead.
+      endLink(connection, request, true);
+      // It says that the link is about to end without anything having arrived.
       Outbox.remove(connection, Outbox.Subject.endingLink(request));
     } else {
       if (to == Status.BEING_CHECKED
@@ -407,13 +413,21 @@ public class RequestLifecycle {
    * that hasn't left would bring a dead link. Each sending makes a new one, after what was there
    * ended here. A pause and a chosen day belong to the link, so they end too, and nothing in the
    * History says it apart.
+   *
+   * @param keepsVisits whether a browser that has it open can still hear what came of it, and
+   *     nothing else: see {@link ReleaseNews}
    */
-  private void endLink(Connection connection, UUID request) throws SQLException {
+  private void endLink(Connection connection, UUID request, boolean keepsVisits)
+      throws SQLException {
     // Before it ends, because afterwards nobody finds it. Whoever makes another one holds the pack.
     var current = links.current(connection, request);
     if (current.isPresent()) {
       var link = links.hold(connection, current.get().id()).orElseThrow();
-      LinkVisits.endAll(connection, link);
+      if (keepsVisits) {
+        LinkVisits.forgetBrowsers(connection, link);
+      } else {
+        LinkVisits.endAll(connection, link);
+      }
       codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
     }
     links.endFor(connection, request);
@@ -490,7 +504,7 @@ public class RequestLifecycle {
       return;
     }
     if (now == AddressNote.REPLACED) {
-      endLink(connection, request);
+      endLink(connection, request, false);
     }
     try (var change =
         connection.prepareStatement(
@@ -1463,10 +1477,10 @@ public class RequestLifecycle {
   /**
    * @param sendBy null until the pack was signed
    */
-  private record Held(
-      Status status, OffsetDateTime since, ClosedReason reason, OffsetDateTime sendBy) {}
+  record Held(Status status, OffsetDateTime since, ClosedReason reason, OffsetDateTime sendBy) {}
 
-  private static Held hold(Connection connection, UUID request) throws SQLException {
+  /** Whoever changes one holds its pack before. It stays as it is until the transaction ends. */
+  static Held hold(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """

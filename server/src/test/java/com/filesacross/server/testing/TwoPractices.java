@@ -578,6 +578,16 @@ public class TwoPractices {
         practice.id());
     run(
         """
+        INSERT INTO core.invitation_answer (id, subject_id, wording, language, address, said_at,
+          practice_id)
+        VALUES (gen_random_uuid(), ?, 'Invented question?', 'en-AU', ?, ?, ?)\
+        """,
+        practice.delivery(),
+        remember("invited-" + practice.id() + "@old.example"),
+        now,
+        practice.id());
+    run(
+        """
         INSERT INTO transfers.file_confirmation (id, request_id, file_id, compared, name, said_at,
           practice_id)
         VALUES (gen_random_uuid(), ?, ?, 'NOT_READABLE', ?, ?, ?)\
@@ -1042,6 +1052,7 @@ public class TwoPractices {
     helper.asAdministrator("DELETE FROM transfers.signed_recipient");
     // The Patient will sign alone. A test that needs somebody else says so.
     helper.asAdministrator("UPDATE transfers.signing_pack SET someone_else_signs = false");
+    helper.asAdministrator("TRUNCATE transfers.receipt, core.invitation_answer");
     helper.asAdministrator("DELETE FROM core.stored_file");
     // So nothing was sent either, and nobody sent anything back.
     helper.asAdministrator(
@@ -1237,6 +1248,23 @@ public class TwoPractices {
         now.plus(Duration.ofHours(8)),
         person.id());
     return token;
+  }
+
+  /**
+   * For tests that need a row in every table. What was added is still a draft, and the end of a
+   * Request deletes that, which nobody can once it has a receipt.
+   */
+  public void addReceipt(Practice practice) {
+    run(
+        """
+        INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at,
+          practice_id)
+        SELECT gen_random_uuid(), ?, ?, 'SENDING', file_id, signed_at, practice_id
+        FROM transfers.signed_form WHERE pack_id = ?\
+        """,
+        practice.request(),
+        practice.delivery(),
+        practice.signingPack());
   }
 
   /** Only what the gate reads, so no time gets longer. The button does more: see SuspensionTest. */

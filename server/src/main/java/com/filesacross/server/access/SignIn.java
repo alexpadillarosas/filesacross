@@ -42,7 +42,13 @@ public enum SignIn {
    * Nobody signs in: a public page that the path names as {@link AccessFilter#PAGE}, and that is
    * open in the browser with its own cookie, see {@link PageCookies}.
    */
-  PAGE_VISITOR;
+  PAGE_VISITOR,
+  /**
+   * Nobody signs in: such a link that has ended since, because the practice got what was sent with
+   * it, in a browser whose visit would still go on. The endpoint looks for it itself, and gives
+   * everybody else the answer of a link that doesn't exist.
+   */
+  RELEASED_LINK_VISITOR;
 
   /** Whether {@link TokenCookie#VISITOR} counts, and not the session of a person. */
   boolean isOfVisitors() {

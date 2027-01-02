@@ -26,6 +26,7 @@ import java.util.UUID;
  * @param sending what sending it needs, or null when it can't be sent now
  * @param sent what became of it since it was sent, or null when it never was
  * @param checked what is known of the files while they are checked, or null
+ * @param received what the practice got, while nobody has done anything with it, or null
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -54,6 +55,7 @@ public record OpenedRequest(
     Sending sending,
     Sent sent,
     Checked checked,
+    Received received,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -112,6 +114,13 @@ public record OpenedRequest(
    * @param told what became of the email that asks, or null as long as none was due
    */
   public record Checked(Instant sentAt, int questions, EndNotices.Told told) {}
+
+  /**
+   * @param files how many
+   * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
+   *     missing
+   */
+  public record Received(Instant at, int files, SortedMap<RefusedWhy, Integer> leftOut) {}
 
   /**
    * @param reasons how many files for each one, of all that were sent. Never a name

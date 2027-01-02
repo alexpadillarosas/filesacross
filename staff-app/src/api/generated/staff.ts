@@ -2529,7 +2529,7 @@ export interface components {
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
         FinishNewAppRequest: {
             code: string;
         };
@@ -2988,6 +2988,7 @@ export interface components {
             sending?: components["schemas"]["RequestSending"];
             sent?: components["schemas"]["SentRequest"];
             checked?: components["schemas"]["CheckedFiles"];
+            received?: components["schemas"]["ReceivedFiles"];
             notAccepted?: components["schemas"]["NotAcceptedFiles"];
             deleted?: components["schemas"]["DeletedFiles"];
             takenBack?: components["schemas"]["ReturnedWhy"];
@@ -3340,6 +3341,12 @@ export interface components {
             code: string;
             proposal?: string;
         };
+        ReceivedFiles: {
+            at: components["schemas"]["Instant"];
+            /** Format: int32 */
+            files: number;
+            leftOut: components["schemas"]["RefusedCount"][];
+        };
         RecordedCheck: {
             kind: components["schemas"]["PracticeCheck"];
             by: string;
@@ -3386,7 +3393,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -3421,6 +3428,8 @@ export interface components {
             reminder?: number;
             earlierSending: boolean;
             emailProblem?: components["schemas"]["FormEmailProblem"];
+            /** Format: int32 */
+            leftOut?: number;
         };
         RequestLimitProblem: {
             type: string;
@@ -3862,7 +3871,7 @@ export interface components {
         /** @enum {string} */
         Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER";
         /** @enum {string} */
-        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN";
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN";
         ThisComputer: {
             remembered: boolean;
             possible: boolean;

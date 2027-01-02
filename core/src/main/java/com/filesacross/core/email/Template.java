@@ -112,7 +112,14 @@ public enum Template {
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
-  /** The same for the practice that waits for the files. */
+  /**
+   * To the same business, once the practice has all that it sent. It is the receipt, so it says
+   * everything that counts, and has no link. It names neither a file nor whoever sent them.
+   */
+  SENDING_RECEIPT(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
+  /** The same when its sender left files out. Two, because the words have no conditions. */
+  SENDING_RECEIPT_INCOMPLETE(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
+  /** The same as CHECK_DELAYED for the practice that waits for the files. */
   CHECK_DELAYED_FOR_PRACTICE(
       Audience.REPLY_INBOX, Action.EMAIL_ABOUT_UPLOADS, EnumSet.of(Field.REFERENCE)),
   /**
@@ -187,6 +194,16 @@ public enum Template {
     this.secret = secrets.isEmpty() ? null : secrets.getFirst();
   }
 
+  private static Set<Field> receiptFields() {
+    return EnumSet.of(
+        Field.BUSINESS_NAME,
+        Field.PRACTICE_NAME,
+        Field.PHONE,
+        Field.REFERENCE,
+        Field.SENT_AT,
+        Field.NUMBER_OF_FILES);
+  }
+
   public Audience audience() {
     return audience;
   }
@@ -205,6 +222,8 @@ public enum Template {
           FILES_DELETED,
           FILES_GONE,
           CHECK_DELAYED,
+          SENDING_RECEIPT,
+          SENDING_RECEIPT_INCOMPLETE,
           FORM_TO_SIGN ->
           true;
       default -> false;

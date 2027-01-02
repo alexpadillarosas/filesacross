@@ -513,7 +513,9 @@ class EmailWorkerTest {
           FILES_NOT_ACCEPTED,
           FILES_DELETED,
           FILES_GONE,
-          CHECK_DELAYED -> {
+          CHECK_DELAYED,
+          SENDING_RECEIPT,
+          SENDING_RECEIPT_INCOMPLETE -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");

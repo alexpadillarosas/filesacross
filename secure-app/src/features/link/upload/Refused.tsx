@@ -31,6 +31,9 @@ export function reasonOf(
   if (inner || isXml(name)) {
     return t('upload.refused.PASSWORD_INSIDE');
   }
+  if (!name) {
+    return t('upload.refused.PASSWORD_UNKNOWN');
+  }
   return t(isPdf(name) ? 'upload.refused.PASSWORD_PDF' : 'upload.refused.PASSWORD_ZIP');
 }
 

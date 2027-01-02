@@ -40,7 +40,7 @@ class TemplateTest {
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
-          + "|FORM_TO_SIGN|FILES_GONE";
+          + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -283,7 +283,9 @@ class TemplateTest {
             Field.SO_FAR,
             Field.UPLOAD_LINK,
             Field.CODE,
-            Field.MINUTES);
+            Field.MINUTES,
+            Field.SENT_AT,
+            Field.NUMBER_OF_FILES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(
@@ -296,7 +298,9 @@ class TemplateTest {
             Template.FILES_NOT_ACCEPTED,
             Template.FILES_DELETED,
             Template.FILES_GONE,
-            Template.CHECK_DELAYED);
+            Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE);
   }
 
   /** The address can be a wrong one, so there is no field for whom the form is about. */
@@ -588,6 +592,8 @@ class TemplateTest {
                     || template == Template.CHECK_DELAYED
                     || template == Template.CHECK_DELAYED_FOR_PRACTICE
                     || template == Template.FORM_TO_SIGN
+                    || template == Template.SENDING_RECEIPT
+                    || template == Template.SENDING_RECEIPT_INCOMPLETE
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

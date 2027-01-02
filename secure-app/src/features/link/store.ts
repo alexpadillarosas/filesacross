@@ -18,10 +18,12 @@ import {
   type AnswerResult,
 } from '../../api/answers';
 import { TooManyCalls } from '../../api/calls';
+import { wereFilesReleased, type Released } from '../../api/releases';
 import { chooseReminder, type ChosenReminder, type WrongReminderDay } from '../../api/reminders';
 import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { saveFile } from '../../shared/saveFile';
+import { missingOf, receivedOf, recordOf, type Missing, type SentRecord } from './upload/record';
 import { createUploads, type UploadStore } from './upload/uploads';
 import { forgetLink, keepLink, partOf, takeLink } from './address';
 
@@ -42,6 +44,22 @@ export type LinkPlace =
   | { at: 'not-left' }
   /** With an answer that ended the link. Nothing here says whom it is about. */
   | { at: 'answered'; kind: AnswerKind; practice: SentRequest['practice'] }
+  /**
+   * The practice has what was sent, and that ended the link.
+   *
+   * @param missing with a name only where the page knows it
+   * @param sent what only the page knows that sent it. It goes when the time of the visit is over,
+   *     and when the page is left or loaded again
+   */
+  | {
+      at: 'received';
+      practice: SentRequest['practice'];
+      missing: Missing[];
+      sent?: {
+        record: SentRecord | undefined;
+        invitation: { link: string; address: string } | undefined;
+      };
+    }
   /** What the server says about the link, before a code or after it. */
   | { at: 'shown'; link: ShownLink; isTyping: boolean };
 
@@ -436,6 +454,8 @@ export function createLink() {
     }
     go({ at: 'opening' });
     const mine = round;
+    // Somebody asked again meanwhile, or the page is gone. Asked anew after every answer.
+    const isOver = () => mine !== round || isStopped;
     const asked = moment();
     const hasToken = token !== undefined;
     const work =
@@ -445,7 +465,30 @@ export function createLink() {
           ? resumeLink(link, reopens)
           : undefined;
     const answer = work ? await work.catch(() => undefined) : ({ result: 'refused' } as const);
-    if (mine !== round || isStopped) {
+    if (isOver()) {
+      return;
+    }
+    if (answer?.result === 'shown' && answer.link.state === 'ENDED' && answer.link.practice) {
+      // Perhaps because the practice has the files. Only a browser that had it open hears that.
+      const news = await wereFilesReleased(answer.link.link).catch(() => undefined);
+      if (isOver()) {
+        return;
+      }
+      if (!news?.released) {
+        if (news) {
+          show(answer.link, asked, false);
+        } else {
+          go({ at: 'not-opened' });
+        }
+        return;
+      }
+      link = answer.link.link;
+      keepLink(link);
+      go({
+        at: 'received',
+        practice: answer.link.practice,
+        missing: missingOf(news.leftOut, []),
+      });
       return;
     }
     if (answer?.result === 'shown') {
@@ -617,15 +660,101 @@ export function createLink() {
   function closed() {
     if (left() < NEARLY) {
       go({ at: 'timed-out' });
+      return;
+    }
+    const { request, uploads } = view;
+    const record =
+      uploads && typeof request !== 'string' && recordOf(uploads.now(), request.patient?.name);
+    if (record && link !== undefined && typeof request !== 'string') {
+      void askAfter(link, record, request.practice);
     } else {
-      // Something happened to the link, or somebody closed it in another window. The server says what
-      // the link shows now, and opens nothing.
-      void open(false);
+      whyClosed();
+    }
+  }
+
+  /**
+   * Something happened to the link, or somebody closed it in another window. The server says what
+   * the link shows now, and opens nothing.
+   */
+  const whyClosed = () => void open(false);
+
+  /**
+   * Files were sent, and now the link is closed. That is so once the practice has them, and then
+   * this page says it. Until the server answers, it stays as it is, and asks again each time later.
+   */
+  async function askAfter(
+    of: string,
+    record: SentRecord,
+    practice: SentRequest['practice'],
+    pause = PAUSE,
+  ) {
+    const mine = begin();
+    const before = reading;
+    const answer = await wereFilesReleased(of).catch((e: unknown) =>
+      e instanceof TooManyCalls ? e.wait : undefined,
+    );
+    // Whoever left the page or closed it meanwhile wants to see no names any more.
+    if (mine !== round || before !== reading || isStopped) {
+      return;
+    }
+    if (typeof answer === 'object') {
+      if (answer.released) {
+        received(of, record, practice, answer);
+      } else {
+        whyClosed();
+      }
+      return;
+    }
+    set({ unreachable: answer === undefined });
+    next = setTimeout(
+      () => void askAfter(of, record, practice, Math.min(pause * 2, LONGEST_PAUSE)),
+      answer ?? pause,
+    );
+  }
+
+  function received(
+    of: string,
+    record: SentRecord,
+    practice: SentRequest['practice'],
+    released: Released,
+  ) {
+    const { address } = released;
+    const sent = receivedOf(record, released);
+    const until = times;
+    go({
+      at: 'received',
+      practice,
+      missing: missingOf(released.leftOut, sent ? sent.leftOut : []),
+      sent: {
+        record: sent,
+        invitation: address ? { link: of, address } : undefined,
+      },
+    });
+    // The names stay no longer than on every other page, also when nobody is there.
+    times = until;
+  }
+
+  /** That the practice has the files stays on the page, without a name or the address. */
+  function forgetReceived() {
+    const { place } = view;
+    if (place.at === 'received') {
+      const missing = missingOf(
+        place.missing.map(({ why }) => why),
+        [],
+      );
+      times = undefined;
+      set({ place: { at: 'received', practice: place.practice, missing } });
     }
   }
 
   function tick() {
     if (!times) {
+      return;
+    }
+    if (view.place.at === 'received') {
+      if (left() <= 0) {
+        forgetReceived();
+      }
       return;
     }
     if (left() <= 0) {
@@ -667,6 +796,7 @@ export function createLink() {
    */
   function onHide() {
     dropRequest();
+    forgetReceived();
     set({
       request: 'loading',
       formAgain: undefined,
@@ -678,7 +808,7 @@ export function createLink() {
 
   /** The Back button can bring a whole page back as it was. What was closed there stays closed. */
   function onShow(event: PageTransitionEvent) {
-    const isClosed = ['timed-out', 'closed', 'left', 'not-left', 'answered'].includes(
+    const isClosed = ['timed-out', 'closed', 'left', 'not-left', 'answered', 'received'].includes(
       view.place.at,
     );
     if (event.persisted && !isClosed) {

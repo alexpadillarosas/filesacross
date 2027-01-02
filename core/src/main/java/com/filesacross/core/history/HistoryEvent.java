@@ -350,6 +350,13 @@ public enum HistoryEvent {
   SENT_FILE_REMOVED,
   /** Their checks take long, and both sides were told. Once for each time that they were sent. */
   CHECK_DELAYED,
+  /**
+   * By the server: all that was sent together passed its checks, and the practice has it. How many
+   * files is a detail, and how many were left out the number.
+   */
+  FILES_RECEIVED,
+  /** The email with the receipt for that never arrived. Nothing else changes because of it. */
+  RECEIPT_NOT_DELIVERED,
   /** By the person. It doesn't count before its first use. Its subject is the person, as below. */
   PASSKEY_ADDED,
   /** The first sign-in with it. From now on it counts. */

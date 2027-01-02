@@ -59,6 +59,7 @@ public final class EndpointRegistry {
           "abn",
           "address",
           "body",
+          "answer",
           "appointment",
           "approved",
           "attestation",
@@ -153,6 +154,7 @@ public final class EndpointRegistry {
           "value",
           "version",
           "withdrawnBy",
+          "wording",
           "words",
           "statuses",
           "rank",
@@ -675,6 +677,11 @@ public final class EndpointRegistry {
               SignIn.NONE,
               200,
               new Id("press", practice -> UUID.randomUUID())),
+          // It says "no" to everybody whose browser didn't have this link open. The second one
+          // misses its body. That neither says anything about the link of somebody else is in
+          // ReleaseNewsTest.
+          link("POST", "/released", SignIn.RELEASED_LINK_VISITOR, 200),
+          link("POST", "/invitation", SignIn.RELEASED_LINK_VISITOR, 400),
           // A Reference is no ID, and that nobody hears whose it is, is in ReferenceTest. The body
           // misses it. A press only counts, and nothing else has its ID.
           entry(
@@ -844,7 +851,9 @@ public final class EndpointRegistry {
         "/api/visitor/links/{link}" + path,
         signIn,
         List.of(),
-        signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
+        signIn == SignIn.NONE || signIn == SignIn.RELEASED_LINK_VISITOR
+            ? Work.NOT_OF_A_PRACTICE
+            : Work.SHOWN_TO_VISITORS,
         new Names(ids, answer));
   }
 

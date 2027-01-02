@@ -53,6 +53,8 @@ public class Outbox {
       GONE_FILES(Template.FILES_GONE, "about_id"),
       DELAYED_CHECK(Template.CHECK_DELAYED, "about_id"),
       DELAYED_CHECK_FOR_PRACTICE(Template.CHECK_DELAYED_FOR_PRACTICE, "about_id"),
+      SENT_FILES(Template.SENDING_RECEIPT, "about_id"),
+      SENT_FILES_INCOMPLETE(Template.SENDING_RECEIPT_INCOMPLETE, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
       WAITING_CHANGE(Template.CHANGE_WAITS, "about_id"),
       CHANGE_FOR_SUPER_ADMIN(Template.CHANGE_WAITS_FOR_SUPER_ADMIN, "about_id"),
@@ -150,6 +152,16 @@ public class Outbox {
     /** The same for the practice. */
     public static Subject delayedCheckForPractice(UUID id) {
       return new Subject(Kind.DELAYED_CHECK_FOR_PRACTICE, id);
+    }
+
+    /**
+     * Files that somebody sent for a request at one time, and that the practice has now. Not the
+     * request itself: each time has its own email.
+     *
+     * @param isComplete whether nothing was left out
+     */
+    public static Subject sentFiles(UUID id, boolean isComplete) {
+      return new Subject(isComplete ? Kind.SENT_FILES : Kind.SENT_FILES_INCOMPLETE, id);
     }
 
     /** One time that a practice was suspended. */

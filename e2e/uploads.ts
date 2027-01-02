@@ -134,6 +134,26 @@ export function emailLeft(practice: string, { request, grant }: Sent) {
   );
 }
 
+/**
+ * From now on the server doesn't release what was added so far, so that a test can still do something
+ * with it after it was sent. Otherwise that takes half a minute at most. It is as if another server
+ * copied the files at this moment.
+ */
+export function holdRelease(practice: string) {
+  inDatabase(
+    'UPDATE transfers.delivery SET copying_since = now(), copy_run = gen_random_uuid(),' +
+      ` copy_until = now() + interval '1 hour'` +
+      ` WHERE practice_id = '${practice}' AND released_at IS NULL`,
+  );
+}
+
+export function letRelease(practice: string) {
+  inDatabase(
+    'UPDATE transfers.delivery SET copying_since = NULL, copy_run = NULL, copy_until = NULL' +
+      ` WHERE practice_id = '${practice}' AND released_at IS NULL`,
+  );
+}
+
 export async function codeFor({ address }: Sent, before = 'none'): Promise<string> {
   const known = `${before.slice(0, 3)} ${before.slice(3)}`;
   const pattern = new RegExp(`^Your code is (?!${known})(\\d{3} \\d{3})$`, 'm');

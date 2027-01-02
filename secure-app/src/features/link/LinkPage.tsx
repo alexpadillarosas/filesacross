@@ -8,6 +8,7 @@ import { Warning } from '../../shared/Warning';
 import { TYPE_REFERENCE } from './address';
 import { EnterCode } from './EnterCode';
 import { RequestPage } from './RequestPage';
+import { Received } from './upload/Received';
 import { SendingProblem } from './SendingProblem';
 import { createLink, type LinkStore, type LinkView } from './store';
 
@@ -67,6 +68,15 @@ export function LinkPage() {
         </Page>
       );
     }
+    case 'received':
+      return (
+        <Received
+          practice={place.practice}
+          record={place.sent?.record}
+          missing={place.missing}
+          invitation={place.sent?.invitation}
+        />
+      );
     case 'closed':
       return (
         <Page title={t('link.timedOut.title')}>

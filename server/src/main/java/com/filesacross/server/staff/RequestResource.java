@@ -542,6 +542,7 @@ public class RequestResource {
    * @param reminder which one with the same link it is about. As above
    * @param earlierSending whether it is about the email of a sending that wasn't the last one then
    * @param emailProblem what went wrong with the email with the form, or null
+   * @param leftOut how many files were left out of what the practice got, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -576,7 +577,8 @@ public class RequestResource {
       List<PackPart> changed,
       Integer reminder,
       boolean earlierSending,
-      FormEmailProblem emailProblem) {
+      FormEmailProblem emailProblem,
+      Integer leftOut) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -615,7 +617,8 @@ public class RequestResource {
           entry.changed(),
           entry.reminder(),
           entry.isEarlierSending(),
-          entry.emailProblem());
+          entry.emailProblem(),
+          entry.leftOut());
     }
   }
 
@@ -866,6 +869,25 @@ public class RequestResource {
   }
 
   /**
+   * The practice has what the Old Practice sent. Nothing opens the files yet.
+   *
+   * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
+   *     missing. Never the name of a file
+   */
+  @Schema(
+      name = "ReceivedFiles",
+      requiredProperties = {"at", "files", "leftOut"})
+  public record ReceivedAnswer(Instant at, int files, List<RefusedCountAnswer> leftOut) {
+
+    static ReceivedAnswer of(OpenedRequest.Received received) {
+      return received == null
+          ? null
+          : new ReceivedAnswer(
+              received.at(), received.files(), RefusedCountAnswer.of(received.leftOut()));
+    }
+  }
+
+  /**
    * None of the files that the Old Practice sent was accepted, so it must send others.
    *
    * @param reasons never the name of a file
@@ -991,6 +1013,7 @@ public class RequestResource {
    * @param sending left out when it can't be sent now
    * @param sent left out when it was never sent
    * @param checked left out unless files are being checked
+   * @param received left out unless the practice has files that nobody has done anything with
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
    * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
@@ -1068,6 +1091,7 @@ public class RequestResource {
       SendingAnswer sending,
       SentAnswer sent,
       CheckedAnswer checked,
+      ReceivedAnswer received,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
       ReturnedWhy takenBack,
@@ -1124,6 +1148,7 @@ public class RequestResource {
           SendingAnswer.of(opened.sending()),
           SentAnswer.of(opened.sent()),
           CheckedAnswer.of(opened.checked()),
+          ReceivedAnswer.of(opened.received()),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
           opened.takenBack(),

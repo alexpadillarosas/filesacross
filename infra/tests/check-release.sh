@@ -131,7 +131,8 @@ printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
   EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
-  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming SCAN_RESULTS=invented-scans >"$work/settings"
+  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming \
+  RECORDS_ADDRESS=http://127.0.0.1:4566/invented-records SCAN_RESULTS=invented-scans >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -174,6 +175,7 @@ part_1() {
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
+    /etc/systemd/system/filesacross-records.socket /etc/systemd/system/filesacross-records@1.service \
     /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
     /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
     /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
@@ -986,6 +988,52 @@ END
       grep -E 'invented-upload|invented-incoming|X-Amz|invented-role-token|Invented.pdf'\""
   check_not "nor is a file in the log of its helper" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t upload-one | grep '$file'"
+
+  say "" "The release of files"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-records.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-records/' /tmp/ask-files.py >"$work/ask-records.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-records.py' <"$work/ask-records.py"
+  record_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-records.py; }
+  local sent=0190c1a0-0000-7000-8000-0000000000f6
+  has_copy() { box test -e "/run/invented/records/$sent"; }
+  box mkdir -p -m 1777 /run/invented/incoming /run/invented/records
+  box sh -c "printf Invented >/run/invented/incoming/$sent"
+  check "a file is copied with the keys of the server's own role" \
+    test "$(echo "copy $sent invented 8" | record_one)" = ok
+  check "whole" test "$(box cat "/run/invented/records/$sent")" = Invented
+  check "the server hears that it is there" test "$(echo "find $sent" | record_one)" = "found 8"
+  check "it is deleted" test "$(echo "remove $sent" | record_one)" = ok
+  check_not "and gone" has_copy
+  check "which it hears, too" test "$(echo "find $sent" | record_one)" = missing
+  check "nothing to delete is as good" test "$(echo "remove $sent" | record_one)" = ok
+  check "another file than the scanned one isn't copied" \
+    test "$(echo "copy $sent another 8" | record_one)" = changed
+  check_not "and leaves nothing" has_copy
+  check "one that is gone is missing" \
+    test "$(echo "copy ${sent%6}7 invented 8" | record_one)" = missing
+  box touch /run/invented/copy-breaks
+  check "a copy that breaks after the store said that all is well has failed" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  box rm /run/invented/copy-breaks
+  box touch /run/invented/copy-slow
+  check "a slow one is waited for" test "$(echo "copy $sent invented 8" | record_one)" = ok
+  box rm /run/invented/copy-slow
+  check "it refuses to read a file" test "$(echo "read $sent" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never an exchanged file" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  check "nor a missing one" test "$(echo "find $sent" | record_one)" = failed
+  check "nor a deleted one" test "$(echo "remove $sent" | record_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t record-one | grep -q "Amazon S3 refused: 403 AccessDenied"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|invented-incoming|X-Amz|invented-role-token'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t record-one | grep '$sent'"
+  box rm -f "/run/invented/incoming/$sent" "/run/invented/records/$sent"
 
   say "" "The check of files"
   check "only the server can ask for it" box sh -c \
