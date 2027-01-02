@@ -224,7 +224,7 @@ public class PatientMessages implements ModuleEmails {
     var telling =
         facts == null ? PersonTelling.NOBODY : tellingOf(connection, facts, message).telling();
     var isNews = telling == PersonTelling.EMAIL || telling == PersonTelling.CALL;
-    endWaiting(connection, request, other -> isNews || !PatientNews.canBeTrue(other, to, reason));
+    endWaiting(connection, request, other -> !PatientNews.canBeTrue(other, to, reason));
     if (telling == PersonTelling.CALL) {
       calls.add(connection, request, message);
     } else if (telling == PersonTelling.EMAIL) {
@@ -485,7 +485,8 @@ public class PatientMessages implements ModuleEmails {
     var message = messageOf(email.template());
     var status = RequestRows.statusOf(connection, email.subject());
     var reason = RequestRows.closedReasonOf(connection, email.subject());
-    if (!isNewest(connection, email, status, reason)) {
+    if (!PatientNews.canBeTrue(message, status, reason)
+        || !isNewest(connection, email, status, reason)) {
       return Validity.NO;
     }
     var request = Outbox.stateOf(connection, Subject.request(email.subject())).orElse(null);
