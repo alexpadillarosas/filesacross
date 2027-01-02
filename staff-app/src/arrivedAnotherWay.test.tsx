@@ -202,7 +202,7 @@ describe('the question', () => {
   });
 
   it.each(['refused', 'toSend'] as const)('knows at %s that the link has stopped', async (now) => {
-    await openQuestion({ arriving: { telling: 'EMAIL' } }, now);
+    await openQuestion({ arriving: { telling: 'EMAIL', earlier: null, heldUntil: null } }, now);
     await choose('USB');
     expect(text()).toContain(`${USB}send the Request again first.`);
     expect(text()).toContain('The link of Harbour Medical has stopped already.');
@@ -283,7 +283,7 @@ describe('the question', () => {
       `we don't send another one. Please phone them: ${PHONE}.`,
     ],
   ] as const)('at %s with %s and %s says who hears of it', async (now, telling, earlier, says) => {
-    await openQuestion({ arriving: { telling, ...(earlier && { earlier }) } }, now);
+    await openQuestion({ arriving: { telling, earlier: earlier ?? null, heldUntil: null } }, now);
     expect(text()).toContain(says);
     expect(text()).not.toContain('We email Harbour Medical that');
   });
@@ -311,6 +311,12 @@ describe('what it is once it is recorded', () => {
     expect(headings()).toContain(TITLE);
     expect(text()).toContain(says);
     expect(text()).not.toContain('the record arrived another way');
+  });
+
+  it('names nobody when the server knows no name', async () => {
+    await open(arrived({ by: null }), 'complete');
+    expect(text()).toContain('It was recorded on 24 December 2026');
+    expect(text()).not.toMatch(/recorded it|null|undefined/);
   });
 
   it.each([
@@ -363,7 +369,7 @@ describe('what it is once it is recorded', () => {
 });
 
 describe('while the practice has files that nobody has confirmed', () => {
-  const held = { arriving: { telling: 'EMAIL', heldUntil: '2027-01-20' } };
+  const held = { arriving: { telling: 'EMAIL', earlier: null, heldUntil: '2027-01-20' } };
   const LINK = 'Until then, the link of Harbour Medical stays open.';
   const MAY = 'Harbour Medical may still get reminders.';
   const PAUSE = 'You can pause the reminders on this page.';
@@ -495,7 +501,7 @@ describe('after an answer', () => {
   it('shows the day after files have stood in the way', async () => {
     await openQuestion();
     answers[ARRIVE] = problem(409, 'files-held');
-    later('sent', { arriving: { telling: 'EMAIL', heldUntil: '2027-01-20' } });
+    later('sent', { arriving: { telling: 'EMAIL', earlier: null, heldUntil: '2027-01-20' } });
     await record();
     expect(alerts()).toBe(
       'Nothing was changed, because your practice still has files that nobody has confirmed.',

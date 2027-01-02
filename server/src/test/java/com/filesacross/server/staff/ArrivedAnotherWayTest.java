@@ -478,6 +478,7 @@ class ArrivedAnotherWayTest {
     assertThat(all.status()).isEqualTo("READY_TO_SEND");
     // Nobody has told the Old Practice that the time was over.
     assertThat(all.page().getString("arriving.telling")).isEqualTo("EMAIL");
+    clock.forward(Duration.ofSeconds(1));
     assertDone(arrive("USB"));
     assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
     assertOpensNothing(all.opened(), "STOPPED");
@@ -841,6 +842,7 @@ class ArrivedAnotherWayTest {
     all.setStatus("SENT");
     assertThat(all.page().getString("status")).isEqualTo("SENT");
     var old = toStop(what);
+    all.setStatus("OPENED");
     clock.forward(Duration.ofMinutes(1));
     all.opened()
         .post("/answer", Map.of("kind", "CANNOT_SEND", "press", UUID.randomUUID()))
@@ -1092,7 +1094,8 @@ class ArrivedAnotherWayTest {
     assertThat(page.getString("history.find { it.to == 'COMPLETE' }.route")).isNull();
     assertThat(page.getList("history.route").stream().filter(route -> route != null))
         .isEqualTo(List.of("USB", "PAPER"));
-    assertOpensNothing(third, "ENDED");
+    assertRefused(third.post("/request", null), 401, "not-signed-in");
+    third.reopen().then().body("state", equalTo("ENDED")).body("visit", nullValue());
     assertThat(arrival()).isEqualTo("USB f");
     assertThat(numbers.of(all.practice().id()).values()).containsExactly(1L, 0L, 0L, 0L);
     assertThat(leaving()).noneMatch(email -> email.subject().contains("nothing more"));
@@ -1307,8 +1310,10 @@ class ArrivedAnotherWayTest {
   @Test
   void withoutNewRequestsAndWithoutACheckItStillCounts() {
     practices.switchOff(all.practice());
-    all.withoutInbox();
+    // Nobody has checked these yet, so the email says what was checked last.
+    helper.asAdministrator("UPDATE core.practice SET name = 'Another Name', phone = '0255509999'");
     assertDone(arrive("PAPER"));
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
   }
 
   // As a whole or not at all

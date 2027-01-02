@@ -131,6 +131,9 @@ export const ROUND = {
   ],
 };
 
+/** As the server says it: null for what isn't there. */
+const arriving = { telling: 'EMAIL', earlier: null, heldUntil: null };
+
 /** Each with other actions. The names say what somebody can do there. */
 export const SITUATIONS = {
   toSign: {
@@ -154,13 +157,13 @@ export const SITUATIONS = {
       pending: { by: 'Lee Clinic', address: sending.address, millisecondsLeft: 60_000 },
     },
   },
-  sent: { status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+  sent: { status: 'SENT', patientCheck, sent, arriving },
   pausable: {
-    ...{ status: 'SENT', patientCheck, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'SENT', patientCheck, arriving },
     sent: { ...sent, reminders: { ...reminders, nextOn: '2026-12-29' } },
   },
   paused: {
-    ...{ status: 'OPENED', patientCheck, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'OPENED', patientCheck, arriving },
     sent: {
       ...sent,
       reminders: {
@@ -174,12 +177,12 @@ export const SITUATIONS = {
       status: 'OPENED',
       patientCheck,
       sent: { ...sent, lockedAt: AT },
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     waiting: toPhone('LOCKED'),
   },
   extendable: {
-    ...{ status: 'OPENED', patientCheck, sent, linkTime, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'OPENED', patientCheck, sent, linkTime, arriving },
     waiting: {
       ...{ ...waiting, needsAction: true },
       reasons: [{ reason: 'LINK_ENDS', day: '2026-12-27' }],
@@ -191,24 +194,24 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     waiting: toPhone('CANNOT_UPLOAD'),
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
   },
   refused: {
-    ...{ status: 'REFUSED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'REFUSED', patientCheck, sent, arriving },
     waiting: toPhone('REFUSED'),
     answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
   },
   toSendAgain: {
-    ...{ status: 'SENT', patientCheck, sending, arriving: { telling: 'PHONE' } },
+    ...{ status: 'SENT', patientCheck, sending, arriving: { ...arriving, telling: 'PHONE' } },
     sent: { ...sent, addressNews: 'REPLACED' },
     waiting: toPhone('ADDRESS_REPLACED'),
   },
   /** Somebody must phone whoever signed, and can't email them. */
   tellSigner: {
-    ...{ status: 'SENT', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+    ...{ status: 'SENT', patientCheck, sent, arriving },
     waiting: {
       ...waiting,
       needsAction: true,
@@ -221,7 +224,7 @@ export const SITUATIONS = {
       ],
     },
   },
-  arriving: { status: 'BEING_CHECKED', patientCheck, sent, arriving: { telling: 'EMAIL' } },
+  arriving: { status: 'BEING_CHECKED', patientCheck, sent, arriving },
   arrived: {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     received: { at: AT, files: 2, leftOut: [] },
@@ -276,7 +279,7 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     resume: { until: '2027-01-20T13:30:00Z', link: 'ON_HOLD' },
   },
@@ -286,7 +289,7 @@ export const SITUATIONS = {
       patientCheck,
       sent,
       answers: [answer],
-      arriving: { telling: 'EMAIL' },
+      arriving,
     },
     resume: { link: 'ENDED' },
   },
@@ -327,6 +330,8 @@ export const SITUATION_OF: Record<NonNullable<OpenedRequest['status']>, Situatio
 
 export const requestIn = (situation: Situation, more: object = {}) => ({
   ...base,
+  // As the server says it, and not left out.
+  ...{ arriving: null, otherArrival: null, told: null },
   ...SITUATIONS[situation],
   ...more,
 });
