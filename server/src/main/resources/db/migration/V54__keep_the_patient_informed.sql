@@ -1,10 +1,16 @@
 -- A Patient, or whoever signed, hears by email that a Request left, arrived, has a problem or was withdrawn (FR-24).
--- No new table and no new column: that it was sent stands in the History, and who must be phoned in the table of V51.
+-- No new table: what became of each stands in core.email, and who must be phoned in the table of V51.
+-- One new column. Once an email has left, its address is deleted. But a mark as spam must stop exactly that address,
+-- and nobody may hear the same twice there or more than ten times a day. So it keeps a keyed hash, from which nobody can
+-- find out the address, as form_spam_report does. It goes with the email, which goes with its Request.
 -- Going back to the release before is possible until the first such message was added. After that it isn't: that release
 -- knows neither these emails nor these entries of the History.
 
 -- The list of V50 each time, and the four.
 ALTER TABLE core.email
+  ADD COLUMN address_hash bytea CONSTRAINT email_address_hash_check CHECK (length(address_hash) = 32),
+  ADD CONSTRAINT email_address_hash_kind_check CHECK ((address_hash IS NOT NULL)
+    = (template IN ('PERSON_SENT', 'PERSON_ARRIVED', 'PERSON_PROBLEM', 'PERSON_WITHDRAWN'))),
   DROP CONSTRAINT email_template_check,
   ADD CONSTRAINT email_template_check CHECK (template IN ('INVITATION', 'REPLY_INBOX_CODE',
     'PRACTICE_CHANGED', 'SIGN_IN_RESET', 'COLLEAGUE_RESET', 'SUPER_ADMIN_RESET', 'PASSWORD_CHANGED',
@@ -55,6 +61,9 @@ ALTER TABLE core.email
     'SENDING_RECEIPT', 'SENDING_RECEIPT_INCOMPLETE', 'PAGE_FORM_SIGNED', 'DELIVERY_RECEIPT',
     'PERSON_SENT', 'PERSON_ARRIVED', 'PERSON_PROBLEM', 'PERSON_WITHDRAWN')
     OR closed_link IS NULL);
+
+-- How many went to one address in the last 24 hours. Each ID begins with the time.
+CREATE INDEX email_to_person ON core.email (practice_id, address_hash, id) WHERE address_hash IS NOT NULL;
 
 -- A Request that nobody signed can have been closed with such a message. Without these two, nothing of it could ever be
 -- deleted. The list of V51, and PERSON_EMAILED and PERSON_NOT_EMAILED.

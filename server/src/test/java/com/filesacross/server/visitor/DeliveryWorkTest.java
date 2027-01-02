@@ -1854,10 +1854,10 @@ class DeliveryWorkTest {
               connection, Actor.JOB, UUID.fromString(opened.request()), Status.CLOSED, reason);
           return null;
         });
-    // The one about late scans goes to us, and is about all files.
+    // The one about late scans goes to us, and is about all files. The Patient hears of the end.
     assertThat(waiting())
         .filteredOn(one -> !List.of("REQUEST_ENDED", "SCANS_LATE").contains(one))
-        .isEmpty();
+        .containsExactly(reason == ClosedReason.WITHDRAWN ? "PERSON_WITHDRAWN" : "PERSON_PROBLEM");
     assertThat(count("core.refused_file")).isEqualTo("0");
     var history = history();
     scans.runDue();
@@ -2119,7 +2119,10 @@ class DeliveryWorkTest {
     deliveries.runDue();
     close(ClosedReason.EXPIRED);
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    // Nothing for whoever began it. Only the Patient hears that there is a problem.
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
   }
 
   /** One that is only locked opens again, once somebody of the practice unlocks it. */

@@ -730,7 +730,8 @@ public class RequestResource {
   @Schema(
       name = "PersonTold",
       requiredProperties = {"telling", "reader"})
-  public record PersonToldAnswer(PatientMessages.Telling telling, PatientMessages.Reader reader) {
+  public record PersonToldAnswer(
+      PatientMessages.PersonTelling telling, PatientMessages.Reader reader) {
 
     static PersonToldAnswer of(PatientMessages.Told told) {
       return told == null ? null : new PersonToldAnswer(told.telling(), told.reader());

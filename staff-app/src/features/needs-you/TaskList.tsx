@@ -6,7 +6,7 @@ import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
 import { usePlaceText } from '../../shared/usePlaceText';
 import { useReasonText } from './useReasonText';
-import { useExpectedText, useWhom } from './useWhom';
+import { useExpectedText, useNumberText, useWhom } from './useWhom';
 
 interface TaskListProps {
   /** Of the list. */
@@ -39,6 +39,7 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const { why } = useReasonText();
   const placeText = usePlaceText();
   const expectedText = useExpectedText();
+  const numberText = useNumberText();
   const about = useId();
   const { step, call, reference, patient, entry, reasons, urgent, appointment } = task;
   const { callName, phone, signer, stillToSign } = task;
@@ -65,6 +66,9 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const number = () => {
     if (isToPatient && areHidden) {
       return undefined;
+    }
+    if (isToPatient) {
+      return numberText({ phone, signer, name: callName });
     }
     return phone ? groupPhone(phone) : t('needsYou.noNumber');
   };
@@ -98,8 +102,8 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
         {isToPatient && signer && callName && !areHidden && (
           <p className="wrap-anywhere">{t('needsYou.signedFor', { name: callName, patient })}</p>
         )}
-        {isToPatient && stillToSign && !areHidden && (
-          <p className="wrap-anywhere">{expectedText(phone, patient)}</p>
+        {isToPatient && stillToSign && (
+          <p className="wrap-anywhere">{expectedText(phone, areHidden ? undefined : patient)}</p>
         )}
         {call && <p className="font-semibold">{number()}</p>}
       </div>

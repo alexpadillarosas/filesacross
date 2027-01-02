@@ -512,7 +512,8 @@ public class TaskWays {
         kind);
   }
 
-  private void report(String message, EmailReports.Kind kind) {
+  /** The same about any email, by the ID that the provider gave it. */
+  public void report(String message, EmailReports.Kind kind) {
     var reports = new ArrayList<EmailReports.Report>();
     reports.add(new EmailReports.Report(message, kind, "receipt"));
     var given =
@@ -618,7 +619,7 @@ public class TaskWays {
             .formatted(clock.instant(), which.request(), count));
   }
 
-  /** As the story with the messages to Patients will do it. */
+  /** Somebody must phone, although an email could tell it. */
   public void tell(Sent which, PatientMessage about) {
     transactions.run(
         PracticeScope.of(which.practice().id()),

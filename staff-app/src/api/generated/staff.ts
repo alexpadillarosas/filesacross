@@ -3376,8 +3376,10 @@ export interface components {
             timesSent: number;
             resetNeedsCall: boolean;
         };
+        /** @enum {string} */
+        PersonTelling: "NOBODY" | "TOLD_BEFORE" | "EMAIL" | "CALL";
         PersonTold: {
-            telling: components["schemas"]["Telling"];
+            telling: components["schemas"]["PersonTelling"];
             reader: components["schemas"]["Reader"];
         };
         Practice: {
@@ -3608,7 +3610,7 @@ export interface components {
         RequestClosing: {
             status: components["schemas"]["Status"];
             since: components["schemas"]["Instant"];
-            telling: components["schemas"]["Telling1"];
+            telling: components["schemas"]["Telling"];
             pressedBy: string;
             choice?: components["schemas"]["CloseChoice"];
             note?: string;
@@ -3790,7 +3792,7 @@ export interface components {
             /** Format: int32 */
             keptDays: number;
             canWithdraw: boolean;
-            telling: components["schemas"]["Telling1"];
+            telling: components["schemas"]["Telling"];
             onWithdrawal?: components["schemas"]["PersonTold"];
             onClosing?: components["schemas"]["PersonTold"];
             reopening: components["schemas"]["Reopening"];
@@ -3814,7 +3816,7 @@ export interface components {
         RequestWithdrawal: {
             status: components["schemas"]["Status"];
             since: components["schemas"]["Instant"];
-            telling: components["schemas"]["Telling1"];
+            telling: components["schemas"]["Telling"];
             pressedBy: string;
         };
         ResetCallRequest: {
@@ -4167,9 +4169,7 @@ export interface components {
         /** @enum {string} */
         TeamRole: "PRACTICE_ADMIN" | "STAFF";
         /** @enum {string} */
-        Telling: "NOBODY" | "TOLD_BEFORE" | "EMAIL" | "CALL";
-        /** @enum {string} */
-        Telling1: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER" | "PHONE_NOT_TOLD";
+        Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER" | "PHONE_NOT_TOLD";
         /** @enum {string} */
         Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "PAGE_CODE" | "PAGE_FORM_SIGNED" | "DELIVERY_RECEIPT" | "DELIVERY_RECEIPT_COPY" | "FILES_DELETED_SOON" | "PERSON_SENT" | "PERSON_ARRIVED" | "PERSON_PROBLEM" | "PERSON_WITHDRAWN";
         ThisComputer: {

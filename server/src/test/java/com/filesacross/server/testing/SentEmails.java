@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** Reads what the shared recording sender wrote (Q-13). No test sends a real email. */
@@ -42,16 +43,31 @@ public final class SentEmails {
   }
 
   /**
-   * All but those that only tell a private person what became of a Request. They leave beside
-   * others, so whoever looks for a link or a code doesn't want them.
+   * @param isWanted asked with the ID that the outbox has of it
    */
-  public static List<Email> withoutNewsToPeople() {
-    return all().stream().filter(email -> !isNewsToPerson(email)).toList();
+  static List<Email> only(Predicate<String> isWanted) {
+    return files(FOLDER).stream()
+        .filter(file -> isWanted.test(idOf(file)))
+        .map(SentEmails::read)
+        .toList();
   }
 
-  /** All four have the same subject. */
-  public static boolean isNewsToPerson(Email email) {
-    return email.subject().startsWith("A message from ");
+  /** As if these had never been recorded. */
+  static void remove(Predicate<String> isMeant) {
+    for (var file : files(FOLDER)) {
+      if (isMeant.test(idOf(file))) {
+        try {
+          Files.delete(file);
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+    }
+  }
+
+  private static String idOf(Path file) {
+    var name = file.getFileName().toString();
+    return name.substring(0, name.length() - ".txt".length());
   }
 
   /** In no order. */

@@ -8,6 +8,7 @@ import com.filesacross.core.email.Field;
 import com.filesacross.core.email.Letter;
 import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
+import com.filesacross.core.email.Outbox.Ended;
 import com.filesacross.core.email.Outbox.Subject;
 import com.filesacross.core.email.Template;
 import com.filesacross.core.email.Wordings;
@@ -17,6 +18,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.identity.Identity;
+import com.filesacross.core.ids.Ids;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -32,7 +34,9 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Tells the Patient, or whoever signed, what became of a Request (FR-24): by email, or in a call
@@ -59,11 +63,8 @@ public class PatientMessages implements ModuleEmails {
 
   private static final Duration DAY = Duration.ofHours(24);
 
-  private static final List<HistoryEvent> EVENTS =
-      List.of(HistoryEvent.PERSON_EMAILED, HistoryEvent.PERSON_NOT_EMAILED);
-
   /** What happens when a Request changes. */
-  public enum Telling {
+  public enum PersonTelling {
     /** Something else tells them, or nothing does. */
     NOBODY,
     /** They heard the same already, so they don't hear it again. */
@@ -80,7 +81,7 @@ public class PatientMessages implements ModuleEmails {
     EXPECTED_SIGNER
   }
 
-  public record Told(Telling telling, Reader reader) {}
+  public record Told(PersonTelling telling, Reader reader) {}
 
   /** Why an email told nobody. The names are stored. */
   public enum NotTold {
@@ -96,20 +97,23 @@ public class PatientMessages implements ModuleEmails {
   /**
    * What is known of a Request and its form.
    *
-   * @param requests all of the same form, whatever their status
    * @param isOnlyOnPage whether it was signed on the public page and never sent
-   * @param entries about the messages of all these Requests, the oldest first
+   * @param signedAt when the form was signed, or null
+   * @param isSeveral whether the same form is for other Requests too, whatever became of them
+   * @param emails about all of these Requests, the oldest first
    * @param calls about this Request, also those that are done
+   * @param address of whoever is to hear of it, with each key. Empty without one
    */
   private record Facts(
       UUID request,
-      UUID pack,
-      List<UUID> requests,
       boolean isOnlyOnPage,
+      Instant signedAt,
+      boolean isSeveral,
       PatientContact.Found found,
       Identity practice,
-      List<History.Chosen> entries,
-      List<Call> calls) {
+      List<Outbox.ToPerson> emails,
+      List<Call> calls,
+      List<byte[]> address) {
 
     private Reader reader() {
       if (found.isSigner()) {
@@ -118,48 +122,78 @@ public class PatientMessages implements ModuleEmails {
       return found.isStillToSign() ? Reader.EXPECTED_SIGNER : Reader.PATIENT;
     }
 
+    private boolean isToAddress(Outbox.ToPerson email) {
+      return address.stream().anyMatch(one -> Arrays.equals(one, email.address()));
+    }
+
     /**
-     * When this person was told of it, or somebody had to phone. Of an email that told nobody, only
-     * the call counts that followed.
+     * Whether what was said at this moment was said to this kind of reader. Until somebody else
+     * signs, everything is for the Patient, or for whoever was going to sign.
      */
-    private List<Instant> toldAt(PatientMessage message) {
-      var emailed = new ArrayList<Instant>();
-      for (var entry : entries) {
-        if (!entry.subject().equals(request) || !message.name().equals(entry.choice())) {
-          continue;
-        }
-        if (entry.event() == HistoryEvent.PERSON_EMAILED) {
-          emailed.add(entry.at());
-        } else if (!NotTold.MARKED_AS_SPAM.name().equals(entry.reason()) && !emailed.isEmpty()) {
-          emailed.removeLast();
+    private boolean isSameReader(Instant at) {
+      return !found.isSigner() || signedAt == null || !at.isBefore(signedAt);
+    }
+
+    /** When this person was told of it at this address or on the phone. One that waits is now. */
+    private List<Instant> toldAt(PatientMessage message, Instant now) {
+      var told = new ArrayList<Instant>();
+      for (var email : emails) {
+        if (email.about().equals(request)
+            && email.template() == templateOf(message)
+            && found.contact() != null
+            && !found.isStillToSign()
+            && isToAddress(email)
+            && isSameReader(Ids.madeAt(email.id()))
+            && counts(email, message)) {
+          told.add(isWaiting(email) ? now : email.at());
         }
       }
-      calls.stream().filter(call -> call.about() == message).map(Call::at).forEach(emailed::add);
-      return emailed;
+      calls.stream()
+          .filter(call -> call.about() == message && call.doneAt() != null)
+          .filter(call -> isSameReader(call.madeAt()))
+          .map(Call::doneAt)
+          .forEach(told::add);
+      return told;
     }
 
-    private boolean isToldSince(PatientMessage message, Instant since, int times) {
-      return toldAt(message).stream().filter(at -> at.isAfter(since)).count() >= times;
+    /** Not when it told nobody, and not when a call took its place, because that counts itself. */
+    private boolean counts(Outbox.ToPerson email, PatientMessage message) {
+      return switch (email.state()) {
+        case NOT_SENT, TRYING_AGAIN, SENT, DELIVERED, DELAYED -> true;
+        case COMPLAINT -> !becameCall(email, message);
+        case FAILED -> email.canHaveArrived() && !becameCall(email, message);
+        case NOT_TRIED, RETURNED, NO_MAILBOX -> false;
+      };
     }
 
-    private boolean isToldEver(PatientMessage message) {
-      return !toldAt(message).isEmpty();
+    private boolean becameCall(Outbox.ToPerson email, PatientMessage message) {
+      return calls.stream()
+          .anyMatch(
+              call -> call.about() == message && !call.madeAt().isBefore(Ids.madeAt(email.id())));
     }
 
     private boolean isCallOpen(PatientMessage message) {
-      return calls.stream().anyMatch(call -> call.isOpen() && call.about() == message);
+      return calls.stream().anyMatch(call -> call.about() == message && call.doneAt() == null);
     }
 
-    /** One that came back for another Request of the same form went to the same person. */
+    /** One for another Request of the same form went to the same person. */
     private boolean hasOneComeBack() {
-      return entries.stream()
-          .anyMatch(entry ->
-              NotTold.CAME_BACK.name().equals(entry.reason())
-                  || NotTold.MARKED_AS_SPAM.name().equals(entry.reason()));
+      return emails.stream().anyMatch(email -> cameBack(email.state()) && isToAddress(email));
+    }
+
+    private static boolean cameBack(EmailState state) {
+      return state == EmailState.RETURNED || state == EmailState.NO_MAILBOX;
     }
   }
 
-  private record Call(PatientMessage about, Instant at, boolean isOpen) {}
+  private static boolean isWaiting(Outbox.ToPerson email) {
+    return email.state() == EmailState.NOT_SENT || email.state() == EmailState.TRYING_AGAIN;
+  }
+
+  /**
+   * @param doneAt when somebody had phoned, or null
+   */
+  private record Call(UUID id, PatientMessage about, Instant madeAt, Instant doneAt) {}
 
   private final Outbox outbox;
   private final PatientCalls calls;
@@ -177,60 +211,6 @@ public class PatientMessages implements ModuleEmails {
   }
 
   /**
-   * What the Patient hears of at all. Without a default, so that a new status or reason doesn't
-   * compile before somebody decides.
-   *
-   * @param reason for closing it, or null
-   * @return null when it is nothing
-   */
-  static PatientMessage dueFor(Status to, ClosedReason reason) {
-    return switch (to) {
-      case SENT -> PatientMessage.SENT;
-      case COMPLETE -> PatientMessage.ARRIVED;
-      case REFUSED -> PatientMessage.PROBLEM;
-      case CLOSED ->
-          switch (reason) {
-            case EXPIRED, NOT_SENT_IN_TIME, CLOSED_BY_STAFF -> PatientMessage.PROBLEM;
-            case WITHDRAWN -> PatientMessage.WITHDRAWN;
-            case NOT_SIGNED, NOT_OUR_PATIENT -> null;
-          };
-      case WAITING_FOR_SIGNATURE,
-          NEW_FROM_WEBSITE,
-          READY_TO_SEND,
-          OPENED,
-          CANNOT_UPLOAD,
-          BEING_CHECKED,
-          RECEIVED,
-          NOT_COLLECTED ->
-          null;
-    };
-  }
-
-  /**
-   * Whether it can still be right at this status. An email about it is removed otherwise.
-   *
-   * @param status null when only a later release knows it
-   */
-  private static boolean canBeTrue(PatientMessage message, Status status) {
-    return switch (message) {
-      case ARRIVED, WITHDRAWN -> true;
-      case PROBLEM -> status == Status.REFUSED || status == Status.CLOSED;
-      case SENT ->
-          status != null
-              && switch (status) {
-                case SENT, OPENED, CANNOT_UPLOAD, BEING_CHECKED, RECEIVED, NOT_COLLECTED -> true;
-                case WAITING_FOR_SIGNATURE,
-                    NEW_FROM_WEBSITE,
-                    READY_TO_SEND,
-                    REFUSED,
-                    COMPLETE,
-                    CLOSED ->
-                    false;
-              };
-    };
-  }
-
-  /**
    * In the transaction that changed the Request, which the caller holds with its pack. Only {@link
    * RequestLifecycle} calls it, once for each change.
    *
@@ -238,20 +218,32 @@ public class PatientMessages implements ModuleEmails {
    */
   void add(Connection connection, UUID request, Status to, ClosedReason reason)
       throws SQLException {
-    var message = dueFor(to, reason);
+    var message = PatientNews.dueFor(to, reason);
     var facts = message == null ? null : factsOf(connection, request);
-    var telling = facts == null ? Telling.NOBODY : tellingOf(connection, facts, message).telling();
-    var isNews = telling == Telling.EMAIL || telling == Telling.CALL;
-    for (var other : PatientMessage.values()) {
-      if ((isNews || !canBeTrue(other, to))
-          && outbox.endWaiting(connection, subjectOf(other, request))) {
-        recordNotTold(connection, request, other, NotTold.OVERTAKEN);
-      }
-    }
-    if (telling == Telling.CALL) {
+    var telling =
+        facts == null ? PersonTelling.NOBODY : tellingOf(connection, facts, message).telling();
+    var isNews = telling == PersonTelling.EMAIL || telling == PersonTelling.CALL;
+    endWaiting(connection, request, other -> isNews || !PatientNews.canBeTrue(other, to, reason));
+    if (telling == PersonTelling.CALL) {
       calls.add(connection, request, message);
-    } else if (telling == Telling.EMAIL) {
+    } else if (telling == PersonTelling.EMAIL) {
       email(connection, facts, message);
+    }
+  }
+
+  /** When a Request ends and nobody is to hear of it. As above. */
+  void dropWaiting(Connection connection, UUID request) throws SQLException {
+    endWaiting(connection, request, _ -> true);
+  }
+
+  private void endWaiting(Connection connection, UUID request, Predicate<PatientMessage> isOver)
+      throws SQLException {
+    for (var message : PatientMessage.values()) {
+      // Of one that can have arrived, nobody can say that it told nobody.
+      if (isOver.test(message)
+          && outbox.endWaiting(connection, subjectOf(message, request)) == Ended.NEVER_LEFT) {
+        recordNotTold(connection, request, message, NotTold.OVERTAKEN);
+      }
     }
   }
 
@@ -276,35 +268,42 @@ public class PatientMessages implements ModuleEmails {
       throws SQLException {
     var reader = facts.reader();
     if (message == PatientMessage.PROBLEM && facts.isOnlyOnPage()) {
-      // Staff haven't sent it, so the story of these forms (7.5) has words of its own for that.
-      return new Told(Telling.NOBODY, reader);
+      // However it ends. Staff haven't sent it, so the story of these forms (7.5) tells of every
+      // end but a withdrawal, in words of its own.
+      return new Told(PersonTelling.NOBODY, reader);
+    }
+    // While nobody has phoned, they don't know it yet. There is only one call about it, and never
+    // an email beside it.
+    if (facts.isCallOpen(message)) {
+      return new Told(PersonTelling.CALL, reader);
     }
     if (isToldBefore(connection, facts, message)) {
-      // While nobody has phoned, they don't know it yet. There is only one call about it.
-      return new Told(facts.isCallOpen(message) ? Telling.CALL : Telling.TOLD_BEFORE, reader);
+      return new Told(PersonTelling.TOLD_BEFORE, reader);
     }
-    var contact = facts.found().contact();
     var canBeEmailed =
         reader != Reader.EXPECTED_SIGNER
-            && contact != null
-            && contact.email() != null
+            && !facts.address().isEmpty()
             && facts.practice() != null
             && !facts.hasOneComeBack()
-            && !FormEmailRows.isRefused(connection, keys.hashesOfAddress(contact.email()));
-    return new Told(canBeEmailed ? Telling.EMAIL : Telling.CALL, reader);
+            && !FormEmailRows.isRefused(connection, facts.address())
+            && Outbox.countToPerson(connection, facts.address(), clock.instant().minus(DAY))
+                < FormEmails.MOST_TO_ONE_ADDRESS;
+    return new Told(canBeEmailed ? PersonTelling.EMAIL : PersonTelling.CALL, reader);
   }
 
   private boolean isToldBefore(Connection connection, Facts facts, PatientMessage message)
       throws SQLException {
+    var now = clock.instant();
     return switch (message) {
-      // Whoever knows that all has arrived needn't hear that it is asked for.
-      case SENT -> facts.isToldEver(message) || facts.isToldEver(PatientMessage.ARRIVED);
-      case ARRIVED -> facts.isToldEver(message);
+      // Whoever hears that all has arrived needn't hear that it was asked for.
+      case SENT ->
+          !facts.toldAt(message, now).isEmpty()
+              || !facts.toldAt(PatientMessage.ARRIVED, now).isEmpty()
+              || facts.isCallOpen(PatientMessage.ARRIVED);
+      case ARRIVED -> !facts.toldAt(message, now).isEmpty();
       case PROBLEM ->
-          facts.isToldSince(
-              message,
-              clock.instant().minus(DAY),
-              SettingValues.count(connection, Setting.PROBLEM_MESSAGES_PER_DAY));
+          facts.toldAt(message, now).stream().filter(at -> at.isAfter(now.minus(DAY))).count()
+              >= SettingValues.count(connection, Setting.PROBLEM_MESSAGES_PER_DAY);
       case WITHDRAWN -> false;
     };
   }
@@ -312,24 +311,13 @@ public class PatientMessages implements ModuleEmails {
   private void email(Connection connection, Facts facts, PatientMessage message)
       throws SQLException {
     var practice = facts.practice();
-    outbox.addFromPractice(
+    outbox.addToPerson(
         connection,
         subjectOf(message, facts.request()),
-        Wordings.letter(
-            connection,
-            templateOf(message),
-            Map.of(
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.WHICH,
-                facts.requests().size() > 1 ? ONE_OF_SEVERAL : ONLY_ONE),
-            WORDS),
+        letter(connection, facts, message),
         facts.found().contact().email(),
-        new Outbox.FromPractice(
-            new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
-            null),
+        facts.address().getFirst(),
+        new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
         clock
             .instant()
             .plus(message == PatientMessage.SENT ? UNTIL_IT_LEFT : EndNotices.LONGEST_WAIT));
@@ -342,6 +330,22 @@ public class PatientMessages implements ModuleEmails {
         Detail.of(
             Detail.Name.SIGNER,
             facts.found().isSigner() ? SignedBy.SOMEONE_ELSE : SignedBy.PATIENT));
+  }
+
+  /** Nothing of a practice that was checked can be missing, because the database refuses it. */
+  private static Letter letter(Connection connection, Facts facts, PatientMessage message)
+      throws SQLException {
+    return Wordings.letter(
+        connection,
+        templateOf(message),
+        Map.of(
+            Field.PRACTICE_NAME,
+            facts.practice().name(),
+            Field.PHONE,
+            FormWords.grouped(facts.practice().phone()),
+            Field.WHICH,
+            facts.isSeveral() ? ONE_OF_SEVERAL : ONLY_ONE),
+        WORDS);
   }
 
   private static Subject subjectOf(PatientMessage message, UUID request) {
@@ -369,31 +373,37 @@ public class PatientMessages implements ModuleEmails {
         .orElseThrow();
   }
 
-  private static Facts factsOf(Connection connection, UUID request) throws SQLException {
+  private Facts factsOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
             SELECT r.pack_id,
               ARRAY(SELECT o.id FROM transfers.request o WHERE o.pack_id = r.pack_id),
               r.sent_to IS NULL AND EXISTS (SELECT FROM transfers.signed_form f
-                WHERE f.pack_id = r.pack_id AND f.device = 'PUBLIC_PAGE')
-            FROM transfers.request r WHERE r.id = ?\
+                WHERE f.pack_id = r.pack_id AND f.device = 'PUBLIC_PAGE'), p.signed_at
+            FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+            WHERE r.id = ?\
             """)) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         answer.next();
         var pack = answer.getObject(1, UUID.class);
         var requests = List.of((UUID[]) answer.getArray(2).getArray());
+        var signedAt = answer.getObject(4, OffsetDateTime.class);
+        var found = PatientContact.ofAll(connection, List.of(pack)).get(pack);
         var checked = Identities.standing(connection).lastChecked();
         return new Facts(
             request,
-            pack,
-            requests,
             answer.getBoolean(3),
-            PatientContact.ofAll(connection, List.of(pack)).get(pack),
+            signedAt == null ? null : signedAt.toInstant(),
+            requests.size() > 1,
+            found,
             checked == null ? null : checked.identity(),
-            History.chosen(connection, requests, EVENTS),
-            callsOf(connection, request));
+            Outbox.toPersons(connection, requests),
+            callsOf(connection, request),
+            found.contact() == null || found.contact().email() == null
+                ? List.of()
+                : keys.hashesOfAddress(found.contact().email()));
       }
     }
   }
@@ -401,16 +411,18 @@ public class PatientMessages implements ModuleEmails {
   private static List<Call> callsOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT about, made_at, told_at IS NULL FROM transfers.patient_call WHERE request_id = ?")) {
+            "SELECT id, about, made_at, told_at FROM transfers.patient_call WHERE request_id = ?")) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         var found = new ArrayList<Call>();
         while (answer.next()) {
+          var doneAt = answer.getObject(4, OffsetDateTime.class);
           found.add(
               new Call(
-                  Known.of(PatientMessage.class, answer.getString(1)),
-                  answer.getObject(2, OffsetDateTime.class).toInstant(),
-                  answer.getBoolean(3)));
+                  answer.getObject(1, UUID.class),
+                  Known.of(PatientMessage.class, answer.getString(2)),
+                  answer.getObject(3, OffsetDateTime.class).toInstant(),
+                  doneAt == null ? null : doneAt.toInstant()));
         }
         return found;
       }
@@ -433,10 +445,19 @@ public class PatientMessages implements ModuleEmails {
         .anyMatch(message -> templateOf(message) == template);
   }
 
+  /** The phone number of now, because it can have waited for a long time. */
+  @Override
+  public Optional<Letter> wordsNow(Connection connection, Sent email) throws SQLException {
+    var facts = factsOf(connection, email.subject());
+    return facts.practice() == null
+        ? Optional.empty()
+        : Optional.of(letter(connection, facts, messageOf(email.template())));
+  }
+
   /**
    * Whether it is still news and still right. It also ends when the address isn't the one that it
-   * must go to any more, or has marked something as spam since. Then {@link #neverLeft} asks
-   * somebody to phone.
+   * must go to any more, when somebody else is going to sign now, or when that address has marked
+   * something as spam since. Then {@link #neverLeft} asks somebody to phone.
    */
   @Override
   public Validity validity(Connection connection, Sent email, String recipient)
@@ -446,63 +467,45 @@ public class PatientMessages implements ModuleEmails {
       return truth;
     }
     var pack = RequestRows.packOf(connection, email.subject()).orElseThrow();
-    var contact = PatientContact.ofAll(connection, List.of(pack)).get(pack).contact();
-    return contact != null
-            && recipient.equals(contact.email())
+    var found = PatientContact.ofAll(connection, List.of(pack)).get(pack);
+    return !found.isStillToSign()
+            && found.contact() != null
+            && recipient.equals(found.contact().email())
             && !FormEmailRows.isRefused(connection, keys.hashesOfAddress(recipient))
         ? Validity.YES
         : Validity.NO;
   }
 
-  /** Not yet only for one that waits for the email with the Request. */
+  /**
+   * Not yet, only for one that waits until the email with the Request has left. When that one came
+   * back or was removed, it waits for the next sending.
+   */
   private static Validity truthOf(Connection connection, Sent email) throws SQLException {
     var message = messageOf(email.template());
     var status = RequestRows.statusOf(connection, email.subject());
-    if (!canBeTrue(message, status) || !isNewest(connection, email)) {
+    var reason = RequestRows.closedReasonOf(connection, email.subject());
+    if (!PatientNews.canBeTrue(message, status, reason)
+        || !isNewest(connection, email, status, reason)) {
       return Validity.NO;
     }
-    if (message != PatientMessage.SENT || status != Status.SENT) {
-      return Validity.YES;
-    }
-    return Outbox.stateOf(connection, Subject.request(email.subject()))
-        .map(PatientMessages::hasLeft)
-        .orElse(Validity.NO);
+    var request = Outbox.stateOf(connection, Subject.request(email.subject())).orElse(null);
+    return PatientNews.isTrue(message, status, reason, request) ? Validity.YES : Validity.WAIT;
   }
 
-  private static Validity hasLeft(EmailState state) {
-    return switch (state) {
-      case NOT_SENT, TRYING_AGAIN -> Validity.WAIT;
-      case SENT, DELIVERED, DELAYED, COMPLAINT -> Validity.YES;
-      case NOT_TRIED, RETURNED, NO_MAILBOX, FAILED -> Validity.NO;
-    };
-  }
-
-  /** Whether nothing else was told about the same Request since, also in no call. */
-  private static boolean isNewest(Connection connection, Sent email) throws SQLException {
-    try (var question =
-        connection.prepareStatement(
-            """
-            SELECT NOT EXISTS (SELECT FROM core.email e
-                WHERE e.about_id = ? AND e.template = ANY (?) AND e.id > ?)
-              AND NOT EXISTS (SELECT FROM transfers.patient_call c
-                WHERE c.request_id = ? AND c.id > ?)\
-            """)) {
-      question.setObject(1, email.subject());
-      question.setArray(
-          2,
-          connection.createArrayOf(
-              "text",
-              Arrays.stream(PatientMessage.values())
-                  .map(message -> templateOf(message).name())
-                  .toArray()));
-      question.setObject(3, email.id());
-      question.setObject(4, email.subject());
-      question.setObject(5, email.id());
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        return answer.getBoolean(1);
-      }
-    }
+  /**
+   * Whether nothing else was told about the same Request since that is still true, also in no call.
+   * What never left told nobody.
+   */
+  private static boolean isNewest(
+      Connection connection, Sent email, Status status, ClosedReason reason) throws SQLException {
+    return Outbox.toPersons(connection, List.of(email.subject())).stream()
+            .filter(other -> other.id().compareTo(email.id()) > 0)
+            .filter(other -> other.state() != EmailState.FAILED)
+            .noneMatch(other -> PatientNews.canBeTrue(messageOf(other.template()), status, reason))
+        && callsOf(connection, email.subject()).stream()
+            .filter(call -> call.id().compareTo(email.id()) > 0)
+            .noneMatch(call ->
+                call.about() != null && PatientNews.canBeTrue(call.about(), status, reason));
   }
 
   /**
@@ -512,18 +515,29 @@ public class PatientMessages implements ModuleEmails {
   @Override
   public void neverLeft(Connection connection, Sent email) throws SQLException {
     var message = messageOf(email.template());
-    var isNews = truthOf(connection, email) != Validity.NO;
-    recordNotTold(
-        connection, email.subject(), message, isNews ? NotTold.NOT_DELIVERED : NotTold.OVERTAKEN);
-    if (isNews) {
+    if (truthOf(connection, email) != Validity.NO) {
+      recordNotTold(connection, email.subject(), message, NotTold.NOT_DELIVERED);
       calls.add(connection, email.subject(), message);
+    } else if (!rowOf(connection, email).canHaveArrived()) {
+      recordNotTold(connection, email.subject(), message, NotTold.OVERTAKEN);
     }
+  }
+
+  private static Outbox.ToPerson rowOf(Connection connection, Sent email) throws SQLException {
+    return Outbox.toPersons(connection, List.of(email.subject())).stream()
+        .filter(one -> one.id().equals(email.id()))
+        .findAny()
+        .orElseThrow();
   }
 
   /**
    * One that came back becomes a call when it is the newest about this Request and still right.
    * After a mark as spam, nothing is emailed to this address by this practice any more, and no form
    * either.
+   *
+   * <p>The row of the email is held before the Request here. Whoever deletes the Request for good
+   * holds them the other way round. Should both happen at once, the database stops one of them, and
+   * that one happens again later: the clean-up in an hour, the report when it is read again.
    */
   @Override
   public void reported(
@@ -533,12 +547,12 @@ public class PatientMessages implements ModuleEmails {
     if (!isSpam && (!EndNotices.isNotDelivered(kind) || EndNotices.isNotDelivered(before))) {
       return;
     }
-    // This email has left, so nobody who holds the Request waits for it.
     RequestLifecycle.hold(connection, email.subject());
     var message = messageOf(email.template());
     var isNews = truthOf(connection, email) != Validity.NO;
     if (isSpam) {
-      refuseAddress(connection, email.subject(), message);
+      // Exactly where it went, whatever address the form has by now.
+      FormEmailRows.refuse(connection, rowOf(connection, email).address(), clock.instant());
     }
     recordNotTold(
         connection,
@@ -551,20 +565,6 @@ public class PatientMessages implements ModuleEmails {
         });
     if (isNews) {
       calls.add(connection, email.subject(), message);
-    }
-  }
-
-  /** The outbox forgot where it went, but the History knows to whom. */
-  private void refuseAddress(Connection connection, UUID request, PatientMessage message)
-      throws SQLException {
-    var pack =
-        PackRows.read(connection, RequestRows.packOf(connection, request).orElseThrow())
-            .orElseThrow();
-    var isSigner = SignedBy.SOMEONE_ELSE.name().equals(readerOf(connection, request, message));
-    var address =
-        isSigner ? pack.signer() == null ? null : pack.signer().email() : pack.patient().email();
-    if (address != null) {
-      FormEmailRows.refuse(connection, keys.hashesOfAddress(address).getFirst(), clock.instant());
     }
   }
 
