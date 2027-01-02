@@ -917,7 +917,6 @@ for (const mode of MODES) {
       const link = await inEmailTo(sent.address, /^(http\S+\/upload#\S+)$/m);
       secret(link.split('#')[1] ?? '');
       await inEmailTo(sent.address, /(We need more files for our signed request)/);
-      await visitor.page.goto('about:blank');
       await enter(visitor.page, { ...sent, link });
       await expect(
         visitor.page.getByRole('heading', { level: 2, name: needs, exact: true }),

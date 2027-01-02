@@ -5,8 +5,8 @@ import com.filesacross.core.files.FileStore;
 import java.util.UUID;
 
 /**
- * Has the name of the one class that may write and read a file without the vault. It may do
- * nothing else with one.
+ * Has the name of the one class that may write and read a file without the vault. It may do nothing
+ * else with one.
  */
 public class LocalScanStore {
 

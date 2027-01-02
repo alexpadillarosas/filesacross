@@ -3,14 +3,15 @@
  * scan (Story 4.11). The stores run on this computer, and every check of the scan is a real one.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { expectAccessible } from './apps';
+import { expectAccessible, setting } from './apps';
 import { checkCompletely, newPerson, newPractice, newUploadLink, signInAs } from './people';
 import type { Person, Practice } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
-import { expectHeading, inDatabase, secret, STAFF } from './steps';
+import { expectHeading, fromDatabase, inDatabase, secret, STAFF } from './steps';
 import { enter, newReference, pdf, png, VISITOR, type Sent } from './uploads';
 
 const LOOK = 'Look at the scan first.';
@@ -83,6 +84,17 @@ async function choose(page: Page, name: string, path: string) {
   await (await chooser).setFiles(path);
 }
 
+/** The files in the store where scans arrive, by the names that they have there. */
+const inStore = () =>
+  execFileSync(
+    'docker',
+    [
+      ...['compose', '-p', setting('FILESACROSS_COMPOSE_PROJECT')],
+      ...['exec', '-T', 'store', 'ls', '/store/incoming'],
+    ],
+    { encoding: 'utf8' },
+  ).split('\n');
+
 const sumOf = (content: Buffer) => createHash('sha256').update(content).digest('hex');
 
 /** As somebody writes it beside a signature today. The practice is in Sydney. */
@@ -149,7 +161,7 @@ for (const mode of MODES) {
     test.setTimeout(240_000);
     const label = `${project.name} ${mode}`;
     const practice = newPractice(`Paper ${label} Clinic`);
-    checkCompletely(practice, newPerson(practice, `Ada ${label}`, 'PRACTICE_ADMIN'));
+    checkCompletely(practice, newPerson(practice, `Ria ${label}`, 'PRACTICE_ADMIN'));
     const staff = newPerson(practice, `Pam ${label}`, 'STAFF');
     const patient = `Written ${label}`;
     const names = [`Wallaroo ${label}`, `Quokka ${label}`] as const;
@@ -165,13 +177,16 @@ for (const mode of MODES) {
     const form = page.locator('main section').filter({
       has: page.getByRole('heading', { level: 2, name: 'Sign on paper' }),
     });
+    /** As the pages write a name within a sentence. */
+    const named = `\u2068${one.oldPractice}\u2069`;
     let version = '';
+    let arrived = '';
 
     await test.step('each Old Practice has a form of its own to print', async () => {
       await page.goto(`${STAFF}/requests/${one.request}`);
       await expect(
         page.getByText(
-          `Print the form, have it signed, and then attach a scan of it. It is only for ${one.oldPractice}.`,
+          `Print the form, have it signed, and then attach a scan of it. It is only for ${named}.`,
         ),
       ).toBeVisible();
       await expectScreen(page, 'Request', mode);
@@ -213,6 +228,11 @@ for (const mode of MODES) {
       await choose(page, 'Choose another file', scan);
       await expect(page.getByText(LOOK)).toBeVisible({ timeout: 60_000 });
       await expect(button(page, 'Save as the signed form')).toHaveCount(0);
+      arrived = fromDatabase(
+        'SELECT stored_name FROM core.incoming_file' +
+          ` WHERE subject_id = '${one.request}' AND state <> 'REMOVING'`,
+      );
+      expect(inStore()).toContain(arrived);
       if (kind === 'pdf') {
         const coming = page.waitForEvent('download');
         await button(page, 'Save and open the PDF').press('Enter');
@@ -243,11 +263,7 @@ for (const mode of MODES) {
       }
       await field(page, 'Version on the paper').fill(version);
       await field(page, 'Date beside the signature').fill('1/1/2020');
-      for (const tick of [
-        'I can read everything',
-        'It is signed',
-        `It is the form for ${one.oldPractice}`,
-      ]) {
+      for (const tick of ['I can read everything', 'It is signed', `It is the form for ${named}`]) {
         await page.getByRole('checkbox', { name: tick }).press('Space');
       }
       await button(page, 'Save as the signed form').press('Enter');
@@ -259,9 +275,7 @@ for (const mode of MODES) {
     await test.step('it is saved for this Old Practice only', async () => {
       await field(page, 'Date beside the signature').fill(today());
       await button(page, 'Save as the signed form').press('Enter');
-      const news = page.getByText(
-        new RegExp(`^The signed form for .?${one.oldPractice}.? is saved\\.`),
-      );
+      const news = page.getByText(new RegExp(`^The signed form for ${named} is saved\\.`));
       await expect(news).toBeFocused();
       await expect(news).toContainText('To sign for the others on a screen, show a new code');
       await expect(page.getByText('Ready to send', { exact: true }).first()).toBeVisible();
@@ -282,6 +296,11 @@ for (const mode of MODES) {
     });
     expect(mistakes).toEqual([]);
     await context.close();
+
+    await test.step('it is gone from where it arrived', async () => {
+      // The server looks for that every 30 seconds.
+      await expect.poll(inStore, { timeout: 90_000, intervals: [2_000] }).not.toContain(arrived);
+    });
 
     await test.step('the Old Practice sees it, and no hint at another one', async () => {
       inDatabase(
