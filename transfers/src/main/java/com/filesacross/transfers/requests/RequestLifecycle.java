@@ -1556,7 +1556,7 @@ public class RequestLifecycle {
     change(connection, actor, request, Status.READY_TO_SEND, null);
     // A form that is open names it.
     PackRows.raiseVersion(connection, pack);
-    outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
+    grants.endFor(connection, pack, Grants.EndReason.SIGNED_ON_PAPER, actor);
   }
 
   private static boolean isFrozen(Connection connection, UUID pack) throws SQLException {
