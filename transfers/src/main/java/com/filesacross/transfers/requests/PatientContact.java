@@ -61,7 +61,7 @@ public record PatientContact(String name, String email, String phone) {
             SELECT r.id, p.patient_name, p.patient_email, p.patient_phone,
               p.someone_else_signs AND (f.request_id IS NOT NULL OR p.signed_at IS NOT NULL)
                 OR s.pack_id IS NOT NULL AND f.request_id IS NULL,
-              CASE WHEN f.request_id IS NULL THEN s.name ELSE f.signer_name END,
+              s.name,
               CASE WHEN f.request_id IS NULL THEN s.email ELSE f.signer_email END,
               CASE WHEN f.request_id IS NULL THEN s.phone ELSE f.signer_phone END
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
