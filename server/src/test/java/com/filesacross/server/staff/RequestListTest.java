@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
 import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
@@ -315,6 +316,35 @@ class RequestListTest {
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("name", "suburb", "state")
         .containsEntry("suburb", "Invented Town");
+    assertThat(fieldsOf(RequestResource.ListedRequestAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "reference",
+            "patient",
+            "oldPractice",
+            "status",
+            "closedReason",
+            "since",
+            "days",
+            "appointment",
+            "aboutToLeave",
+            "emailState",
+            "locked",
+            "onHold",
+            "hasNotes",
+            "addressNews",
+            "toSendAgain",
+            "namedAs",
+            "rejected",
+            "twice",
+            "pausedUntil",
+            "askedOn",
+            "linkEndsOn",
+            "linkOver",
+            "callAgainOn",
+            "needsAction");
+    assertThat(fieldsOf(RequestResource.ListedOldPracticeAnswer.class))
+        .containsExactlyInAnyOrder("name", "suburb", "state");
     assertThat(withoutIds(answer.asString())).doesNotContain(EMAIL, "1970");
   }
 

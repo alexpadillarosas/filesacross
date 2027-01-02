@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
 import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -312,6 +313,19 @@ class OpenRequestsTest {
             "needsAction");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("id", "name", "suburb", "state");
+    assertThat(fieldsOf(RequestResource.OpenRequestAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "reference",
+            "patient",
+            "oldPractice",
+            "status",
+            "aboutToLeave",
+            "locked",
+            "onHold",
+            "needsAction");
+    assertThat(fieldsOf(RequestResource.OpenPlaceAnswer.class))
+        .containsExactlyInAnyOrder("id", "name", "suburb", "state", "typedIn");
     assertThat(withoutIds(answer.asString())).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");

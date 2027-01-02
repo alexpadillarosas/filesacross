@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.NoNulls.fieldsOf;
 import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -207,6 +208,19 @@ class DirectoryTest {
             "listing", "https://harbour.example/contact",
             "emailState", "NOT_CONFIRMED");
     assertThat(answer.jsonPath().getList("entries")).isEqualTo(List.of(entry));
+    // Nor can it ever say who added it.
+    assertThat(fieldsOf(DirectoryResource.OldPracticeAnswer.class))
+        .containsExactlyInAnyOrder(
+            "id",
+            "name",
+            "suburb",
+            "state",
+            "phone",
+            "listing",
+            "emailState",
+            "email",
+            "sameAs",
+            "rejected");
   }
 
   /** Digits are a part of a name too, and "and" is written in two ways. */

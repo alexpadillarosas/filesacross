@@ -5,9 +5,11 @@ import io.restassured.filter.FilterContext;
 import io.restassured.response.Response;
 import io.restassured.specification.FilterableRequestSpecification;
 import io.restassured.specification.FilterableResponseSpecification;
+import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -36,6 +38,14 @@ public final class NoNulls implements Filter {
       }
     }
     return answer;
+  }
+
+  /**
+   * Everything that an answer can have. What is empty is left out of it, so only this shows a field
+   * that somebody added.
+   */
+  public static List<String> fieldsOf(Class<? extends Record> answer) {
+    return Stream.of(answer.getRecordComponents()).map(RecordComponent::getName).toList();
   }
 
   /** Where they are. */
