@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Browser tests of the finished apps and the packaged server, with their own database and ports, so
 # they can run beside start.sh. Needs server/target/quarkus-app, or a copy named in $1.
+# GitHub runs it in parts at the same time, which together are all of it. FILESACROSS_BROWSER_PART says
+# which one: chrome, firefox, webkit or super-admin. Their lists of screens are checked together then.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 . scripts/lib.sh
@@ -75,18 +77,36 @@ done
 wait_for "$FILESACROSS_STAFF_ORIGIN/api/staff/status" 60
 wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 
+PART=${FILESACROSS_BROWSER_PART:-all}
+# $1: names of the parts that need this run, then its limit in minutes, and what Playwright gets
+run_for() {
+  case " all $1 " in *" $PART "*) ;; *) return 0 ;; esac
+  minutes=$2
+  shift 2
+  ran=yes
+  npx playwright test --global-timeout "$((minutes * 60000))" "$@" || result=1
+}
 # Several runs, each also when an earlier one failed. The first one makes the only Super Admin, whom
-# the third one needs. The fourth one ends that password, and the last one stops the database.
-# Their limits are 92 minutes together. The job on GitHub has more, or it would end before the traces
-# of a failure are kept.
+# the later ones need. "passkeys" ends that password, and the last one stops the database. Their
+# limits are 92 minutes together. The job on GitHub has more, or it would end before the traces of a
+# failure are kept.
 result=0
-npx playwright test --project running --global-timeout 1800000 || result=1
-npx playwright test --project firefox --project webkit --global-timeout 2400000 || result=1
-npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
-  --global-timeout 900000 || result=1
-npx playwright test --project passkeys --global-timeout 300000 || result=1
-npx playwright test --project outage --global-timeout 120000 || result=1
-node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
+ran=no
+run_for chrome 30 --project running
+# Alone it needs only the tests that make the Super Admin. The file comes first, because --project
+# takes every word after it.
+[ "$PART" = all ] || run_for super-admin 20 sign-in.spec.ts --project running
+if [ "$PART" = all ]; then
+  run_for all 40 --project firefox --project webkit
+else
+  run_for firefox 40 --project firefox
+  run_for webkit 40 --project webkit
+fi
+run_for super-admin 15 --project 'firefox afterwards' --project 'webkit afterwards'
+run_for chrome 5 --project passkeys
+run_for chrome 2 --project outage
+[ "$ran" = yes ] || fail "There is no part with the name $PART."
+if [ "$PART" = all ]; then node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1; fi
 # None of the secrets may be in the logs (Q-15). The second one has only the calls to our own server,
 # without what comes after "?" and with IDs replaced, so it says nothing about addresses of uploads.
 scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$OUTPUT/server.log" || result=1

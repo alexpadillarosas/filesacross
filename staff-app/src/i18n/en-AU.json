@@ -215,7 +215,8 @@
     "people": "People of {{name}}",
     "stops": "Suspend or stop {{name}}",
     "suspendedSince": "Suspended since {{moment}}",
-    "stoppedSince": "New requests stopped since {{moment}}"
+    "stoppedSince": "New requests stopped since {{moment}}",
+    "publicPage": "Public page of {{name}}"
   },
   "stops": {
     "title": "Suspend or stop a practice",
@@ -386,7 +387,8 @@
       "PALETTE": "Colours of your team's screens",
       "ROLE": "Role",
       "NUMBER_CALLED": "Number that was called",
-      "EMAIL": "Email address"
+      "EMAIL": "Email address",
+      "PUBLIC_PAGE_ADDRESS": "Address of the public page"
     },
     "called": "Number that was called: {{phone}}",
     "asRole": "Role: {{role}}",
@@ -407,8 +409,12 @@
       "PERSON_REMOVED": "Somebody was removed from the practice.",
       "SIGN_IN_RESET": "The sign-in was reset.",
       "RESET_LINK_SENT_AGAIN": "Another link to set up the sign-in was sent.",
-      "RESET_CALL_RECORDED": "A call to the practice before a reset was recorded."
-    }
+      "RESET_CALL_RECORDED": "A call to the practice before a reset was recorded.",
+      "PUBLIC_PAGE_SWITCHED_ON": "The public page was switched on.",
+      "PUBLIC_PAGE_SWITCHED_OFF": "The public page was switched off.",
+      "PUBLIC_PAGE_ADDRESS_ADDED": "Another address for the public page was added. The earlier ones still work."
+    },
+    "publicPage": "Address: {{address}}"
   },
   "newPractice": {
     "title": "Add a practice",
@@ -447,7 +453,8 @@
       "COLOUR": "colour",
       "STATE": "state or territory",
       "TIME_ZONE": "time zone",
-      "PALETTE": "the colours of its screens"
+      "PALETTE": "the colours of its screens",
+      "PUBLIC_PAGE_ADDRESS": "address of the public page"
     },
     "details": "What you check",
     "part": {
@@ -744,7 +751,8 @@
       "STATE": "State or territory",
       "TIME_ZONE": "Time zone",
       "COLOUR": "Colour",
-      "REPLY_INBOX": "Reply Inbox"
+      "REPLY_INBOX": "Reply Inbox",
+      "PUBLIC_PAGE": "Public page (optional)"
     },
     "partMissing": "Missing",
     "partDone": "Done",
@@ -869,7 +877,9 @@
       "COMPLAINT": "The email was marked as spam. No other code can be sent to this address, so use another one.",
       "FAILED": "The email couldn't be sent. Send another code.",
       "NOT_TRIED": "The email service didn't try to deliver this email. Check the address. If it is right, send another code, or use another address."
-    }
+    },
+    "partOptional": "Optional",
+    "partOn": "On"
   },
   "limits": {
     "title": "Times and limits",
@@ -996,7 +1006,6 @@
       "INVITATION": "Emails that were sent already still name the old time, even if their link ends sooner now.",
       "RESET_LINK": "Emails that were sent already still name the old time, even if their link ends sooner now.",
       "EMAILED_CODE": "Emails that were sent already still name the old time, even if their code ends sooner now.",
-      "UPLOAD_LINK": "Links that were sent already keep their end.",
       "REMEMBERED_BROWSER": "The privacy page and the security page of the website name the standard time. They don't change by themselves.",
       "UNSIGNED_REQUEST_KEPT": "Requests that are closed already keep the day of their deletion. The privacy page of the website names the standard time. It doesn't change by itself.",
       "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
@@ -1079,6 +1088,8 @@
       "TIME_TO_UNDO": "Time to undo sending",
       "SENDINGS_PER_DAY": "How often one Request can be sent within 24 hours",
       "UPLOAD_LINK": "How long the link for an Old Practice works",
+      "UPLOAD_LINK_EXTENSION": "How much time a press of \"Extend\" gives a link",
+      "UPLOAD_LINK_WARNING": "Warning before the link for an Old Practice ends",
       "REQUEST_WARNING": "Warning before a signed Request closes",
       "UNSIGNED_REQUEST_KEPT": "How long an unsigned Request stays after it closes",
       "PASSKEY_CHALLENGE": "Time to use a passkey",
@@ -1086,6 +1097,7 @@
       "NO_USB_STICKS": "Ask Old Practices not to post a USB stick",
       "OPEN_LIST_REFRESH": "How often the Map and the list look for changes",
       "NOTES_PER_DAY": "How many notes one Request can get within 24 hours",
+      "DOWNLOADS_PER_DAY": "How many downloads one Request can have within 24 hours",
       "UPLOAD_SIZE": "How much one Old Practice can send at once",
       "UPLOAD_FILES": "How many files one Old Practice can send at once",
       "UPLOAD_SIZE_PER_DAY": "How much can be uploaded for one Request within 24 hours",
@@ -1119,7 +1131,10 @@
       "QUESTION_EMAIL": "When an Old Practice is emailed about files that need its answer",
       "QUESTION_UNANSWERED": "How long an Old Practice can answer about its files",
       "SEARCHED_PAGES": "How many pages of a PDF are searched for the patient",
-      "SEARCHED_LETTERS": "How many letters on a page are searched for the patient"
+      "SEARCHED_LETTERS": "How many letters on a page are searched for the patient",
+      "PAGE_SEARCHES_PER_BROWSER": "Searches for an Old Practice on a public page by one browser within an hour",
+      "PAGE_SEARCHES_PER_NETWORK": "Searches for an Old Practice on public pages from one internet connection within an hour",
+      "PAGE_SEARCHES_PER_WIDE_NETWORK": "Searches for an Old Practice on public pages from neighbouring internet connections within an hour"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1168,6 +1183,8 @@
       "REQUEST_TO_SEND": "It starts with the signature. A signed Request that nobody has sent by then is closed.",
       "TIME_TO_UNDO": "After somebody presses \"Send\", the email waits this long, and they can still stop it.",
       "SENDINGS_PER_DAY": "Each press of \"Send\" counts, also when it is undone. Far more than anybody needs.",
+      "UPLOAD_LINK_EXTENSION": "The link for an Old Practice can be extended as often as somebody wants, up to the longest time that one link can work.",
+      "UPLOAD_LINK_WARNING": "An email goes to the Reply Inbox of the practice so long before the end, and the list shows the day from then on. It is the address that FilesAcross checked last, also when the practice has a newer one. When this is longer than half of the time of a link, the email goes halfway.",
       "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record. FilesAcross can set a shorter limit for all practices. A new link then works only until that limit.",
       "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end. It is the one that FilesAcross checked last, also when the practice has a newer one.",
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
@@ -1176,6 +1193,7 @@
       "NO_USB_STICKS": "When it is on, the email with the Request and its page say: \"Please don't post a USB stick. For security reasons we can't use them.\"",
       "OPEN_LIST_REFRESH": "While somebody has the open Requests on the screen, the page asks the server this often whether anything changed. A shorter time is more work for the server.",
       "NOTES_PER_DAY": "Notes that were deleted count too. Far more than anybody needs, so that no program can fill the page.",
+      "DOWNLOADS_PER_DAY": "Each press on \"Download\" counts once for each file, for all people of the practice together. One person can use half of them, so that the others still get the files. Far more than anybody needs, so it stops only programs.",
       "UPLOAD_SIZE": "All files together, for one Request.",
       "UPLOAD_FILES": "For one Request.",
       "UPLOAD_SIZE_PER_DAY": "The size of files that were removed counts too. After that, nothing more can be added until some hours later. What has arrived can still be sent.",
@@ -1209,7 +1227,10 @@
       "QUESTION_EMAIL": "The time starts with the first file after \"Send records\" that wasn't accepted, or that somebody must look at. The page of the link asks at once. 0 means that the email leaves at once, too.",
       "QUESTION_UNANSWERED": "The time starts with the last file after \"Send records\" that wasn't accepted, or that somebody must look at, and stands still while nobody can use the link. Without an answer, all files are deleted, at the latest 13 days after the first one was uploaded.",
       "SEARCHED_PAGES": "FilesAcross looks for the patient's name and date of birth on so many pages of each PDF. When they aren't found there, the Old Practice must check whose file it is.",
-      "SEARCHED_LETTERS": "The search of a PDF ends at a page with more letters. What was found before still counts. Otherwise the Old Practice must check whose file it is."
+      "SEARCHED_LETTERS": "The search of a PDF ends at a page with more letters. What was found before still counts. Otherwise the Old Practice must check whose file it is.",
+      "PAGE_SEARCHES_PER_BROWSER": "So that no program copies the list of Old Practices. After that, people can still type the name of their Old Practice.",
+      "PAGE_SEARCHES_PER_NETWORK": "As above, for all public pages together. Several people can share one connection, such as in a library.",
+      "PAGE_SEARCHES_PER_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike. One customer of an internet company can have thousands of them."
     }
   },
   "emailWords": {
@@ -1235,9 +1256,14 @@
       "FILES_NEED_ANSWER": "Some files weren't accepted, and the Old Practice must answer",
       "FILES_NOT_ACCEPTED": "No file was accepted, for the Old Practice",
       "FILES_DELETED": "Files were deleted and must be sent again, for the Old Practice",
+      "FILES_GONE": "Files were deleted after the time of a Request, for the Old Practice",
       "CHECK_DELAYED": "The check of files takes long, for the Old Practice",
       "CHECK_DELAYED_FOR_PRACTICE": "The check of files takes long, for the practice",
+      "SENDING_RECEIPT": "Receipt for files that were sent, for the Old Practice",
+      "SENDING_RECEIPT_INCOMPLETE": "Receipt when a file was left out, for the Old Practice",
+      "RECORD_ARRIVED": "The record of a Request arrived, for the practice",
       "REQUEST_ENDS_SOON": "A signed Request closes soon",
+      "LINK_ENDS_SOON": "The link of a Request ends soon",
       "REQUEST": "Request to an Old Practice",
       "REQUEST_ENDED": "The end of a Request, for the Old Practice",
       "UPLOAD_CODE": "Code that opens a Request for an Old Practice",
@@ -1285,6 +1311,8 @@
       "LATE_FILES": "How many files wait, and for what, in our words",
       "REFERENCE": "The reference of the Request",
       "DATE": "The day when the Request closes, or the last day on which the link to a form works",
+      "SENT_AT": "When the files were sent, in the time zone of the practice",
+      "NUMBER_OF_FILES": "How many files the practice received",
       "LINK": "The link. It stands once in the text, on a line of its own",
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
       "CODE": "The code. It stands once in the text",
@@ -1999,6 +2027,8 @@
     "hasNotes": "Has notes",
     "pausedUntil": "Paused until {{day}}",
     "askedOn": "Old practice asked for a reminder on {{day}}",
+    "linkEndsOn": "The link ends on {{day}}",
+    "linkOver": "The link has ended",
     "hideNames": "Hide names",
     "old": "This may be out of date, because the server doesn't answer. This page keeps trying by itself.",
     "oldPaused": "This may be out of date, because the server doesn't answer. Check again in a moment.",
@@ -2261,6 +2291,10 @@
     },
     "refusedToo": "These other files weren't accepted: {{reasons}}.",
     "checked": "Files were sent on {{moment}} and are being checked.",
+    "received_one": "{{count}} file received on {{moment}}.",
+    "received_other": "{{count}} files received on {{moment}}.",
+    "incomplete_one": "Incomplete: {{count}} file was left out: {{reasons}}.",
+    "incomplete_other": "Incomplete: {{count}} files were left out: {{reasons}}.",
     "question_one": "The Old Practice must answer a question about {{count}} file.",
     "question_other": "The Old Practice must answer a question about {{count}} files.",
     "notAccepted_one": "The file wasn't accepted: {{reasons}}.",
@@ -2291,6 +2325,52 @@
     "takenBack": {
       "NOT_THEIRS": "The Old Practice removed its files, because they were someone else's.",
       "CANCELLED": "The Old Practice stopped its sending and took its files back."
+    }
+  },
+  "record": {
+    "title": "{{patient}}'s record is here",
+    "born": "Born {{date}}.",
+    "sent": "Sent by {{sender}} at {{practice}} on {{moment}}.",
+    "kind": {
+      "FULL": "Full record.",
+      "SUMMARY": "Summary."
+    },
+    "warning": "You need to check every file yourself. Our hints are only a help, and they can be wrong. A match doesn't prove that every page is {{patient}}'s. You're responsible for opening each file and checking the name and date of birth before adding it to their record.",
+    "hint": {
+      "MATCHED": "{{patient}}'s name and date of birth match.",
+      "DIFFERENT": "The date of birth matches, but the name is a little different. {{practice}} said it's {{patient}}'s. Please check it.",
+      "NOT_FOUND": "We couldn't find {{patient}}'s name and date of birth. {{practice}} said it's theirs. Check this one first.",
+      "NOT_READABLE": "We can't read this scan. {{practice}} said it's {{patient}}'s. Please check it."
+    },
+    "blocked": "A virus was found in this file after your practice received it, so nobody can download it.",
+    "blockedLate": "Somebody had downloaded it before that, so there can be a copy. Don't open it, and delete every copy.",
+    "number": "File {{number}}",
+    "laterNumber": "File {{number}} of round {{round}}",
+    "notYet": "Not downloaded yet",
+    "downloaded": "First downloaded on {{moment}}",
+    "savedAs": "Saves as {{name}}",
+    "check": "Check the name and date of birth before adding this to the patient's record.",
+    "download": "Download",
+    "downloadFile": "Download {{file}}",
+    "several": "Your browser may ask whether it can save several files. If one is missing, use its own button.",
+    "all_one": "Download {{count}} file",
+    "all_other": "Download all {{count}} files",
+    "stop": "Stop",
+    "waiting": "Waiting for its turn",
+    "started": "{{name}} was asked for. Look for it in the downloads of your browser. After you've added it to your practice software, delete the copy in your Downloads folder.",
+    "allStarted_one": "{{count}} file was asked for. Look for it in the downloads of your browser. After you've added it to your practice software, delete the copy in your Downloads folder.",
+    "allStarted_other": "{{count}} files were asked for. Look for them in the downloads of your browser. After you've added them to your practice software, delete the copies in your Downloads folder.",
+    "allMissing_one": "{{count}} file wasn't downloaded.",
+    "allMissing_other": "{{count}} files weren't downloaded.",
+    "storeDown": "We stopped, because we can't reach the files right now. Please try again later.",
+    "gone": "A file isn't here any more, or it was blocked, so it wasn't downloaded. This page shows what your practice has now.",
+    "limit": "This request's files were downloaded very often today. You can download them again from {{time}} on {{date}}.",
+    "refused": {
+      "failed": "We can't reach the files right now. Nothing was downloaded. Please try again.",
+      "no-answer": "No answer came, so this file wasn't downloaded. The History can have a download all the same. Please try again.",
+      "not-saved": "Your browser couldn't get this file, so it wasn't downloaded. The History has a download all the same. Please try again.",
+      "not-found": "This file isn't here any more, so it wasn't downloaded.",
+      "practice-suspended": "This isn't possible, because your practice is suspended."
     }
   },
   "history": {
@@ -2339,6 +2419,10 @@
       "ADDRESS_HOLD_ENDED": "The address of the Old Practice stays as it was. The link isn't on hold any more. If it still works, it works for longer by the time of the hold.",
       "ADDRESS_REPLACED": "The email address of the Old Practice was replaced. The link that was sent doesn't work any more.",
       "RECORDS_SENT": "The Old Practice sent files.",
+      "FILES_RECEIVED": "Your practice received the files.",
+      "FILE_DOWNLOADED": "A file was downloaded.",
+      "ARRIVAL_EMAIL_NOT_DELIVERED": "The email that files have arrived couldn't be delivered to your practice. The files are here all the same.",
+      "RECEIPT_NOT_DELIVERED": "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
       "UNSENT_FILES_DELETED": "Files that the Old Practice had uploaded were deleted. Your practice never got them.",
       "RECIPIENT_MERGED": "FilesAcross found that the Old Practice is in the list under two names, and moved the Request to the entry that stays.",
       "REMINDER_MADE": "The Old Practice is reminded by email.",
@@ -2355,13 +2439,20 @@
       "PAUSE_ENDED": "The pause of the reminders was ended early.",
       "REMINDER_CHOSEN": "The Old Practice asked for a reminder on a day that it chose.",
       "LINK_EXTENDED": "The link of the Old Practice was extended.",
+      "LINK_END_WARNED": "Your practice was told by email that the time of the link is nearly over.",
       "SIGNING_LINK_EMAILED": "The form was emailed to whoever signs it.",
       "SIGNING_LINK_RETURNED": "There is a problem with the email that brought the form.",
       "FILES_CONFIRMED": "The Old Practice said whose its files are.",
       "FILE_NOT_THEIRS": "The Old Practice removed a file, because it was someone else's.",
       "SENT_FILE_REMOVED": "The Old Practice removed a file that it had sent."
     },
+    "fileDownloaded": "File {{number}} was downloaded.",
+    "laterFileDownloaded": "File {{number}} of round {{round}} was downloaded.",
     "filesRefused": "These files from the Old Practice weren't accepted: {{reasons}}.",
+    "filesReceived_one": "Your practice received {{count}} file from the Old Practice.",
+    "filesReceived_other": "Your practice received {{count}} files from the Old Practice.",
+    "receivedWithout_one": "{{count}} file was left out.",
+    "receivedWithout_other": "{{count}} files were left out.",
     "filesLeftOut_one": "The Old Practice chose to go on without {{count}} file that wasn't accepted.",
     "filesLeftOut_other": "The Old Practice chose to go on without {{count}} files that weren't accepted.",
     "filesConfirmedBy_one": "{{name}} at {{practice}} said that {{count}} file is {{patient}}'s.",
@@ -2442,6 +2533,9 @@
       },
       "LINK_EXTENDED": {
         "changed": "The link of the Old Practice was extended. It worked until {{before}}, and works now until {{after}}."
+      },
+      "LINK_END_WARNED": {
+        "first": "Your practice was told by email that the link ends on {{after}}."
       }
     },
     "notSent": "The Request wasn't sent. {{why}}",
@@ -2575,6 +2669,34 @@
       "not-found": "This Request wasn't found in your practice."
     }
   },
+  "linkTime": {
+    "title": "How long the link works",
+    "until": "The link of the Old Practice works until {{moment}}.",
+    "onHold": "While it is on hold, this day moves on.",
+    "last": "After that, nobody can extend it again.",
+    "extend": "Extend until {{day}}",
+    "busy": "Please wait",
+    "done": "The link works until {{day}} now. It is the same link, so the Old Practice doesn't need a new email.",
+    "why": {
+      "LONGEST": "This link can't work any longer. To give the Old Practice more time, close this Request, open it again and send it again. That needs a signature that isn't too old. Otherwise prepare a new Request.",
+      "FINISHING": "The link's time is over. The Old Practice began to send files before that, and can still finish. If nothing comes, this Request closes by itself.",
+      "OVER": "The link's time is over. This Request closes by itself within about an hour.",
+      "NO_LINK": "The link doesn't work any more. Send the Request again before {{day}}, or it closes by itself."
+    },
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the link works longer now, because the server didn't answer. Please try again: nothing happens twice.",
+      "request-changed": "Nothing was changed, because something about this Request changed meanwhile. This is how it stands now.",
+      "repeated": "This Request changed meanwhile, perhaps because of your first press. This is how it stands now.",
+      "link-ended": "Nothing was changed, because the link has ended.",
+      "link-longest": "Nothing was changed, because this link works as long as one link can.",
+      "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
+    }
+  },
   "sending": {
     "title": "Send this Request",
     "sentTitle": "Sending",
@@ -2666,7 +2788,8 @@
         "ON_HOLD": "No reminder is sent now, because the link is on hold.",
         "SUSPENDED": "No reminder is sent now, because your practice is suspended.",
         "ADDRESS": "No reminder is sent, because the link that was sent doesn't work any more.",
-        "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}."
+        "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}.",
+        "LINK_OVER": "No reminder is sent, because the link's time is over."
       }
     }
   },
@@ -3007,5 +3130,86 @@
       "form-email-changed": "No second email was sent, because this form was emailed since you opened this page. Look at what it says here now.",
       "form-email-refused": "No email was sent, because somebody marked an email of your practice as spam at this address. Phone them, or use another address."
     }
+  },
+  "publicPage": {
+    "heading": "Public page",
+    "loading": "Loading the public page",
+    "loadFailed": "The public page can't be shown, because the server didn't answer.",
+    "about": "Your patients can start here. They open the page with a link on your website or a QR code on a poster. It shows your practice's name and phone number.",
+    "closed": "Public pages aren't available yet.",
+    "afterCheck": "You can switch it on after FilesAcross has checked your practice.",
+    "missingChecks": "Still to be checked: {{list}}",
+    "onlyPractice": "Only a Practice Admin can switch it on.",
+    "address": "Address of the page",
+    "addressHelp": "It comes after {{start}} and has 3 to 60 small letters, digits and hyphens.",
+    "forGood": "You can't change this address later. It will be on your posters and website.",
+    "switchOn": "Switch on",
+    "busy": "One moment…",
+    "isOn": "The public page is on.",
+    "isOff": "The public page is off.",
+    "on": "The page is on.",
+    "off": "The page is off.",
+    "offMeans": "Posters and links lead to a page that isn't available.",
+    "link": "The link for your website:",
+    "copy": "Copy the link",
+    "copied": "The link is copied.",
+    "copyFailed": "The link couldn't be copied. Please select it and copy it yourself.",
+    "toPoster": "Print a poster",
+    "addresses_one": "Its address",
+    "addresses_other": "Its addresses",
+    "chosen": "Chosen by the practice, {{moment}}",
+    "added": "Added by FilesAcross, {{moment}}",
+    "toChange": "To change the address, ask FilesAcross. The old one keeps working.",
+    "lastChecked": "Patients see the name and phone number that were checked last.",
+    "theySee": "They see: {{name}}, {{phone}}",
+    "youSaved": "You saved: {{name}}, {{phone}}",
+    "stopped": {
+      "SUSPENDED": "Patients can't open the page at the moment, because the practice is suspended.",
+      "NO_NEW_REQUESTS": "Patients can't open the page at the moment, because the practice can't start new requests."
+    },
+    "switchOff": "Switch off",
+    "offQuestion": "Switch off the public page?",
+    "offEffect": "People who are filling in the form can't finish it.",
+    "offYes": "Yes, switch it off",
+    "offNo": "No, keep it on",
+    "wrong": {
+      "address-misshapen": "An address has 3 to 60 small letters without accents, digits, and single hyphens between them.",
+      "address-not-free": "This address can't be used."
+    },
+    "couldTake": "You could take {{proposal}}.",
+    "takeQuestion": "Take this address for good?",
+    "takeEffect": "It can never be changed or given back.",
+    "takeYes": "Yes, take it and switch on",
+    "addYes": "Yes, add it",
+    "takeNo": "No, choose another one",
+    "limit": "Nothing was changed, because too many addresses were refused within 24 hours. You can try the next one at {{time}} on {{date}}.",
+    "notLoaded": "The server didn't answer, so what you see here can be out of date.",
+    "take": "Take {{proposal}}",
+    "refused": {
+      "public-pages-closed": "Nothing was changed, because public pages aren't available yet.",
+      "public-page-changed": "Nothing was changed, because the page was changed in another window or by somebody else. Please look at it again.",
+      "practice-not-checked": "The page can't be switched on, because a check of your practice is missing.",
+      "product-off": "The page can't be switched on, because the practice can't start new requests at the moment.",
+      "practice-suspended": "Nothing was changed, because the practice is suspended.",
+      "address-opens-page": "Nothing was added. This address opens the page already, because it looks like one that the page has."
+    },
+    "posterTitle": "Poster for the public page",
+    "toSettings": "Back to the practice settings",
+    "noPoster": "There is no poster, because the public page isn't on.",
+    "posterHelp": "It fits on one A4 page. Before you hang it up, try the code with a phone.",
+    "print": "Print the poster",
+    "poster": "The poster",
+    "posterAsk": "Ask for your medical record from your old practice",
+    "posterCode": "QR code for the public page",
+    "posterScan": "Scan the code with your phone, or type this address:",
+    "posterPhone": "Can't use the page? Phone us on {{phone}}.",
+    "ofTitle": "Public page of a practice",
+    "never": "The practice has never switched its page on.",
+    "afterChoice": "You can add an address after the practice has chosen its own.",
+    "add": "Add an address",
+    "addHelp": "The old address keeps working. Nobody can change or remove the new one later.",
+    "adding": "Adding…",
+    "addNow": "Add the address",
+    "addDone": "{{address}} leads to the page now."
   }
 }

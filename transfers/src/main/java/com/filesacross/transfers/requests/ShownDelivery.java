@@ -13,6 +13,7 @@ import java.util.UUID;
  * or what it sent. It is the same for everybody who has the Request open.
  *
  * @param isOpen whether files can be added, removed and sent now
+ * @param isFinishing whether the time of the link is over. Then no file can be added or replaced
  * @param late those of the files whose checks take longer than usual
  * @param refused those that weren't accepted, which are none of the files any more
  * @param sent null while nothing is sent
@@ -23,6 +24,7 @@ import java.util.UUID;
  */
 public record ShownDelivery(
     boolean isOpen,
+    boolean isFinishing,
     List<Upload.Shown> files,
     Set<UUID> late,
     List<RefusedFiles.Shown> refused,

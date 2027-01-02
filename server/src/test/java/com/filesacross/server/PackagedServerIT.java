@@ -216,6 +216,60 @@ class PackagedServerIT {
     assertRefuses(folder, withLocations, "QUARKUS_CONFIG_LOCATIONS must not be set");
   }
 
+  /** Nobody opens public pages in production before everything behind them exists. */
+  @Test
+  void productionHasNoPublicPages() throws Exception {
+    var open = new HashMap<>(production());
+    open.put("FILESACROSS_PUBLIC_PAGES", "open");
+    assertRefuses(folder, open, "FILESACROSS_PUBLIC_PAGES must be empty");
+
+    // Nor does one open that is on in the database, of a practice that could have one elsewhere.
+    var practice = "0190c1a0-0000-7000-8000-0000000000d1";
+    try (var connection = database.asAdministrator();
+        var change = connection.createStatement()) {
+      change.execute(
+          """
+          INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at, time_zone)
+          VALUES ('%1$s', 'B', 'B', '48999999902', gen_random_uuid(), now(), 'Australia/Sydney');
+          INSERT INTO core.practice_product (practice_id, product, switched_on)
+          VALUES ('%1$s', 'TRANSFERS', true);
+          INSERT INTO core.person (id, email, role, created_at, practice_id)
+          VALUES ('%1$s', 'lee@clinic.example', 'PRACTICE_ADMIN', now(), '%1$s');
+          INSERT INTO core.practice_identity (id, version, name, abn, phone, reply_inbox, practice_id)
+          SELECT id, identity_version, name, abn, '0255501199', 'checked@clinic.example', id
+          FROM core.practice WHERE id = '%1$s';
+          INSERT INTO core.practice_check (identity_id, kind, checked_by, checked_at, register_name,
+            listing, practice_admin_id, admin_name, admin_email, practice_id)
+          VALUES ('%1$s', 'ABN', '%1$s', now(), 'B', NULL, NULL, NULL, NULL, '%1$s'),
+            ('%1$s', 'LISTING', '%1$s', now(), NULL, 'https://listing.example/b', NULL, NULL, NULL,
+              '%1$s'),
+            ('%1$s', 'CALL', '%1$s', now(), NULL, NULL, '%1$s', 'B', 'lee@clinic.example', '%1$s');
+          INSERT INTO core.public_page (id, practice_id, is_on, switched_at)
+          VALUES ('%1$s', '%1$s', true, now());
+          INSERT INTO core.public_page_address (address, page_id, practice_id, added_at)
+          VALUES ('invented-packaged-clinic', '%1$s', '%1$s', now())\
+          """
+              .formatted(practice));
+    }
+    var on = openPage("invented-packaged-clinic");
+    var invented = openPage("nobody-has-this-one");
+    assertThat(on.statusCode()).isEqualTo(404);
+    assertThat(on.asString()).contains("page-not-available").isEqualTo(invented.asString());
+    assertThat(invented.statusCode()).isEqualTo(404);
+    assertThat(on.getHeaders().getValues("Set-Cookie")).isEmpty();
+  }
+
+  private static Response openPage(String address) {
+    return RestAssured.given()
+        .baseUri("http://127.0.0.1")
+        .port(port)
+        .header("Host", VISITOR_HOST)
+        .header("Origin", "https://" + VISITOR_HOST)
+        .contentType("application/json")
+        .body(Map.of("address", address))
+        .post("/api/visitor/public-pages/open");
+  }
+
   private static void assertRefuses(Path startFolder, Map<String, String> settings, String reason)
       throws Exception {
     var output = Files.createTempFile(folder, "refused", ".log");

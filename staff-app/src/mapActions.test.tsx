@@ -158,6 +158,11 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/unlock': {
     ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
   },
+  'POST requests/{request}/extend': {
+    ...SHORT,
+    in: 'extendable',
+    press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
   'POST signing-packs/{pack}/patient-check': {
@@ -185,6 +190,10 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   },
   'POST signing-packs/{pack}/signed-form/open': {
     ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
+  },
+  'POST requests/{request}/files/{file}/download': {
+    ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
+    answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
   },
   'POST requests/{request}/notes': {
     ...LONG,
@@ -221,7 +230,7 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
 
 const addressOf = (endpoint: string) => {
   const [method = '', path = ''] = endpoint.split(' ');
-  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note' };
+  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note', '{file}': 'file-1' };
   const rest = Object.entries(ids).reduce((now, [name, id]) => now.replace(name, id), path);
   return `${method} practices/${PRACTICE}/${rest}`;
 };
@@ -506,6 +515,7 @@ describe('while names are hidden', () => {
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
     locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
     asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
     refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
     toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],

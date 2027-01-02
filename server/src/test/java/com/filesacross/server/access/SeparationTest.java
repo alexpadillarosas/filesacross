@@ -69,6 +69,11 @@ class SeparationTest {
   @MethodSource("endpoints")
   void whatBelongsToAnotherPracticeDoesNotExist(Endpoints.Endpoint endpoint) {
     var entry = EndpointRegistry.of(endpoint);
+    if (entry.signIn() == SignIn.PAGE_VISITOR) {
+      // So that only the visit of somebody else stands in the way.
+      practices.checkCompletely(both.other(), "0255501188");
+      practices.openPage(both.other());
+    }
     var before = everythingOf(both.other());
     var reached = new ArrayList<Integer>();
     for (var role : List.of("PRACTICE_ADMIN", "STAFF")) {
@@ -174,13 +179,16 @@ class SeparationTest {
             other.note().toString(),
             other.notePress().toString(),
             other.delivery().toString(),
-            other.upload().toString());
+            other.upload().toString(),
+            other.publicPage().toString(),
+            TwoPractices.pageAddressOf(other));
   }
 
   private static TwoPractices.Practice nowhere() {
     return new TwoPractices.Practice(
         UUID.randomUUID(),
         "Invented",
+        UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -334,13 +342,20 @@ class SeparationTest {
       String role,
       String step) {
     var isOfVisitor = endpoint.path().startsWith("/api/visitor/");
+    var page = isOfVisitor ? practices.openPage(both.one()) : "";
     var cookie =
         isOfVisitor
-            ? "%s=%s; %s"
+            ? "%s=%s; %s; %s; %s"
                 .formatted(
                     SignInHelper.VISITOR,
                     practices.openForm(both.one()),
-                    practices.openLink(both.one()))
+                    practices.openLink(both.one()),
+                    page,
+                    // The same secret for the page that is asked for.
+                    from == null
+                        ? page
+                        : page.replace(
+                            both.one().publicPage().toString(), from.publicPage().toString()))
             : SignInHelper.COOKIE + "=" + practices.sessionOf(both.one(), role, step);
     var host = hostOf(endpoint.path());
     var request =

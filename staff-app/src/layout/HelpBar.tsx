@@ -8,6 +8,8 @@ interface HelpBarProps {
   name: string;
   /** Whether it is over, and only what was typed is still there. */
   isOver: boolean;
+  /** Not with a poster for people outside. */
+  isPrinted: boolean;
   /** What became of "Leave", when it was pressed. */
   leaving: 'asking' | 'failed' | undefined;
   onLeave: () => void;
@@ -20,7 +22,8 @@ interface HelpBarProps {
  * where the window is so low that nothing else would fit, or so narrow that its message would hide
  * the page. It stands beside the pages and not in them, so it stays when another one is drawn.
  */
-export function HelpBar({ name, isOver, leaving, onLeave, onLeft }: HelpBarProps) {
+export function HelpBar(props: HelpBarProps) {
+  const { name, isOver, isPrinted, leaving, onLeave, onLeft } = props;
   const { t } = useTranslation();
   const busy = !isOver && leaving === 'asking';
   const failed = leaving === 'failed';
@@ -64,7 +67,7 @@ export function HelpBar({ name, isOver, leaving, onLeave, onLeft }: HelpBarProps
       ref={bar}
       id={HELP_BAR}
       aria-label={t('help.bar')}
-      className={`sticky top-0 z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-b-4 border-need bg-needbg px-4 py-2 text-need print:static [@media(max-height:16rem)]:static ${isOver || failed ? 'max-sm:static' : ''}`}
+      className={`sticky top-0 z-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 border-b-4 border-need bg-needbg px-4 py-2 text-need ${isPrinted ? 'print:static' : 'print:hidden'} [@media(max-height:16rem)]:static ${isOver || failed ? 'max-sm:static' : ''}`}
     >
       <p className="flex min-w-0 items-center gap-2">
         {/* In the colour of ordinary text: the colour of a warning always comes with words. */}
