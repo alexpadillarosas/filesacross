@@ -211,6 +211,12 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (event === 'FILES_REFUSED' && files && refused) {
       return t('history.filesRefused', { reasons: refusedText([{ why: refused, count: files }]) });
     }
+    if (event === 'FILES_RECEIVED' && files) {
+      const all = t('history.filesReceived', { count: files });
+      return entry.leftOut
+        ? `${all} ${t('history.receivedWithout', { count: entry.leftOut })}`
+        : all;
+    }
     if (event === 'FILES_LEFT_OUT' && files) {
       return t('history.filesLeftOut', { count: files });
     }
@@ -226,6 +232,24 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     }
     if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
       return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
+    }
+    const { file, round } = entry;
+    if (event === 'FILE_DOWNLOADED' && file) {
+      return round && round > 1
+        ? t('history.laterFileDownloaded', { number: file, round })
+        : t('history.fileDownloaded', { number: file });
+    }
+    if (event === 'FILES_CONFIRMED' && files) {
+      return t('history.rightPatient', { count: files, patient });
+    }
+    if (event === 'UNCONFIRMED_FILES_DELETED' && files) {
+      return round && round > 1
+        ? t('history.laterUnconfirmedDeleted', { count: files, round })
+        : t('history.unconfirmedDeleted', { count: files });
+    }
+    const receipt = `history.receiptNotDelivered.${entry.receipt ?? ''}`;
+    if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {
+      return t(receipt as 'history.receiptNotDelivered.DELIVERY');
     }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {

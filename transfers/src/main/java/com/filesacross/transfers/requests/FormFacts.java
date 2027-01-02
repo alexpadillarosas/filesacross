@@ -1,6 +1,5 @@
 package com.filesacross.transfers.requests;
 
-import com.filesacross.transfers.directory.DirectoryEntry;
 import java.util.List;
 
 /**
@@ -17,6 +16,6 @@ public record FormFacts(
     PatientDetails patient,
     String practice,
     String phone,
-    List<DirectoryEntry> oldPractices,
+    List<NamedPractice> oldPractices,
     WhoSigns who,
     boolean isUnder18) {}

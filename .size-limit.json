@@ -1,9 +1,19 @@
 [
   {
     "name": "secure-app, everything a first visit downloads",
-    "path": ["secure-app/dist/index.html", "secure-app/dist/assets/*"],
+    "path": [
+      "secure-app/dist/index.html",
+      "secure-app/dist/assets/*",
+      "!secure-app/dist/assets/PublicPage-*"
+    ],
     "gzip": true,
     "limit": "150 kB"
+  },
+  {
+    "name": "secure-app, with what only the public page of a practice loads after that",
+    "path": ["secure-app/dist/index.html", "secure-app/dist/assets/*"],
+    "gzip": true,
+    "limit": "160 kB"
   },
   {
     "name": "staff-app, the script that every visit waits for",

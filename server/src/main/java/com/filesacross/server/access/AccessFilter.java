@@ -8,6 +8,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.Role;
 import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.help.PracticeHelps.Page;
+import com.filesacross.core.pages.PublicPages;
 import com.filesacross.core.signin.Sessions;
 import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
@@ -47,7 +48,10 @@ public class AccessFilter {
           Action.ADD_NOTE,
           Action.DELETE_NOTE,
           Action.UNLOCK_LINK,
-          Action.PAUSE_REMINDERS);
+          Action.PAUSE_REMINDERS,
+          Action.EXTEND_LINK,
+          Action.DOWNLOAD_RECORD,
+          Action.CONFIRM_FILES);
 
   /**
    * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of
@@ -62,6 +66,9 @@ public class AccessFilter {
   /** What the path of an endpoint calls the ID of an Upload Link. */
   public static final String LINK = "link";
 
+  /** What the path of an endpoint calls the ID of a public page. */
+  public static final String PAGE = "page";
+
   private final Gate gate;
   private final Sessions sessions;
   private final CurrentCaller current;
@@ -69,6 +76,8 @@ public class AccessFilter {
   private final CurrentVisitor visitor;
   private final RequestLinks links;
   private final CurrentLinkVisitor linkVisitor;
+  private final PublicPages pages;
+  private final CurrentPageVisitor pageVisitor;
   private final PracticeHelps helps;
 
   AccessFilter(
@@ -79,6 +88,8 @@ public class AccessFilter {
       CurrentVisitor visitor,
       RequestLinks links,
       CurrentLinkVisitor linkVisitor,
+      PublicPages pages,
+      CurrentPageVisitor pageVisitor,
       PracticeHelps helps) {
     this.gate = gate;
     this.sessions = sessions;
@@ -87,6 +98,8 @@ public class AccessFilter {
     this.visitor = visitor;
     this.links = links;
     this.linkVisitor = linkVisitor;
+    this.pages = pages;
+    this.pageVisitor = pageVisitor;
     this.helps = helps;
   }
 
@@ -107,9 +120,15 @@ public class AccessFilter {
       checkLinkVisitor(request, access.action());
       return;
     }
+    if (access.signIn() == SignIn.PAGE_VISITOR) {
+      checkPageVisitor(request, access.action());
+      return;
+    }
     // An open endpoint doesn't need to know who asks, and works while the database is down.
     var token =
-        access.signIn() == SignIn.NONE ? null : TokenCookie.SESSION.tokenIn(request.getCookies());
+        access.signIn() == SignIn.NONE || access.signIn() == SignIn.RELEASED_LINK_VISITOR
+            ? null
+            : TokenCookie.SESSION.tokenIn(request.getCookies());
     var help = request.getHeaderString(HELP);
     var session = help == null ? sessions.find(token) : sessions.findHelping(token, entryIn(help));
     var caller = session.map(Sessions.Found::caller).orElseGet(Caller.Visitor::new);
@@ -170,6 +189,27 @@ public class AccessFilter {
       throw new ProblemException(problemOf(decision));
     }
     visit.ifPresent(found -> linkVisitor.set(found, token));
+  }
+
+  /** Only for the page that this call names. Every refusal is the same, whatever the reason. */
+  private void checkPageVisitor(ContainerRequestContext request, Action action) {
+    var page = pageIn(request.getUriInfo().getPathParameters().getFirst(PAGE));
+    var token = new PageCookies(request.getCookies()).token(page);
+    var visit = pages.find(page, token);
+    var caller = visit.<Caller>map(PublicPages.Visit::caller).orElseGet(Caller.Visitor::new);
+    if (gate.decide(caller, action) != Decision.ALLOWED) {
+      throw new ProblemException(ProblemCode.PAGE_NOT_AVAILABLE);
+    }
+    visit.ifPresent(found -> pageVisitor.set(found, token));
+  }
+
+  /** Null for something that no page can have. */
+  private static UUID pageIn(String path) {
+    try {
+      return UUID.fromString(path);
+    } catch (IllegalArgumentException _) {
+      return null;
+    }
   }
 
   private static UUID idIn(String path) {

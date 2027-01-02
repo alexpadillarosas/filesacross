@@ -57,7 +57,19 @@ public record OutsideEntry(
      * another call gives the address another mark. So here too, the address in a backup is stopped
      * until somebody phones.
      */
-    ADDRESS_CONFIRMED_AGAIN
+    ADDRESS_CONFIRMED_AGAIN,
+    /**
+     * A Request that closed by itself, because the time of its link was over. As with one that was
+     * closed, the practice can open it again later, but its Old Practice reads another reason.
+     */
+    REQUEST_EXPIRED,
+    /**
+     * Files that were received together. Somebody confirmed that they belong to the right person,
+     * so every copy was deleted, and none may come back.
+     */
+    FILES_CONFIRMED,
+    /** The same, but because nobody confirmed them in time. */
+    FILES_NOT_COLLECTED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

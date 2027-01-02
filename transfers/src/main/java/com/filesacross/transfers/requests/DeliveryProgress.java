@@ -122,7 +122,7 @@ record DeliveryProgress(
     if (hasQuestion()) {
       return now.isBefore(answerBy) ? null : ReturnedWhy.NO_ANSWER;
     }
-    // All have passed, or their checks go on. Nobody took them further, and no file stays longer.
+    // All have passed and wait to be released, or their checks go on. No file stays longer.
     return now.isBefore(latest) ? null : ReturnedWhy.NOT_CHECKED;
   }
 

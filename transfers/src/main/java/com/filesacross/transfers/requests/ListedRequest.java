@@ -31,6 +31,10 @@ import java.util.UUID;
  * @param pausedUntil the day at the Old Practice on which its reminders go on, or null when they
  *     aren't paused. Never why
  * @param askedOn the day on which the Old Practice wants to be reminded, or null once that is done
+ * @param linkEndsOn the day at the practice on which the time of its link is over, or null as long
+ *     as the practice isn't told of it: see {@link LinkDeadlines}
+ * @param isLinkOver whether that moment has come, so that the Request closes soon. Not while the
+ *     Old Practice still finishes
  */
 public record ListedRequest(
     UUID id,
@@ -52,4 +56,6 @@ public record ListedRequest(
     boolean isToSendAgain,
     boolean isTwice,
     LocalDate pausedUntil,
-    LocalDate askedOn) {}
+    LocalDate askedOn,
+    LocalDate linkEndsOn,
+    boolean isLinkOver) {}

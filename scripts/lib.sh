@@ -90,11 +90,12 @@ start_store() {
     STORE_STARTED=yes
     compose up --detach --quiet-pull store || fail "The store of files did not start."
   fi
-  # This also makes the place for the files, so it shows that the store can be used.
+  # This also makes the places for the files, so it shows that the store can be used. The second is for what was
+  # received: see LocalRecordStore.
   waited=0
   until compose exec -T \
     -e "MC_HOST_own=${FILESACROSS_UPLOADS%%:*}://$INCOMING_KEY:$INCOMING_SECRET@127.0.0.1:9000" \
-    store mc --insecure mb --ignore-existing "own/${FILESACROSS_UPLOADS##*/}" >/dev/null 2>&1; do
+    store mc --insecure mb --ignore-existing "own/${FILESACROSS_UPLOADS##*/}" own/records >/dev/null 2>&1; do
     waited=$((waited + 1))
     [ "$waited" -lt 60 ] || fail "The store of files doesn't answer."
     sleep 1
