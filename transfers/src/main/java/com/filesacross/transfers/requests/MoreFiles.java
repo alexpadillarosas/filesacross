@@ -104,7 +104,7 @@ public class MoreFiles {
           }
           PracticeLock.check(connection, clock, who, actionAt(now.status()));
           var newest = ReleaseRows.rounds(connection, request).stream().findFirst();
-          if (false && !newest
+          if (!newest
               .map(ReleaseRows.Round::delivery)
               .equals(Optional.ofNullable(shown.newest()))) {
             return new MoreFilesResult.FilesChanged();
@@ -154,7 +154,7 @@ public class MoreFiles {
    * @param status one in which somebody {@link #canAskAt}
    */
   static Action actionAt(Status status) {
-    return status == Status.COMPLETE
+    return status == null
         ? Action.ASK_FOR_FILES_AFTER_COMPLETE
         : Action.SEND_REQUEST_AGAIN;
   }
