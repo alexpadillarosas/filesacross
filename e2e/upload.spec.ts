@@ -7,13 +7,14 @@ import {
   expect,
   test,
   type BrowserContext,
+  type Download,
   type Locator,
   type Page,
   type Route,
 } from '@playwright/test';
-import { randomBytes } from 'node:crypto';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open } from './screens';
@@ -36,6 +37,8 @@ import {
 } from './uploads';
 
 const STORE = 'https://127.0.0.1:24333/incoming/';
+/** Where the practice gets them. */
+const RECORDS = 'https://127.0.0.1:24333/records/';
 const MB = 1024 * 1024;
 /** Of each practice that checkCompletely was told of. */
 const PHONE = '(02) 5550 1999';
@@ -45,11 +48,21 @@ const RECEIVED = 'Sent. No USB, no post office.';
 // The trace of a failed test is kept, and would hold signed addresses and what is in the files.
 test.use({ trace: 'off' });
 
+const chosen = (label: string, name: string) =>
+  join('target/e2e/chosen', label.replaceAll(' ', '-'), name);
+const sumOf = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+
+/** The part of a Request with the files that came. The whole page is a section, too, and comes first. */
+const recordOn = (page: Page) =>
+  page
+    .locator('main section')
+    .filter({ has: page.getByRole('heading', { name: /'s record is here$/ }) })
+    .last();
+
 /** A file on this computer. Its name must be in no log. */
 function newFile(label: string, name: string, content: Buffer | string): string {
-  const folder = join('target/e2e/chosen', label.replaceAll(' ', '-'));
-  mkdirSync(folder, { recursive: true });
-  const path = join(folder, name);
+  const path = chosen(label, name);
+  mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
   secret(name);
   return path;
@@ -246,16 +259,92 @@ for (const mode of MODES) {
       expect(answers()).toBe('1');
     });
 
-    await test.step('the practice sees how many it got', async () => {
+    await test.step('Staff download them, and their browser saves each one', async () => {
       const desk = await open(browser, mode);
       await signInAs(desk.context, staff);
+      const addresses: string[] = [];
+      desk.context.on('request', (request) => {
+        if (request.url().startsWith(RECORDS)) {
+          addresses.push(request.url());
+          secret(new URL(request.url()).searchParams.get('X-Amz-Signature') ?? '');
+          expect(request.headers().referer).toBeUndefined();
+        }
+      });
       await desk.page.goto(`${STAFF}/requests/${sent.request}`);
-      await expect(desk.page.getByText(/^2 files received on .+\.$/)).toBeVisible();
+      const record = recordOn(desk.page);
+      await expect(record.getByRole('heading')).toContainText("'s record is here");
+      await expect(record).toContainText('Sent by');
+      await expect(record).toContainText('Summary.');
+      await expect(record.getByRole('listitem')).toHaveCount(2);
+      await expect(record.getByText('Not downloaded yet')).toHaveCount(2);
       await expect(
         desk.page.getByText('Your practice received 2 files from the Old Practice.'),
       ).toBeVisible();
-      await expect(desk.page.getByText('invented-')).toHaveCount(0);
       await expectScreen(desk.page, 'Request', mode);
+      await expectNarrow(desk.page);
+
+      // One, whose button names it for a screen reader.
+      const letters = record.getByRole('button', { name: /^Download .*invented-letters\.PDF/ });
+      await tabTo(desk.page, letters);
+      const one = desk.page.waitForEvent('download');
+      await desk.page.keyboard.press('Enter');
+      const saved = await one;
+      const name = saved.suggestedFilename();
+      expect(name).toMatch(new RegExp(`^${sent.reference}-[12]\\.pdf$`));
+      expect(sumOf(await saved.path())).toBe(sumOf(chosen(label, 'invented-letters.PDF')));
+      await expect(
+        record.getByText(
+          `${name} was asked for. Look for it in the downloads of your browser. After you've added it to your practice software, delete the copy in your Downloads folder.`,
+        ),
+      ).toBeVisible();
+      await expect(letters).toBeFocused();
+      await expect(record.getByText(/^First downloaded on /)).toHaveCount(1);
+
+      // All of them, one after the other.
+      const all: Download[] = [];
+      desk.page.on('download', (download) => all.push(download));
+      await tabTo(desk.page, button(desk.page, 'Download all 2 files'), 'back');
+      await desk.page.keyboard.press('Enter');
+      await expect(
+        record.getByText(
+          /^2 files were asked for\. Look for them in the downloads of your browser\./,
+        ),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(button(desk.page, 'Download all 2 files')).toBeFocused();
+      await expect.poll(() => all.length).toBe(2);
+      const sums = await Promise.all(all.map(async (file) => sumOf(await file.path())));
+      expect(sums.sort()).toEqual(
+        ['invented-letters.PDF', 'invented-export-of-everything.zip']
+          .map((file) => sumOf(chosen(label, file)))
+          .sort(),
+      );
+      expect(addresses).toHaveLength(3);
+      // With who did it, in the History.
+      await expect(
+        desk.page
+          .getByRole('listitem')
+          .filter({ hasText: /^File [12] was downloaded\./ })
+          .filter({ hasText: staff.name }),
+      ).toHaveCount(3);
+      await expectScreen(desk.page, 'Request', mode);
+
+      // No name of a file or of a person is anywhere outside the page, and the page is still there.
+      expect(desk.page.url()).toBe(`${STAFF}/requests/${sent.request}`);
+      const kept = await desk.page.evaluate(() =>
+        JSON.stringify([
+          Object.entries(localStorage),
+          Object.entries(sessionStorage),
+          history.state as unknown,
+          document.title,
+        ]),
+      );
+      const searched = decodeURIComponent(addresses.join('\n')) + kept;
+      expect(searched).not.toMatch(/invented-|Priya|Wanted/);
+      expect(searched).not.toContain(sent.patient);
+      const entries = fromDatabase(
+        `SELECT string_agg(h::text, ' ') FROM core.history h WHERE practice_id = '${practice.id}'`,
+      );
+      expect(entries).not.toMatch(/invented-|Priya|Wanted|X-Amz/);
       expect(desk.mistakes).toEqual([]);
       await desk.context.close();
     });
@@ -625,9 +714,10 @@ for (const mode of MODES) {
       await choose(page, 'Add another file', rest);
       await asking;
       endTime(sent);
-      await context.unrouteAll({ behavior: 'ignoreErrors' });
       page.once('dialog', (dialog) => void dialog.accept());
       await page.reload();
+      // Only now: a browser can still send what was held back, as long as its page is there.
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
     await test.step('the page says until when, and only the same file goes on', async () => {
@@ -813,6 +903,72 @@ test('pictures and an unknown export are asked about', async ({ browser }, { pro
   await context.close();
 });
 
+// A browser shows pictures, XML and PDF files on a page of their own, unless the store says otherwise.
+test('what a browser could show is saved, also under a long name', async ({ browser }, {
+  project,
+}) => {
+  test.setTimeout(240_000);
+  const label = `Saved ${project.name}`;
+  const practice = newPractice(`${label} Clinic`);
+  checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+  const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+  // As long as one can be, and in both directions.
+  const patient = `نورة ${'Quokkington-'.repeat(15)}`.padEnd(200, 'x');
+  const sent = await newSent(browser, practice.id, staff, label, { patient });
+  const visitor = await open(browser, 'light');
+  await enter(visitor.page, sent);
+  const names = [`invented-${'photo-'.repeat(30)}1.png`, 'invented-تصدير.xml'] as const;
+  await choose(
+    visitor.page,
+    'Choose files',
+    newFile(label, names[0], png()),
+    newFile(label, names[1], xml(patient)),
+  );
+  await expect(visitor.page.getByText('No viruses found', { exact: true })).toHaveCount(2, {
+    timeout: 60_000,
+  });
+  for (const name of names) {
+    const opened = button(visitor.page, `I've opened it: ${name}`);
+    if (await opened.isVisible()) {
+      await opened.press('Enter');
+      await button(visitor.page, yes(patient, name)).press('Enter');
+    }
+  }
+  await field(visitor.page, 'Your name').fill('Priya Invented');
+  await visitor.page.getByRole('radio', { name: 'Full record' }).press('Space');
+  await button(visitor.page, 'Send records').press('Enter');
+  await received(visitor.page, practice.id);
+  await visitor.context.close();
+
+  const { context, page, mistakes } = await open(browser, 'dark');
+  await signInAs(context, staff);
+  context.on('request', (request) => {
+    if (request.url().startsWith(RECORDS)) {
+      secret(new URL(request.url()).searchParams.get('X-Amz-Signature') ?? '');
+    }
+  });
+  await page.goto(`${STAFF}/requests/${sent.request}`);
+  const record = recordOn(page);
+  await expect(record.getByRole('listitem')).toHaveCount(2);
+  await expectNarrow(page);
+  for (const name of names) {
+    const one = record.getByRole('listitem').filter({ hasText: name });
+    const saving = page.waitForEvent('download');
+    await one.getByRole('button').press('Enter');
+    const saved = await saving;
+    const kind = name.split('.').at(-1) ?? '';
+    expect(saved.suggestedFilename()).toMatch(new RegExp(`^${sent.reference}-[12]\\.${kind}$`));
+    expect(sumOf(await saved.path())).toBe(sumOf(chosen(label, name)));
+    await expect(one.getByText(/^First downloaded on /)).toBeVisible();
+  }
+  // Nothing was shown, neither here nor on a page of its own.
+  expect(page.url()).toBe(`${STAFF}/requests/${sent.request}`);
+  expect(context.pages()).toHaveLength(1);
+  await expectNarrow(page);
+  expect(mistakes).toEqual([]);
+  await context.close();
+});
+
 const yes = (patient: string, file: string) => `Yes, it's ${patient}'s: ${file}`;
 const no = (file: string) => `No, it's someone else's: ${file}`;
 
@@ -875,6 +1031,8 @@ for (const mode of MODES) {
       const tab = await shown;
       // Each browser asks for the picture in its own way, and none sends anything anywhere.
       await expect.poll(() => tab.url()).toMatch(/^blob:/);
+      // The address can be there before the file is.
+      await tab.waitForLoadState();
       expect(await tab.evaluate(() => document.contentType)).toBe('image/png');
       await expect
         .poll(() => tab.evaluate(() => document.querySelector('img')?.naturalWidth))
@@ -1102,7 +1260,8 @@ test('what is opened is shown, and never runs', async ({ browser, browserName, p
     if (browserName === 'webkit' && process.platform === 'linux') {
       // This WebKit has no viewer for a PDF, and keeps it. Safari has one, as on a Mac.
       const kept: string[] = [];
-      context.on('page', (tab) => tab.on('download', (one) => kept.push(one.url())));
+      // The new tab never gets a page of its own, so this is said on the page that opened it.
+      page.on('download', (one) => kept.push(one.url()));
       const opening = link(page, 'Open the file: invented-scan.pdf');
       await expect(opening).toBeVisible({ timeout: 60_000 });
       await opening.press('Enter');

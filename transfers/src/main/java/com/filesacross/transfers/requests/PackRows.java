@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.files.Wanted;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.core.history.History;
@@ -148,6 +149,30 @@ final class PackRows {
     return History.everHad(connection, requests.stream().map(Request::id).toList(), Status.SENT);
   }
 
+  /**
+   * The same with what a page must know that offers to close those that a corrected form takes the
+   * place of. They were signed and not sent.
+   */
+  static SigningPack withClosings(Connection connection, SigningPack pack, Instant now)
+      throws SQLException {
+    var zone = TimeZones.zone(connection);
+    var all = new ArrayList<Request>();
+    for (var one : pack.requests()) {
+      var rule =
+          one.status() == Status.READY_TO_SEND
+              ? Reopening.afterClosing(connection, one.id(), now)
+              : Optional.<Reopening>empty();
+      all.add(
+          rule.isEmpty()
+              ? one
+              : one.with(
+                  new SigningPack.Closing(
+                      RequestRows.sinceOf(connection, one.id()),
+                      OpenedRequest.Reopen.of(rule.get(), pack, one.id(), zone))));
+    }
+    return pack.with(List.copyOf(all));
+  }
+
   /** Whether two names are the same. Capitals, accents, signs and spaces don't matter. */
   static boolean isSameName(Connection connection, String one, String other) throws SQLException {
     return Directory.wordsOf(connection, one).equals(Directory.wordsOf(connection, other));
@@ -195,7 +220,8 @@ final class PackRows {
                 row.choice(),
                 entry,
                 entries.get(row.namedAs()),
-                entries.get(entry.sameAs()));
+                entries.get(entry.sameAs()),
+                null);
           },
           Comparator.comparing((Request request) -> request.oldPractice().name())
               .thenComparing(request -> request.oldPractice().suburb())

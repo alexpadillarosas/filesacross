@@ -8,6 +8,7 @@ import com.filesacross.core.gate.Caller;
 import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.gate.PracticeState;
+import com.filesacross.core.gate.Product;
 import com.filesacross.core.gate.Role;
 import java.io.IOException;
 import java.net.URI;
@@ -41,6 +42,7 @@ class TemplateTest {
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
           + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE"
+          + "|RECORD_ARRIVED"
           + "|PAGE_FORM_SIGNED";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
@@ -111,6 +113,12 @@ class TemplateTest {
                 List.of(
                     "It works once, for {MINUTES}.",
                     "Didn't ask for a code? You can ignore this email.")),
+            Map.entry(
+                Template.PAGE_CODE,
+                List.of(
+                    "It works once, for {MINUTES}, in the browser that asked for it.",
+                    "Never give this code to anybody, not even on the phone.",
+                    "Didn't ask for it? Ignore this email. Nothing happens.")),
             Map.entry(
                 Template.PRACTICE_CHANGED,
                 List.of("The practice can't send anything until you check it again.")),
@@ -337,7 +345,7 @@ class TemplateTest {
     values.put(Field.PHONE, "(02) 5550 1199");
     values.put(Field.MINUTES, Letter.minutes(10));
     var letter = Letter.of(Template.PAGE_CODE, values, Letter.OURS.text(Template.PAGE_CODE));
-    assertThat(letter.subject()).isEqualTo("Your code for the form of Invented Hill Clinic");
+    assertThat(letter.subject()).isEqualTo("Your code to confirm your email address");
     assertThat(Letter.withSecret(Template.PAGE_CODE, letter.body(), "482 913").strip())
         .isEqualTo(
             """
@@ -637,16 +645,22 @@ class TemplateTest {
                     || template == Template.FORM_TO_SIGN
                     || template == Template.SENDING_RECEIPT
                     || template == Template.SENDING_RECEIPT_INCOMPLETE
+                    || template == Template.RECORD_ARRIVED
                     || template == Template.PAGE_CODE
                     || template == Template.PAGE_FORM_SIGNED
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }
 
-  /** Whoever got a code opened something of a checked practice, so only that one matters for it. */
+  /**
+   * Whoever got a code opened something of a checked practice, so only that one matters for it. The
+   * code of a public page needs the product as well, as the page does.
+   */
   private static Decision decisionFor(Template template, boolean suspended) {
-    var isChecked = template == Template.UPLOAD_CODE;
-    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), isChecked, Set.of());
+    var isOfAPage = template == Template.PAGE_CODE;
+    var isChecked = template == Template.UPLOAD_CODE || isOfAPage;
+    Set<Product> products = isOfAPage ? Set.of(Product.TRANSFERS) : Set.of();
+    var practice = new PracticeState(UUID.randomUUID(), suspended, Set.of(), isChecked, products);
     return new Gate().decide(new Caller.Worker(practice), template.action());
   }
 

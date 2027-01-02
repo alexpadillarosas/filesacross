@@ -767,6 +767,7 @@ class AnsweredRequestTest {
   private Response close(String shown) {
     var body = new HashMap<String, Object>();
     body.put("status", shown);
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     body.put("choice", "NOT_NEEDED");
@@ -777,7 +778,15 @@ class AnsweredRequestTest {
     return postIn(
         session,
         path("withdraw"),
-        Map.of("status", shown, "telling", "EMAIL", "pressedBy", staff.email()));
+        Map.of(
+            "status",
+            shown,
+            "since",
+            helper.sinceOf(opened.request()),
+            "telling",
+            "EMAIL",
+            "pressedBy",
+            staff.email()));
   }
 
   @ParameterizedTest
@@ -842,6 +851,8 @@ class AnsweredRequestTest {
       // The page changes at once.
       opened.post("/request", null).then().statusCode(200).body("usbRefused", equalTo(isOn));
     }
+    // It goes four times on one day here.
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('request.sent-per-day', 4)");
     for (var isOn : List.of(true, false, true)) {
       refuseUsbSticks(isOn);
       assertThat(emailSentWith()).as("With the setting " + isOn).isEqualTo(isOn);

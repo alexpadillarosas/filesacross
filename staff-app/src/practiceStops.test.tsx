@@ -217,7 +217,7 @@ describe('a practice without new Requests', () => {
           ...{ version: 0, address: 'records@harbour.example', urgent: false, missing, others: [] },
         },
         answers: [],
-        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [] },
+        ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [] },
         ...more,
       });
   /** What it was sent with, and what the Old Practice answered to it (Story 3.7). */

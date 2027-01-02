@@ -214,6 +214,32 @@ describe('the removal of a copy', () => {
 });
 
 describe('the store of the Records', () => {
+  // It gives an object only to a signed address (records.yaml), and a look at one counts as that.
+  it('is only ever asked for a list, never for a file or with a signed header', async () => {
+    const asked = [];
+    for (const [question, first, then] of /** @type {[string, [number, string], string][]} */ ([
+      [COPY, [200, COPIED], listed(16)],
+      [FIND, [500, ''], listed(16)],
+      [FIND, [500, ''], listed()],
+      [REMOVE, [204, ''], listed()],
+    ])) {
+      await ask(question, await start(says(first, then)));
+      asked.push(...questions);
+      store?.close();
+    }
+    expect(asked.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `PUT /invented-records/${FILE}`,
+      'GET /invented-records/',
+      'GET /invented-records/',
+      'GET /invented-records/',
+      `DELETE /invented-records/${FILE}`,
+      'GET /invented-records/',
+    ]);
+    for (const { headers } of asked) {
+      expect(headers).not.toHaveProperty('authorization');
+    }
+  });
+
   it.each([
     '',
     'copy',

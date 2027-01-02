@@ -112,6 +112,9 @@ class Services(BaseHTTPRequestHandler):
                 told = f"bytes 0-{len(part) - 1}/{len(content)}"
                 self.send(206, part, [("ETag", '"invented"'), ("Content-Range", told)])
 
+    def do_HEAD(self):
+        self.incoming()
+
     def do_DELETE(self):
         if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
@@ -179,7 +182,7 @@ class Services(BaseHTTPRequestHandler):
             return self.xml_problem(400, "InvalidRequest")
         self.send(200, answer)
 
-    # The store of the Records: a copy from the other one, a list and a removal.
+    # The store of the Records: a copy from the other one, a list, a removal and a download.
     def records(self, name, asked):
         folder = HERE / "records"
         folder.mkdir(exist_ok=True)
@@ -204,6 +207,16 @@ class Services(BaseHTTPRequestHandler):
             return self.send(200, (
                 f"<R><Contents><Key>{wanted.name}</Key><Size>{wanted.stat().st_size}</Size><ETag>\"another\"</ETag></Contents></R>"
                 if wanted.is_file() else "<R/>").encode())
+        if self.command in ("HEAD", "GET") and not (folder / name).is_file():
+            return self.xml_problem(404, "NoSuchKey")
+        if self.command == "HEAD":
+            return self.send(200, (folder / name).read_bytes())
+        # As the signature says it, which S3 would check.
+        if self.command == "GET" and asked.get("X-Amz-Expires") == "60" and "response-content-disposition" in asked:
+            return self.send(200, (folder / name).read_bytes(), [
+                ("Content-Disposition", asked["response-content-disposition"]),
+                ("Content-Type", asked["response-content-type"]),
+                ("Cache-Control", asked["response-cache-control"])])
         self.xml_problem(403, "AccessDenied")
 
     def give(self, content):
@@ -227,7 +240,8 @@ class Services(BaseHTTPRequestHandler):
             self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def answer(self, content, status=200, headers=()):
         body = json.dumps(content).encode()

@@ -1,14 +1,19 @@
 package com.filesacross.core.files;
 
 import com.filesacross.core.files.RecordStore.Copied;
+import com.filesacross.core.files.RecordStore.Link;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -98,6 +103,123 @@ public class ReleasedFiles {
     }
   }
 
+  /**
+   * One file that the practice has.
+   *
+   * @param name as its sender wrote it. It can name a private person, so it is in no address,
+   *     email, History or log
+   * @param number its place among those that were released together. It stays the same when another
+   *     one of them is deleted
+   * @param compared or null, when a later release wrote something that this one doesn't know
+   * @param isBlocked whether a virus was found in it since then. Nobody gets such a file any more
+   * @param firstDownloadedAt when somebody got a link to it for the first time, or null
+   */
+  public record Received(
+      UUID id,
+      UUID storedName,
+      String name,
+      long size,
+      int number,
+      Compared compared,
+      boolean isBlocked,
+      Instant firstDownloadedAt) {
+
+    /** Neither its name nor anything of the store. */
+    @Override
+    public String toString() {
+      return "Received " + id;
+    }
+  }
+
+  private static final String RECEIVED =
+      """
+      SELECT id, stored_name, name, size, number, compared, virus_found_at IS NOT NULL,
+        first_downloaded_at
+      FROM core.incoming_file WHERE subject_id = ? AND state = 'PASSED'\
+      """;
+
+  /** Those of a subject that the practice has, in the order of their numbers. */
+  public static List<Received> received(Connection connection, UUID subject) throws SQLException {
+    try (var question = connection.prepareStatement(RECEIVED + " ORDER BY number")) {
+      question.setObject(1, subject);
+      return received(question);
+    }
+  }
+
+  /** One of them, and nothing when it isn't of this subject. */
+  public static Optional<Received> received(Connection connection, UUID subject, UUID file)
+      throws SQLException {
+    return received(connection, subject, file, "");
+  }
+
+  /** The same, and it stays as it is until the end of the transaction. */
+  public static Optional<Received> hold(Connection connection, UUID subject, UUID file)
+      throws SQLException {
+    return received(connection, subject, file, " FOR NO KEY UPDATE");
+  }
+
+  private static Optional<Received> received(
+      Connection connection, UUID subject, UUID file, String held) throws SQLException {
+    try (var question = connection.prepareStatement(RECEIVED + " AND id = ?" + held)) {
+      question.setObject(1, subject);
+      question.setObject(2, file);
+      return received(question).stream().findFirst();
+    }
+  }
+
+  private static List<Received> received(PreparedStatement question) throws SQLException {
+    try (var answer = question.executeQuery()) {
+      var found = new ArrayList<Received>();
+      while (answer.next()) {
+        var first = answer.getObject(8, OffsetDateTime.class);
+        found.add(
+            new Received(
+                answer.getObject(1, UUID.class),
+                answer.getObject(2, UUID.class),
+                answer.getString(3),
+                answer.getLong(4),
+                answer.getInt(5),
+                compared(answer.getString(6)),
+                answer.getBoolean(7),
+                first == null ? null : first.toInstant()));
+      }
+      return found;
+    }
+  }
+
+  /** Only a hint, so one file with an unknown one never keeps anybody from the others. */
+  private static Compared compared(String stored) {
+    return Arrays.stream(Compared.values())
+        .filter(one -> one.name().equals(stored))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /** One of {@link #received}. Outside a transaction. Nothing when its store has none. */
+  public Optional<Link> link(Received file, SavedAs savedAs) {
+    return store.link(file.storedName(), file.size(), savedAs);
+  }
+
+  /**
+   * Somebody gets a link to it now. Whoever calls this holds it with {@link #hold}.
+   *
+   * @return when that was so for the first time
+   */
+  public static Instant noteDownload(Connection connection, Received file, Instant now)
+      throws SQLException {
+    if (file.firstDownloadedAt() != null) {
+      return file.firstDownloadedAt();
+    }
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE core.incoming_file SET first_downloaded_at = ? WHERE id = ?")) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setObject(2, file.id());
+      change.executeUpdate();
+    }
+    return now;
+  }
+
   /** What one copy can take at most. */
   public Duration longestCopy() {
     return store.longest();
@@ -145,25 +267,30 @@ public class ReleasedFiles {
 
   /**
    * From now on the practice has these, and {@link RemovalWork} removes the originals later. They
-   * are what {@link #ready} says in this transaction, and what was copied. Nothing deletes them
-   * after a time yet: the story with the confirmation (4.8) decides from when that counts, also for
-   * those that were released before it.
+   * are what {@link #ready} says in this transaction, and what was copied. Each gets its number, in
+   * the order in which their sender added them. Nothing deletes them after a time yet: the story
+   * with the confirmation (4.8) decides from when that counts, also for those that were released
+   * before it.
    */
   public static void release(Connection connection, List<Ready> files, Instant now)
       throws SQLException {
+    var together = files.stream().map(Ready::id).toArray();
     for (var file : files) {
       try (var change =
           connection.prepareStatement(
               """
-              UPDATE core.incoming_file SET state = 'PASSED', passed_at = ?, next_try = ?
+              UPDATE core.incoming_file f SET state = 'PASSED', passed_at = ?, next_try = ?, number = (
+                SELECT count(*) FROM core.incoming_file o
+                WHERE o.id = ANY (?) AND (o.started_at, o.id) <= (f.started_at, f.id))
               WHERE id = ? AND state = 'CLEARED' AND stored_name = ? AND etag = ? AND size = ?\
               """)) {
         change.setObject(1, now.atOffset(ZoneOffset.UTC));
         change.setObject(2, now.plus(RemovalWork.ORIGINAL_KEPT).atOffset(ZoneOffset.UTC));
-        change.setObject(3, file.id());
-        change.setObject(4, file.storedName());
-        change.setString(5, file.tag());
-        change.setLong(6, file.size());
+        change.setArray(3, connection.createArrayOf("uuid", together));
+        change.setObject(4, file.id());
+        change.setObject(5, file.storedName());
+        change.setString(6, file.tag());
+        change.setLong(7, file.size());
         if (change.executeUpdate() != 1) {
           throw new IllegalStateException("A file isn't the one that was copied: " + file.id());
         }

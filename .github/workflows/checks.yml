@@ -30,8 +30,12 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          # A cache of its own: the one of all jobs holds what the first of them needed that ended.
+          cache-dependency-path: |
+            **/pom.xml
+            scripts/java-part.mjs
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='PageCodeTest,PageSigningTest,WebsiteRequestTest,SettingsTest,RightsTest,PracticeTablesTest,SeparationTest,AccessTest,SendAgainTest,OpenRequestsTest,RequestListTest,RequestsTest,RequestSearchTest,PublicPageTest,OldPracticeSeesOnlyItselfTest,AnsweredRequestTest,DeliveryWorkTest,SentRequestTest'
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='PageCodeTest,PageSigningTest,WebsiteRequestTest,OpenRequestsTest,RequestListTest,RequestsTest,RequestSearchTest,SendAgainTest,RightsTest,PracticeTablesTest,EmailWorkerTest,SettingsTest,SeparationTest,AccessTest,PublicPageTest'

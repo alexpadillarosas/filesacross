@@ -70,6 +70,8 @@ public record SigningPack(
    *     Practice afterwards, or null
    * @param staying the entry that this one is going to, when its own was merged and it hasn't moved
    *     yet, or null
+   * @param closing what to know before somebody closes it for a corrected form, or null when it
+   *     isn't ready to send, or nobody asked
    */
   public record Request(
       UUID id,
@@ -79,11 +81,36 @@ public record SigningPack(
       CloseChoice choice,
       DirectoryEntry oldPractice,
       DirectoryEntry namedAs,
-      DirectoryEntry staying) {
+      DirectoryEntry staying,
+      Closing closing) {
 
     public boolean isFinished() {
       return status != null && status.isFinished();
     }
+
+    Request with(Closing now) {
+      return new Request(id, reference, status, reason, choice, oldPractice, namedAs, staying, now);
+    }
+  }
+
+  /**
+   * @param since when it got its status, which goes back with the button
+   * @param reopening whether it can be opened again afterwards
+   */
+  public record Closing(Instant since, OpenedRequest.Reopen reopening) {}
+
+  SigningPack with(List<Request> now) {
+    return new SigningPack(
+        id,
+        version,
+        patient,
+        appointment,
+        preparedAt,
+        isSigned,
+        patientCheck,
+        wasSent,
+        signedForm,
+        now);
   }
 
   /** What can still be changed. */

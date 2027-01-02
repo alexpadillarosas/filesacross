@@ -1720,7 +1720,15 @@ class SendAgainTest {
     post(
             one,
             "requests/%s/withdraw".formatted(one.request()),
-            Map.of("status", statusOf(one), "telling", telling, "pressedBy", one.staff().email()))
+            Map.of(
+                "status",
+                statusOf(one),
+                "since",
+                helper.sinceOf(one.request()),
+                "telling",
+                telling,
+                "pressedBy",
+                one.staff().email()))
         .then()
         .statusCode(204);
     afterTheSeconds();

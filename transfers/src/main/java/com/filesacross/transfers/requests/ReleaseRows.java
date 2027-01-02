@@ -1,12 +1,14 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.files.RefusedWhy;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,11 +38,74 @@ final class ReleaseRows {
   /**
    * What the practice got.
    *
-   * @param leftOut why each file is missing that its sender left out
+   * @param leftOut why each file is missing that its sender left out. Null for a reason that only a
+   *     later release knows
    */
   record Released(UUID delivery, Instant at, Instant sentAt, List<RefusedWhy> leftOut) {}
 
+  /**
+   * What came at one time.
+   *
+   * @param round which sending it was, from 1 on. One that the practice never got has a number too
+   * @param leftOut as in {@link Released}
+   */
+  record Round(
+      UUID delivery,
+      int round,
+      Instant at,
+      String senderName,
+      DeliveryKind kind,
+      List<RefusedWhy> leftOut) {
+
+    /** Never the name, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Round " + round + " " + delivery;
+    }
+  }
+
   private ReleaseRows() {}
+
+  private static final String ROUNDS =
+      """
+      SELECT id, round, released_at, sender_name, kind, left_out FROM transfers.delivery
+      WHERE request_id = ? AND released_at IS NOT NULL ORDER BY round DESC\
+      """;
+
+  /** Everything that the practice got for a Request, the newest first. */
+  static List<Round> rounds(Connection connection, UUID request) throws SQLException {
+    return rounds(connection, request, ROUNDS);
+  }
+
+  /**
+   * The same, and nobody else changes them until the end of the transaction. So whatever deletes
+   * one of them can't begin between the look at it and the entry that says somebody got a file of
+   * it.
+   */
+  static List<Round> holdRounds(Connection connection, UUID request) throws SQLException {
+    return rounds(connection, request, ROUNDS + " FOR NO KEY UPDATE");
+  }
+
+  private static List<Round> rounds(Connection connection, UUID request, String sql)
+      throws SQLException {
+    try (var question = connection.prepareStatement(sql)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Round>();
+        while (answer.next()) {
+          found.add(
+              new Round(
+                  answer.getObject(1, UUID.class),
+                  answer.getInt(2),
+                  moment(answer.getObject(3, OffsetDateTime.class)),
+                  answer.getString(4),
+                  Known.of(DeliveryKind.class, answer.getString(5)),
+                  reasons(answer.getArray(6))));
+        }
+        return found;
+      }
+    }
+  }
 
   /** Its row is held until the end of the transaction. Nothing for one that was released. */
   static Optional<Copying> hold(Connection connection, UUID delivery) throws SQLException {
@@ -62,6 +127,12 @@ final class ReleaseRows {
             : Optional.empty();
       }
     }
+  }
+
+  private static List<RefusedWhy> reasons(Array stored) throws SQLException {
+    return Stream.of((String[]) stored.getArray())
+        .map(why -> Known.of(RefusedWhy.class, why))
+        .toList();
   }
 
   private static Instant moment(OffsetDateTime stored) {
@@ -270,9 +341,7 @@ final class ReleaseRows {
                     answer.getObject(1, UUID.class),
                     moment(answer.getObject(2, OffsetDateTime.class)),
                     moment(answer.getObject(3, OffsetDateTime.class)),
-                    Stream.of((String[]) answer.getArray(4).getArray())
-                        .map(RefusedWhy::valueOf)
-                        .toList()))
+                    reasons(answer.getArray(4))))
             : Optional.empty();
       }
     }

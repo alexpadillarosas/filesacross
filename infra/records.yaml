@@ -286,7 +286,8 @@ Resources:
               - s3:DeleteObject
               - s3:GetObject
             Resource: [!GetAtt Incoming.Arn, !Sub '${Incoming.Arn}/*']
-          # Only for infra/server/bin/record-one. Nothing can read a received file yet.
+          # For infra/server/bin/record-one, and ListBucket also for download-one: without it, S3 doesn't say whether a
+          # file is missing or can't be read.
           - Sid: FindReceivedFiles
             Effect: Allow
             Action: s3:ListBucket
@@ -295,9 +296,30 @@ Resources:
             Effect: Allow
             Action: [s3:PutObject, s3:DeleteObject]
             Resource: !Sub '${Records.Arn}/*'
+          # Only for infra/server/bin/download-one, which signs an address for 60 seconds. Whoever has it uses this
+          # right, for exactly this file. As above, every program of the server has the right, and what keeps the
+          # others from using it is that they have no question for it.
+          - Sid: GiveOutReceivedFiles
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub '${Records.Arn}/*'
+          # AWS itself keeps to the 60 seconds, also when somebody signs another address on the server, and nobody
+          # reads a file there without one. Two rules, because in one both conditions would have to be true.
+          - Sid: NoReceivedFileWithoutAnAddress
+            Effect: Deny
+            Action: s3:GetObject
+            Resource: !Sub '${Records.Arn}/*'
+            Condition:
+              StringNotEquals: { s3:authType: REST-QUERY-STRING }
+          - Sid: NoAddressAfterAMinute
+            Effect: Deny
+            Action: s3:GetObject
+            Resource: !Sub '${Records.Arn}/*'
+            Condition:
+              NumericGreaterThan: { s3:signatureAge: 60000 }
           - Sid: NothingElseWithReceivedFiles
             Effect: Deny
-            NotAction: [s3:ListBucket, s3:PutObject, s3:DeleteObject]
+            NotAction: [s3:ListBucket, s3:PutObject, s3:DeleteObject, s3:GetObject]
             Resource: [!GetAtt Records.Arn, !Sub '${Records.Arn}/*']
           - Sid: ReadScanResults
             Effect: Allow
@@ -308,7 +330,7 @@ Resources:
             Effect: Allow
             Action: guardduty:SendObjectMalwareScan
             Resource: '*'
-          # S3 needs both to put the parts of a file together, and to copy one.
+          # S3 needs both to put the parts of a file together, and to copy one. To download one, it needs the first.
           - Sid: UseTheKey
             Effect: Allow
             Action: [kms:Decrypt, kms:GenerateDataKey]

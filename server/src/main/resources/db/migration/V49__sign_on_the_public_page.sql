@@ -138,9 +138,9 @@ ALTER TABLE transfers.signed_form
   ADD CONSTRAINT signed_form_device_check CHECK (device IN ('TABLET', 'PHONE', 'EMAIL', 'PUBLIC_PAGE'));
 
 -- The code comes from us, and the other one from the practice. Neither has a link, so "email_grant_check" of V40 stays
--- as it is. So does "email_about_reader_check" of V43, because both have an address of their own.
+-- as it is. So does "email_about_reader_check" of V48, because both have an address of their own.
 ALTER TABLE core.email
-  -- The list of V45, and the two.
+  -- The list of V48, and the two.
   DROP CONSTRAINT email_template_check,
   ADD CONSTRAINT email_template_check CHECK (template IN ('INVITATION', 'REPLY_INBOX_CODE',
     'PRACTICE_CHANGED', 'SIGN_IN_RESET', 'COLLEAGUE_RESET', 'SUPER_ADMIN_RESET', 'PASSWORD_CHANGED',
@@ -150,8 +150,8 @@ ALTER TABLE core.email
     'REQUEST_REMINDER', 'SCANS_LATE',
     'FILES_NEED_ANSWER', 'FILES_NOT_ACCEPTED', 'FILES_DELETED', 'CHECK_DELAYED',
     'CHECK_DELAYED_FOR_PRACTICE', 'FORM_TO_SIGN', 'LINK_ENDS_SOON', 'FILES_GONE', 'SENDING_RECEIPT',
-    'SENDING_RECEIPT_INCOMPLETE', 'PAGE_CODE', 'PAGE_FORM_SIGNED')),
-  -- The list of V45, and the two.
+    'SENDING_RECEIPT_INCOMPLETE', 'RECORD_ARRIVED', 'PAGE_CODE', 'PAGE_FORM_SIGNED')),
+  -- The list of V48, and the two.
   DROP CONSTRAINT email_about_check,
   ADD CONSTRAINT email_about_check
     CHECK ((template IN ('REQUEST_ENDS_SOON', 'REQUEST', 'PRACTICE_STILL_SUSPENDED', 'REQUEST_ANSWERED',
@@ -159,7 +159,7 @@ ALTER TABLE core.email
       'REQUEST_REMINDER', 'SCANS_LATE',
       'FILES_NEED_ANSWER', 'FILES_NOT_ACCEPTED', 'FILES_DELETED', 'CHECK_DELAYED',
       'CHECK_DELAYED_FOR_PRACTICE', 'FORM_TO_SIGN', 'LINK_ENDS_SOON', 'FILES_GONE', 'SENDING_RECEIPT',
-      'SENDING_RECEIPT_INCOMPLETE', 'PAGE_CODE', 'PAGE_FORM_SIGNED'))
+      'SENDING_RECEIPT_INCOMPLETE', 'RECORD_ARRIVED', 'PAGE_CODE', 'PAGE_FORM_SIGNED'))
       = (about_id IS NOT NULL)),
   -- The list of V45, and PAGE_FORM_SIGNED.
   DROP CONSTRAINT email_sender_check,
@@ -168,13 +168,13 @@ ALTER TABLE core.email
       'FILES_NOT_ACCEPTED', 'FILES_DELETED', 'CHECK_DELAYED', 'FORM_TO_SIGN', 'FILES_GONE',
       'SENDING_RECEIPT', 'SENDING_RECEIPT_INCOMPLETE', 'PAGE_FORM_SIGNED')
       AND state = 'WAITING' THEN 2 ELSE 0 END),
-  -- The list of V45, and PAGE_FORM_SIGNED. PAGE_CODE is one of those with all four parts.
+  -- The list of V48, and PAGE_FORM_SIGNED. PAGE_CODE is one of those with all four parts.
   DROP CONSTRAINT email_waiting_check,
   ADD CONSTRAINT email_waiting_check CHECK (num_nonnulls(recipient, subject, body, closed_link) =
     CASE WHEN state <> 'WAITING' THEN 0
       WHEN template IN ('PRACTICE_CHANGED', 'FILE_CHANGED', 'REQUEST_ENDS_SOON',
         'PRACTICE_STILL_SUSPENDED', 'REQUEST_ANSWERED', 'CHANGE_WAITS', 'CHANGE_WAITS_FOR_SUPER_ADMIN',
-        'SCANS_LATE', 'CHECK_DELAYED_FOR_PRACTICE', 'LINK_ENDS_SOON') THEN 2
+        'SCANS_LATE', 'CHECK_DELAYED_FOR_PRACTICE', 'LINK_ENDS_SOON', 'RECORD_ARRIVED') THEN 2
       WHEN template IN ('COLLEAGUE_RESET', 'SUPER_ADMIN_RESET', 'PASSWORD_CHANGED', 'PASSKEY_ADDED',
         'PASSKEY_REMOVED', 'PASSKEYS_COMPLETE', 'PASSKEY_COPIED', 'REQUEST', 'REQUEST_ENDED',
         'ADDRESS_REPLACED', 'REQUEST_REMINDER', 'FILES_NEED_ANSWER', 'FILES_NOT_ACCEPTED',

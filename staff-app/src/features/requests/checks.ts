@@ -1,5 +1,5 @@
 import type { MissingForSending, PatientCheck } from '../../api/patientChecks';
-import type { SigningPack } from '../../api/requests';
+import type { OpenedRequest, SigningPack } from '../../api/requests';
 import type { RequestSending } from '../../api/sendings';
 import type { SignedForm, SignerCheck } from '../../api/signedForms';
 
@@ -60,3 +60,16 @@ export function withNewestChecks(now: SigningPack, before: SigningPack | undefin
   const signer = before?.signedForm?.check;
   return signer ? withSignerCheck(shown, signer) : shown;
 }
+
+/** With the moment that the server has just said for one file. The first one stays for good. */
+export const withDownload = (
+  shown: OpenedRequest,
+  file: string,
+  firstDownloadedAt: string,
+): OpenedRequest => ({
+  ...shown,
+  rounds: shown.rounds.map((round) => ({
+    ...round,
+    files: round.files.map((one) => (one.id === file ? { ...one, firstDownloadedAt } : one)),
+  })),
+});

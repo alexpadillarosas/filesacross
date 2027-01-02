@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { OpenedRequest } from '../../api/requests';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
+import { Incomplete } from './Incomplete';
 import { useRefusedText } from './useRefusedText';
 
 type Told = NonNullable<OpenedRequest['notAccepted']>['told'];
@@ -15,12 +16,17 @@ const ABOUT_PEOPLE = ['OTHER_PERSON', 'SEVERAL_PEOPLE'] as const;
  * that none was accepted, that they were deleted or taken back, or that this Request may be wrong.
  * Never a name of one, because nobody has confirmed yet that they are for this practice.
  */
-export function FilesPart({ request }: { request: OpenedRequest }) {
+export function FilesPart(props: {
+  request: OpenedRequest;
+  /** The files themselves stand on the page, with what is missing. */
+  isRecordShown: boolean;
+}) {
+  const { request, isRecordShown } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
-  const { checked, received, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } =
-    request;
+  const received = isRecordShown ? undefined : request.received;
+  const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
   if (
@@ -52,14 +58,7 @@ export function FilesPart({ request }: { request: OpenedRequest }) {
       {received && (
         <p>{t('files.received', { count: received.files, moment: momentText(received.at) })}</p>
       )}
-      {received && received.leftOut.length > 0 && (
-        <p className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t('files.incomplete', {
-            count: received.leftOut.reduce((sum, { count }) => sum + count, 0),
-            reasons: refusedText(received.leftOut),
-          })}
-        </p>
-      )}
+      {received && <Incomplete leftOut={received.leftOut} />}
       {takenBack && (
         <p>
           {t(`files.takenBack.${takenBack}`)}

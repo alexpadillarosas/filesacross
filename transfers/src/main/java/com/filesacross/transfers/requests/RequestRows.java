@@ -595,6 +595,18 @@ final class RequestRows {
     return textOf(connection, request, "sending_at") != null;
   }
 
+  /** When it got the status that it has. */
+  static Instant sinceOf(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT status_since FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getObject(1, OffsetDateTime.class).toInstant();
+      }
+    }
+  }
+
   /** For people, such as 7KQ-4TX. It never changes. */
   static String referenceOf(Connection connection, UUID request) throws SQLException {
     return textOf(connection, request, "reference");

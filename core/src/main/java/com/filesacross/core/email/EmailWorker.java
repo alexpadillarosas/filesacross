@@ -85,6 +85,7 @@ public class EmailWorker {
           Template.SENDING_RECEIPT,
           Template.SENDING_RECEIPT_INCOMPLETE,
           Template.CHECK_DELAYED_FOR_PRACTICE,
+          Template.RECORD_ARRIVED,
           Template.PAGE_FORM_SIGNED);
 
   /** Until an email that can't leave now is looked at again. */

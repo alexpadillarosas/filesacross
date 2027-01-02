@@ -11,6 +11,7 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useMomentText } from '../../shared/useMomentText';
+import { ifTooLate, useWhenItCloses } from './round';
 import type { Reload } from './WhoSigned';
 import { WithoutNames } from './withoutNames';
 
@@ -52,6 +53,11 @@ export function AnswerPart(props: AnswerPartProps) {
     : resumed?.isOnHold
       ? 'answer.doneOnHold'
       : 'answer.done';
+
+  useWhenItCloses(request, () => {
+    setResumed(undefined);
+    setRefusal(ifTooLate);
+  });
 
   async function resume(shown: string) {
     setBusy(true);

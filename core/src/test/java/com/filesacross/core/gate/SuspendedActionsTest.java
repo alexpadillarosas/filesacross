@@ -40,6 +40,7 @@ class SuspendedActionsTest {
           PROPOSE_SHARED_ENTRY_CHANGE,
           DECIDE_SHARED_ENTRY_CHANGE,
           PREPARE_REQUEST,
+          REOPEN_REQUEST,
           SEND_REQUEST,
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,
@@ -122,6 +123,8 @@ class SuspendedActionsTest {
           SWITCH_PUBLIC_PAGE_OFF,
           RELEASE_RECORDS,
           EMAIL_SENDING_RECEIPT,
+          DOWNLOAD_RECORD,
+          EMAIL_RECORD_ARRIVED,
           SEND_PAGE_FORM_SIGNED ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,

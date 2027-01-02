@@ -107,6 +107,9 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      if (from === 'CLOSED' && names.to) {
+        return t('history.reopened', { to: names.to });
+      }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {
         return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });
@@ -232,6 +235,12 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     }
     if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
       return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
+    }
+    const { file, round } = entry;
+    if (event === 'FILE_DOWNLOADED' && file) {
+      return round && round > 1
+        ? t('history.laterFileDownloaded', { number: file, round })
+        : t('history.fileDownloaded', { number: file });
     }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {

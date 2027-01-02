@@ -1232,6 +1232,23 @@ public class TwoPractices {
     return new Person(id, row[1], linkOf(id));
   }
 
+  /** One more, who has no set-up link. {@link #person} can give either of them from then on. */
+  public Person addStaff(Practice practice) {
+    var id = UUID.randomUUID();
+    var email = remember(id + "@clinic.example");
+    run(
+        """
+        INSERT INTO core.person (id, name, email, role, created_at, practice_id)
+        VALUES (?, ?, ?, 'STAFF', ?, ?)\
+        """,
+        id,
+        remember("Invented Person " + id),
+        email,
+        clock.instant().atOffset(ZoneOffset.UTC),
+        practice.id());
+    return new Person(id, email, null);
+  }
+
   /**
    * The token of a new session.
    *

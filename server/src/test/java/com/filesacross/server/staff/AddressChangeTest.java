@@ -898,7 +898,15 @@ class AddressChangeTest {
     postIn(
             as(otherStaff),
             path(both.other(), "requests/%s/withdraw".formatted(theirs.request())),
-            Map.of("status", "OPENED", "telling", "EMAIL", "pressedBy", otherStaff.email()))
+            Map.of(
+                "status",
+                "OPENED",
+                "since",
+                helper.sinceOf(theirs.request()),
+                "telling",
+                "EMAIL",
+                "pressedBy",
+                otherStaff.email()))
         .then()
         .statusCode(204);
     assertThat(states()).containsExactly("PENDING");
@@ -2250,6 +2258,7 @@ class AddressChangeTest {
     proposed(NEW);
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(own.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {
@@ -2273,7 +2282,15 @@ class AddressChangeTest {
     postIn(
             as(staff),
             path(practice, "requests/%s/withdraw".formatted(own.request())),
-            Map.of("status", "OPENED", "telling", telling, "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "OPENED",
+                "since",
+                helper.sinceOf(own.request()),
+                "telling",
+                telling,
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     emails.sendDue();
@@ -2298,7 +2315,15 @@ class AddressChangeTest {
     postIn(
             as(staff),
             path(practice, "requests/%s/withdraw".formatted(own.request())),
-            Map.of("status", "SENT", "telling", "PHONE_EARLIER", "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "SENT",
+                "since",
+                helper.sinceOf(own.request()),
+                "telling",
+                "PHONE_EARLIER",
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     clock.forward(Duration.ofHours(1));
