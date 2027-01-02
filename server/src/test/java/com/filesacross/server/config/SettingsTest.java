@@ -522,4 +522,70 @@ class SettingsTest {
           .hasMessageContaining(Settings.FORM_BY_EMAIL + " must be true, false or empty");
     }
   }
+
+  /** Until a lawyer has read what stands on the paper (T-19). */
+  @ParameterizedTest
+  @ValueSource(strings = {"true", "TRUE", "yes", "1", " ", "on"})
+  void productionDoesNotStartWithFormsOnPaper(String value) {
+    assertThatThrownBy(() -> with(Settings.PAPER_FORM, value, "prod").checkForServer())
+        .isInstanceOf(UnsafeSettingsException.class)
+        .hasMessageContaining(Settings.PAPER_FORM + " must be empty");
+    for (var profile : List.of("prod", "prod,extra", "dev,prod")) {
+      assertThatThrownBy(() -> Settings.takesPaperForms(value, profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+    }
+  }
+
+  @Test
+  void formsAreOnlySignedOnPaperWhereSomebodySaysSo() {
+    for (var value : new String[] {null, "", "false"}) {
+      for (var profile : List.of("prod", "dev", "test")) {
+        assertThatCode(() -> with(Settings.PAPER_FORM, value, profile).checkForServer())
+            .doesNotThrowAnyException();
+        assertThat(Settings.takesPaperForms(value == null ? "" : value, profile)).isFalse();
+      }
+    }
+    for (var profile : List.of("dev", "test")) {
+      assertThatCode(() -> with(Settings.PAPER_FORM, "true", profile).checkForServer())
+          .doesNotThrowAnyException();
+      assertThat(Settings.takesPaperForms("true", profile)).isTrue();
+    }
+  }
+
+  /** CLOSED: no line in the settings of the server opens a page there. */
+  @ParameterizedTest
+  @ValueSource(strings = {"open", "OPEN", "true", "yes", "1", " ", "closed"})
+  void productionDoesNotStartWithPublicPages(String value) {
+    assertThatThrownBy(() -> with(Settings.PUBLIC_PAGES, value, "prod").checkForServer())
+        .isInstanceOf(UnsafeSettingsException.class)
+        .hasMessageContaining(Settings.PUBLIC_PAGES + " must be empty")
+        .hasMessageContaining("privacy notice");
+    for (var profile : List.of("prod", "prod,extra", "dev,prod")) {
+      assertThatThrownBy(() -> Settings.opensPublicPages(value, profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+      // The one that says it to the rest of the server.
+      assertThatThrownBy(() -> new PublicPagesOfServer(value, profile))
+          .isInstanceOf(UnsafeSettingsException.class);
+    }
+  }
+
+  @Test
+  void publicPagesAreOnlyOpenWhereSomebodySaysSo() {
+    for (var value : new String[] {null, ""}) {
+      for (var profile : List.of("prod", "dev", "test")) {
+        assertThatCode(() -> with(Settings.PUBLIC_PAGES, value, profile).checkForServer())
+            .doesNotThrowAnyException();
+        assertThat(Settings.opensPublicPages("", profile)).isFalse();
+        assertThat(new PublicPagesOfServer("", profile).isOpen()).isFalse();
+      }
+    }
+    for (var profile : List.of("dev", "test")) {
+      assertThatCode(() -> with(Settings.PUBLIC_PAGES, "open", profile).checkForServer())
+          .doesNotThrowAnyException();
+      assertThat(Settings.opensPublicPages("open", profile)).isTrue();
+      assertThat(new PublicPagesOfServer("open", profile).isOpen()).isTrue();
+      assertThatThrownBy(() -> with(Settings.PUBLIC_PAGES, "true", profile).checkForServer())
+          .hasMessageContaining(Settings.PUBLIC_PAGES + " must be open or empty");
+    }
+  }
 }

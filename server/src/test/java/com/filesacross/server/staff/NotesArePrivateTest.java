@@ -175,6 +175,20 @@ class NotesArePrivateTest {
       all.put("super " + what, whole(getIn(superAdmin, own(what))));
       all.put("stranger " + what, whole(getIn(ofStranger, own(what))));
     }
+    // The support view, where even the deletion of a note is no entry. When it was asked differs.
+    all.put(
+        "support",
+        whole(
+                postIn(
+                    superAdmin,
+                    "/api/staff/support/requests/%s/openings".formatted(opened.request()),
+                    ""))
+            .replaceAll("\"asOf\":\"[^\"]*\"", ""));
+    all.put("support problems", whole(getIn(superAdmin, "/api/staff/support/problems")));
+    all.put(
+        "support search",
+        whole(
+            postIn(superAdmin, "/api/staff/support/search", Map.of("practice", both.one().id()))));
     var page = new HashMap<String, Object>();
     page.put("page", UUID.fromString("0197e000-0000-7000-8000-0000000000ac"));
     page.put("openedBy", stranger.email());
@@ -202,6 +216,7 @@ class NotesArePrivateTest {
     assertThat(without.get("signed form")).startsWith("200 ").contains("%PDF");
     assertThat(without.get("helping team")).startsWith("200 ");
     assertThat(without.get("own list")).startsWith("200 ");
+    assertThat(without.get("support")).startsWith("200 ").contains("LINK_OPENED");
     assertThat(answersOfOthers()).as("The answers don't change by themselves").isEqualTo(without);
     addNotes();
     assertThat(answersOfOthers()).isEqualTo(without);
@@ -377,6 +392,7 @@ class NotesArePrivateTest {
     SentEmails.clear();
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {

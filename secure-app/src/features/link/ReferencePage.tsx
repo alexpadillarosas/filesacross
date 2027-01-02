@@ -6,12 +6,13 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
 import { TextField } from '../../shared/TextField';
-import { CodeForm } from './CodeForm';
+import { CodeForm } from '../../shared/CodeForm';
 import { createReference, type ReferenceProblem, type ReferenceView } from './referenceStore';
 import { timeOf } from './time';
 
@@ -123,9 +124,7 @@ function AskPage({ view, onType, onAsk, onHaveCode, children }: AskPageProps) {
   );
 }
 
-type Translate = ReturnType<typeof useTranslation>['t'];
-
-function askingWords(t: Translate, why: ReferenceProblem['why']): string {
+function askingWords(t: TFunction, why: ReferenceProblem['why']): string {
   switch (why.result) {
     case 'not-a-reference':
       return t('reference.not-a-reference');
@@ -140,7 +139,7 @@ function askingWords(t: Translate, why: ReferenceProblem['why']): string {
   }
 }
 
-function codeWords(t: Translate, why: ReferenceProblem['why']): string {
+function codeWords(t: TFunction, why: ReferenceProblem['why']): string {
   switch (why.result) {
     case 'wrong':
       return t('reference.code.wrong', { count: why.triesLeft });

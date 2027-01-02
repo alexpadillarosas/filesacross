@@ -1,5 +1,5 @@
 #!/bin/sh
-# Creates the four database roles. Used by development, by the tests and by production.
+# Creates the five database roles. Used by development, by the tests and by production.
 # Safe to run again: it then only sets the passwords and rights.
 #
 #   filesacross_migrator  changes the structure and owns everything in it
@@ -7,6 +7,9 @@
 #   filesacross_disposal  used once a day by the command that deletes what was never signed. It can read
 #                         no detail of a patient, and can delete nothing that was signed
 #   filesacross_lookup    owns the few functions that find a practice. Nobody can sign in with it
+#   filesacross_support   owns the few functions with which the Super Admin looks at one request. They
+#                         can read the name of a patient, so they have a role of their own. Nobody can
+#                         sign in with it
 #
 # Needs: POSTGRES_USER and POSTGRES_DB (an administrator and the database),
 #        FILESACROSS_MIGRATION_DB_PASSWORD, FILESACROSS_DB_PASSWORD and
@@ -33,6 +36,7 @@ SELECT 'CREATE ROLE filesacross_migrator' WHERE to_regrole('filesacross_migrator
 SELECT 'CREATE ROLE filesacross_app' WHERE to_regrole('filesacross_app') IS NULL \gexec
 SELECT 'CREATE ROLE filesacross_disposal' WHERE to_regrole('filesacross_disposal') IS NULL \gexec
 SELECT 'CREATE ROLE filesacross_lookup' WHERE to_regrole('filesacross_lookup') IS NULL \gexec
+SELECT 'CREATE ROLE filesacross_support' WHERE to_regrole('filesacross_support') IS NULL \gexec
 
 ALTER ROLE filesacross_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
   PASSWORD :'migrator_password';
@@ -42,8 +46,11 @@ ALTER ROLE filesacross_disposal LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPL
   PASSWORD :'disposal_password';
 ALTER ROLE filesacross_lookup NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
   PASSWORD NULL;
--- Lets a migration give it a function. Without INHERIT, what it may see stays out of reach.
+ALTER ROLE filesacross_support NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  PASSWORD NULL;
+-- Lets a migration give them a function. Without INHERIT, what they may see stays out of reach.
 GRANT filesacross_lookup TO filesacross_migrator WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
+GRANT filesacross_support TO filesacross_migrator WITH INHERIT FALSE, SET TRUE, ADMIN FALSE;
 
 REVOKE ALL ON DATABASE :"DBNAME" FROM PUBLIC;
 GRANT CONNECT, CREATE ON DATABASE :"DBNAME" TO filesacross_migrator;

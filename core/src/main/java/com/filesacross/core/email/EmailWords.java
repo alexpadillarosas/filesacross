@@ -17,8 +17,10 @@ import jakarta.enterprise.inject.Instance;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -130,7 +132,7 @@ public class EmailWords {
       case PRACTICE_NAME -> "Example Practice";
       case BUSINESS_NAME -> "Example Business";
       case PHONE -> "(02) 5550 1234";
-      case URGENT, USB, SO_FAR ->
+      case URGENT, USB, SO_FAR, BLOCKED_FILES ->
           modules.stream()
               .filter(module -> module.isFor(template))
               .findFirst()
@@ -138,14 +140,17 @@ public class EmailWords {
               .orElse("");
       case RESET_BY -> Letter.resetBy(Role.PRACTICE_ADMIN);
       case HELP -> Letter.help(Role.STAFF);
+      case SENT_AT, CONFIRMED_AT ->
+          Letter.moment(Instant.parse("2027-02-28T02:05:00Z"), ZoneId.of("Australia/Sydney"));
+      case NUMBER_OF_FILES -> "3";
       case DAYS -> Letter.days(7);
       case HOURS -> Letter.hours(24);
       case MINUTES -> Letter.minutes(20);
       case FILE -> "00000000-0000-7000-8000-000000000000";
       case LATE_FILES ->
-          "3 files that Old Practices uploaded wait for the virus scanner, which gives no result."
-              + " Until they are checked, nobody can open them. FilesAcross asks again by itself,"
-              + " but not without an end.";
+          "3 uploaded files wait for the virus scanner, which gives no result. Until they are"
+              + " checked, nobody can open them. FilesAcross asks again by itself, but not without an"
+              + " end.";
       case REFERENCE -> "7KQ-4TX";
       case DATE -> Letter.date(LocalDate.of(2027, 2, 28));
       case LINK ->

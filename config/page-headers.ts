@@ -1,5 +1,8 @@
-/** @param connections where the page may send something to */
-const policy = (connections: string) =>
+/**
+ * @param connections where the page may send something to
+ * @param more further rules
+ */
+const policy = (connections: string, ...more: string[]) =>
   [
     "default-src 'none'",
     "script-src 'self'",
@@ -7,10 +10,14 @@ const policy = (connections: string) =>
     "img-src 'self'",
     "font-src 'self'",
     `connect-src ${connections}`,
+    ...more,
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
   ].join('; ');
+
+const connectionsTo = (uploads?: string) =>
+  uploads ? `'self' ${new URL(uploads).origin}` : "'self'";
 
 /** The headers of every page (AD-2, Q-48). Passkeys can be made and used on none. */
 const PAGE_HEADERS = {
@@ -31,17 +38,24 @@ const PAGE_HEADERS = {
  */
 export const visitorHeaders = (uploads?: string) =>
   uploads
-    ? {
-        ...PAGE_HEADERS,
-        'Content-Security-Policy': policy(`'self' ${new URL(uploads).origin}`),
-      }
+    ? { ...PAGE_HEADERS, 'Content-Security-Policy': policy(connectionsTo(uploads)) }
     : PAGE_HEADERS;
 
-/** The only app where passkeys work. */
-export const STAFF_HEADERS = {
+/**
+ * The headers of the app for Staff, the only one where passkeys work.
+ *
+ * @param records the address of the store that gives out received files. Each download begins in a
+ *   frame of its own, so this is the only address that a frame can have. Without one, there is none
+ * @param uploads the address of the store that takes scans of paper forms, as for visitors
+ */
+export const staffHeaders = (records?: string, uploads?: string) => ({
   ...PAGE_HEADERS,
+  'Content-Security-Policy': policy(
+    connectionsTo(uploads),
+    records ? `frame-src ${new URL(records).origin}` : 'frame-src',
+  ),
   'Permissions-Policy': 'publickey-credentials-create=(self), publickey-credentials-get=(self)',
-};
+});
 
 /**
  * The headers of the public website. Stricter: it asks no server for anything and shows no picture

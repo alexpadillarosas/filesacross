@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs, type Person } from './people';
 import { button, expectScreen, field, MODES, open } from './screens';
-import { expectHeading, inDatabase, inEmailTo, secret, STAFF } from './steps';
+import { expectHeading, inDatabase, inEmailTo, secret, STAFF, openAfresh } from './steps';
 import { emailLeft, enter, newSent, OPENED } from './uploads';
 
 const ON_HOLD = 'This request is on hold';
@@ -168,8 +168,7 @@ for (const mode of MODES) {
       await visitor.page.goto(sent.link);
       await expectHeading(visitor.page, DEAD);
       // Only the part after the # is another one, so the page doesn't load again by itself.
-      await visitor.page.goto('about:blank');
-      await visitor.page.goto(newLink);
+      await openAfresh(visitor.page, newLink);
       await expectHeading(visitor.page, `${practice.name} is asking for a patient's records`);
     });
 
@@ -193,8 +192,7 @@ for (const mode of MODES) {
       await button(page, 'Confirm this address').press('Enter');
       await expect(status).toHaveText('The address is confirmed.');
       await expectScreen(page, 'Old Practice', mode);
-      await visitor.page.goto('about:blank');
-      await visitor.page.goto(newLink);
+      await openAfresh(visitor.page, newLink);
       await expectHeading(visitor.page, DEAD);
       await page.goto(`${STAFF}/requests`);
       await expect(page.getByText('The address is confirmed again. Send again')).toBeVisible();

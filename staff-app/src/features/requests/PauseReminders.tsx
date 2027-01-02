@@ -16,6 +16,7 @@ import { Problem } from '../../shared/Problem';
 import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
+import { ifTooLate, useWhenItCloses } from './round';
 import type { Reload } from './WhoSigned';
 import { WithoutNames } from './withoutNames';
 
@@ -76,6 +77,13 @@ export function PauseReminders(props: PauseRemindersProps) {
   const possible = firstDay && lastDay ? { firstDay, lastDay } : undefined;
   const day = (one: string) => longDateWithWeekday(one, i18n.language);
 
+  useWhenItCloses(request, () => {
+    setTyped(undefined);
+    setLonger(undefined);
+    setWrong(undefined);
+    setDone(undefined);
+    setRefusal(ifTooLate);
+  });
   if (typed && hasHeard && typed.shown !== (pausedUntil ?? undefined)) {
     setTyped({ ...typed, shown: pausedUntil ?? undefined });
     setHasHeard(false);

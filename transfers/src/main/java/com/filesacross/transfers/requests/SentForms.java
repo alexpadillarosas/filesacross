@@ -23,9 +23,10 @@ import java.util.UUID;
 import org.jboss.logging.Logger;
 
 /**
- * Locks each Signed Form in the store once something was sent with it, and moves the end of the
- * lock on (AD-7). Not in the transaction that sends, because the store can be slow or fail. That a
- * form stays doesn't depend on it: nothing here removes one that was kept, locked or not.
+ * Locks each Signed Form in the store once something was sent with it, and each receipt that an Old
+ * Practice got, and moves the end of the lock on (AD-7). Not in the transaction that sends, because
+ * the store can be slow or fail. That a form stays doesn't depend on it: nothing here removes one
+ * that was kept, locked or not.
  */
 @ApplicationScoped
 public class SentForms implements TimedWork {
@@ -66,7 +67,7 @@ public class SentForms implements TimedWork {
       } catch (RuntimeException e) {
         // It is due again in the next run. infra/README.md names these words.
         failures++;
-        LOG.errorf("A signed form wasn't locked: %s: %s", file, ErrorSummary.of(e));
+        LOG.errorf("A signed form or a receipt wasn't locked: %s: %s", file, ErrorSummary.of(e));
       }
     }
   }
@@ -80,10 +81,15 @@ public class SentForms implements TimedWork {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT s.id FROM core.stored_file s JOIN transfers.signed_form f ON f.file_id = s.id
+            SELECT s.id FROM core.stored_file s
             WHERE (s.locked_until IS NULL OR s.locked_until < ?)
-              AND EXISTS (SELECT FROM transfers.request r
-                WHERE r.pack_id = f.pack_id AND r.sent_to IS NOT NULL)
+              AND (EXISTS (SELECT FROM transfers.receipt c WHERE c.file_id = s.id)
+                OR EXISTS (SELECT FROM transfers.signed_form f JOIN transfers.request r
+                    ON r.pack_id = f.pack_id
+                  WHERE f.file_id = s.id AND r.sent_to IS NOT NULL)
+                OR EXISTS (SELECT FROM transfers.paper_form f JOIN transfers.request r
+                    ON r.id = f.request_id
+                  WHERE f.file_id = s.id AND r.sent_to IS NOT NULL))
             ORDER BY CASE WHEN s.locked_until < ? THEN 1 WHEN s.locked_until IS NULL THEN 2 ELSE 3 END,
               s.locked_until, s.id\
             """)) {

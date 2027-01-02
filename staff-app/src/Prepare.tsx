@@ -67,6 +67,7 @@ export function Prepare({ way, ...props }: PrepareProps & { way: Way }) {
   }, [start, pathname, navigate]);
   const chosen = start?.oldPractice;
   const isOwn = chosen?.practice === props.practice && chosen.email === props.email;
+  const entries = chosen && isOwn ? [chosen.entry] : [];
   return pack ? (
     <SavedRequests
       key={pathname}
@@ -75,9 +76,10 @@ export function Prepare({ way, ...props }: PrepareProps & { way: Way }) {
       way={way}
       isPrepared={start?.isPrepared === true}
       old={start?.old ?? []}
+      chosen={entries}
     />
   ) : (
-    <NewRequests key="new" {...props} chosen={chosen && isOwn ? [chosen.entry] : []} />
+    <NewRequests key="new" {...props} chosen={entries} />
   );
 }
 
@@ -92,6 +94,8 @@ interface SavedRequestsProps extends PrepareProps {
   way: Way;
   isPrepared: boolean;
   old: OldRequest[];
+  /** Only for the way to another one. */
+  chosen: OldPractice[];
 }
 
 function SavedRequests(props: SavedRequestsProps & { pack: string }) {
@@ -102,6 +106,7 @@ function SavedRequests(props: SavedRequestsProps & { pack: string }) {
   const [page] = useState<OpenedBy>(() => ({ page: openedPage(pack), openedBy: email }));
   const [isPrepared] = useState(props.isPrepared);
   const [old] = useState(props.old);
+  const [chosen] = useState(props.chosen);
   const [found, setFound] = useState<Found>();
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -128,7 +133,9 @@ function SavedRequests(props: SavedRequestsProps & { pack: string }) {
     };
   }, [practice, pack, page, tries, onSessionChanged]);
   if (found?.result === 'done') {
-    return <OneOfThem {...props} isPrepared={isPrepared} old={old} found={found.shown} />;
+    return (
+      <OneOfThem {...props} isPrepared={isPrepared} old={old} chosen={chosen} found={found.shown} />
+    );
   }
   const problem =
     found && (found.result === 'limit' ? limitText(found) : t(`request.${found.result}`));
@@ -151,12 +158,14 @@ function SavedRequests(props: SavedRequestsProps & { pack: string }) {
 }
 
 function OneOfThem(props: SavedRequestsProps & { found: SigningPack }) {
-  const { found, way, ...about } = props;
+  const { found, way, chosen, ...about } = props;
   // Until the signature, the form itself is corrected. What has ended is only shown.
   const isNew = way === 'corrected' && canCorrect(found);
   const isForAnother = way === 'another';
   const [start] = useState(() =>
-    draftOf((isForAnother ? formForAnother : isNew ? formAgain : formOf)(found)),
+    draftOf(
+      isForAnother ? formForAnother(found, chosen) : isNew ? formAgain(found) : formOf(found),
+    ),
   );
   if (isForAnother) {
     return <RequestSteps {...about} start={start} isForAnother />;
@@ -172,7 +181,7 @@ interface RequestStepsProps extends PrepareProps {
   /** What is signed, and wrong. */
   corrects?: SigningPack;
   isPrepared?: boolean;
-  /** With the details of a Patient whose Old Practice couldn't help. */
+  /** With the details of a Patient whose Old Practice couldn't help, or whose Request has ended. */
   isForAnother?: boolean;
   old?: OldRequest[];
 }
@@ -208,7 +217,9 @@ function RequestSteps(props: RequestStepsProps) {
   const allOld = [
     ...old,
     ...(corrects ? toCorrect(corrects) : [])
-      .map(({ id, reference, oldPractice }) => ({ id, reference, name: oldPractice.name }))
+      .map(({ id, reference, oldPractice, closing }) => ({
+        ...{ id, reference, name: oldPractice.name, closing },
+      }))
       .filter((one) => isOpen(one) && !old.some(({ id }) => id === one.id)),
   ];
   // An earlier try had prepared it already, so nothing leads to its own page.
@@ -322,7 +333,9 @@ function RequestSteps(props: RequestStepsProps) {
               : corrects
                 ? 'correct.help'
                 : isForAnother
-                  ? 'request.anotherHelp'
+                  ? start.typed.oldPractices.length > 0
+                    ? 'request.anotherSameHelp'
+                    : 'request.anotherHelp'
                   : 'request.help',
           )}
         </p>

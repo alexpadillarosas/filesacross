@@ -18,8 +18,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
@@ -72,10 +75,26 @@ class EndpointTest {
   @ParameterizedTest
   @MethodSource("endpoints")
   void isNotFoundOnTheOtherAddress(Endpoints.Endpoint endpoint) {
-    on(hostOf(endpoint.path()))
-        .request(endpoint.method(), endpoint.anyPath())
-        .then()
-        .statusCode(not(equalTo(404)));
+    var own = hostOf(endpoint.path());
+    if (endpoint.access().orElseThrow().signIn() == SignIn.PAGE_VISITOR) {
+      // Whatever is the matter with a public page, this is its one answer.
+      // What needs a body looks at it first. This one is right for none of them.
+      var request = on(own).header("Origin", "http://" + own);
+      if (!endpoint.path().endsWith("/continue")) {
+        request.contentType("application/json").body("{}");
+      }
+      request
+          .request(endpoint.method(), endpoint.anyPath())
+          .then()
+          .statusCode(404)
+          .body("code", equalTo("page-not-available"));
+    } else if (AccessTest.isOfTheSupportView(endpoint)) {
+      // Without a session it is as if it weren't there. SupportViewTest shows with one that it is,
+      // and that it is only here.
+      on(own).request(endpoint.method(), endpoint.anyPath()).then().statusCode(404);
+    } else {
+      on(own).request(endpoint.method(), endpoint.anyPath()).then().statusCode(not(equalTo(404)));
+    }
 
     for (var host : List.of(otherHost(endpoint.path()), "localhost", "elsewhere.example")) {
       on(host)
@@ -163,8 +182,10 @@ class EndpointTest {
 
   /**
    * Staff hear that files came, and get neither a file nor an address of one, before it was checked
-   * (AD-7). The two files that anybody gets are the forms that the patient signed. Whoever adds one
-   * here says why nobody gets an unchecked file with it.
+   * (AD-7). The files that anybody gets are the forms that were signed. A scan of one on paper
+   * comes only once it passed every check, for Staff, and once it was confirmed, for the Old
+   * Practice: PaperScanTest and PaperSentTest show that. Whoever adds one here says why nobody gets
+   * an unchecked file with it.
    */
   @Test
   void noEndpointGivesStaffAnIncomingFile() throws IOException {
@@ -202,6 +223,9 @@ class EndpointTest {
     }
     assertThat(otherThanText)
         .containsExactlyInAnyOrder(
+            "/api/staff/practices/{practice}/requests/{request}/paper-form/look"
+                + " application/octet-stream",
+            "/api/visitor/links/{link}/paper-form application/octet-stream",
             "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open"
                 + " application/octet-stream",
             "/api/visitor/links/{link}/signed-form application/pdf");
@@ -209,13 +233,63 @@ class EndpointTest {
     assertThat(document("visitor").at("/components/schemas").propertyNames())
         .contains("PartAddress", "UploadedFile", "UploadedFiles");
     assertThat(document("staff").at("/components/schemas").propertyNames())
-        .doesNotContain("PartAddress", "UploadedFile", "UploadedFiles", "ContinuedFile");
-    // Nor under another name: these stand only in what the visitor gets.
+        .doesNotContain("UploadedFile", "UploadedFiles");
+    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing, a
+    // scan of a form on paper, and only its own two schemas may say how.
+    var ofPaper =
+        Map.of(
+            "UploadLimits", Set.of("partSize"),
+            "PaperScanFile", Set.of("partSize", "begun"));
     for (var schema : document("staff").at("/components/schemas").properties()) {
+      var hidden =
+          new HashSet<>(Set.of("partSize", "begun", "etag", "storedName", "uploadId", "download"));
+      hidden.removeAll(ofPaper.getOrDefault(schema.getKey(), Set.of()));
       assertThat(schema.getValue().path("properties").propertyNames())
           .as(schema.getKey())
-          .doesNotContain("partSize", "begun", "etag", "storedName", "uploadId", "download");
+          .doesNotContainAnyElementsOf(hidden);
     }
+  }
+
+  /**
+   * How a file is uploaded stands only with the scan of a form on paper. Otherwise a later endpoint
+   * could give Staff the address of a file that an Old Practice sent.
+   */
+  @Test
+  void onlyAPaperFormTellsStaffHowToUpload() throws IOException {
+    var document = document("staff");
+    var found = new ArrayList<String>();
+    for (var path : document.path("paths").properties()) {
+      for (var operation : path.getValue().properties()) {
+        for (var schema : schemasOf(document, operation.getValue())) {
+          if (Set.of("PartAddress", "ContinuedFile", "PaperScanFile", "UploadLimits")
+              .contains(schema)) {
+            found.add(operation.getKey() + " " + path.getKey() + " " + schema);
+          }
+        }
+      }
+    }
+    var paper = "/api/staff/practices/{practice}/requests/{request}/paper-form";
+    assertThat(found)
+        .containsExactlyInAnyOrder(
+            "get " + paper + " PaperScanFile",
+            "get " + paper + " UploadLimits",
+            "post " + paper + "/files/{file}/part PartAddress",
+            "post " + paper + "/files/{file}/continue ContinuedFile");
+  }
+
+  /** The names of all schemas to which this leads, also through other schemas. */
+  private static Set<String> schemasOf(JsonNode document, JsonNode from) {
+    var names = new HashSet<String>();
+    var next = new ArrayList<>(List.of(from));
+    while (!next.isEmpty()) {
+      for (var target : next.removeLast().findValuesAsString("$ref")) {
+        var name = target.substring(target.lastIndexOf('/') + 1);
+        if (names.add(name)) {
+          next.add(document.at("/components/schemas").path(name));
+        }
+      }
+    }
+    return names;
   }
 
   /** The build writes the documents before the tests run. */

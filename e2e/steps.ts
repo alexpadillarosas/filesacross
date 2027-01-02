@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { errors, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { setting } from './apps';
@@ -17,6 +17,58 @@ export function inDatabase(change: string) {
   const project = setting('FILESACROSS_COMPOSE_PROJECT');
   const psql = ['psql', '-qU', 'postgres', '-d', 'filesacross', '-c', change];
   execFileSync('docker', ['compose', '-p', project, 'exec', '-T', 'database', ...psql]);
+}
+
+/**
+ * Another tab of this browser. WebKit sometimes gets the answer for it and then never asks for the scripts of the page
+ * (requests.log showed that). So there, and only there, it is opened once more, before anything was looked at.
+ */
+export async function openTab(context: BrowserContext, address: string): Promise<Page> {
+  const tab = await context.newPage();
+  if (context.browser()?.browserType().name() !== 'webkit') {
+    await tab.goto(address);
+    return tab;
+  }
+  try {
+    await tab.goto(address, { timeout: 30_000 });
+    return tab;
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) {
+      throw error;
+    }
+    console.warn('WebKit never finished another tab, so it is opened once more.');
+  }
+  await tab.close();
+  const again = await context.newPage();
+  await again.goto(address);
+  return again;
+}
+
+/**
+ * Opens a link as somebody who just followed it. Only the part after # differs, so without the
+ * empty page between, the browser wouldn't load anything.
+ *
+ * On Linux, WebKit sometimes never goes on with such a load although our server answered it within
+ * milliseconds. Only there, and only once, it is opened again. A link that was used up by the first
+ * try still fails the test.
+ */
+export async function openAfresh(page: Page, address: string): Promise<void> {
+  await page.goto('about:blank');
+  if (page.context().browser()?.browserType().name() !== 'webkit') {
+    await page.goto(address);
+    return;
+  }
+  try {
+    await page.goto(address, { timeout: 20_000 });
+    return;
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) {
+      throw error;
+    }
+    console.warn('WebKit never finished a page load, so the link is opened once more.');
+  }
+  await page.goto('about:blank');
+  await page.goto(address);
 }
 
 /** One value that the database has now. */

@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { askedFilesOf } from '../../api/moreFiles';
 import {
   earlierHistory,
   type HistoryEntry,
@@ -89,10 +90,13 @@ const daysOf = ({ dayBefore, dayAfter }: HistoryEntry) =>
   !dayAfter ? 'ended' : !dayBefore ? 'first' : dayBefore === dayAfter ? 'same' : 'changed';
 
 /** Never a code, also when the server knows something that this page doesn't know yet. */
-function useSentence({ patient, oldPractice }: OpenedRequest) {
+function useSentence(opened: OpenedRequest) {
+  const { patient, oldPractice } = opened;
   const { t, i18n } = useTranslation();
   const deviceText = useDeviceText();
   const refusedText = useRefusedText();
+  /** When more files were asked for first. What was sent since then is called all or a part of that. */
+  const askedAt = askedFilesOf(opened).at(-1)?.at;
   return (entry: HistoryEntry): string => {
     const { event, from, to, closedReason, changed, problem, formEnded, signedBy } = entry;
     const device = deviceText(entry.device);
@@ -107,6 +111,9 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      if (from === 'CLOSED' && names.to) {
+        return t('history.reopened', { to: names.to });
+      }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {
         return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });
@@ -167,6 +174,16 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
         });
       }
     }
+    const { callTo, told } = entry;
+    if (event === 'CALL_AGAIN_CHOSEN' && callTo && i18n.exists(`history.putOff.${callTo}.first`)) {
+      return t(`history.putOff.${callTo}.${dayBefore ? 'changed' : 'first'}`, {
+        before: dayBefore && longDate(dayBefore, i18n.language),
+        after: dayAfter && longDate(dayAfter, i18n.language),
+      });
+    }
+    if (event === 'PERSON_TOLD' && told && i18n.exists(`history.told.${told}`)) {
+      return t(`history.told.${told}`);
+    }
     const days = `history.day.${event ?? ''}.${daysOf(entry)}`;
     if (i18n.exists(days)) {
       return t(days as 'history.day.REMINDERS_PAUSED.changed', {
@@ -203,13 +220,20 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (entry.earlierSending && i18n.exists(earlier)) {
       return t(earlier as 'history.earlierSending.SENT_EMAIL_CAME_BACK');
     }
-    const sent = `history.recordsSent.${entry.sentAs ?? ''}`;
+    const isForMore = askedAt !== undefined && Date.parse(entry.at) >= Date.parse(askedAt);
+    const sent = `history.${isForMore ? 'moreSent' : 'recordsSent'}.${entry.sentAs ?? ''}`;
     if (event === 'RECORDS_SENT' && entry.files && i18n.exists(sent, { count: entry.files })) {
       return t(sent as 'history.recordsSent.FULL', { count: entry.files });
     }
     const { files, refused, returned } = entry;
     if (event === 'FILES_REFUSED' && files && refused) {
       return t('history.filesRefused', { reasons: refusedText([{ why: refused, count: files }]) });
+    }
+    if (event === 'FILES_RECEIVED' && files) {
+      const all = t('history.filesReceived', { count: files });
+      return entry.leftOut
+        ? `${all} ${t('history.receivedWithout', { count: entry.leftOut })}`
+        : all;
     }
     if (event === 'FILES_LEFT_OUT' && files) {
       return t('history.filesLeftOut', { count: files });
@@ -226,6 +250,39 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     }
     if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
       return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
+    }
+    const { file, round } = entry;
+    if (event === 'FILE_DOWNLOADED' && file) {
+      return round && round > 1
+        ? t('history.laterFileDownloaded', { number: file, round })
+        : t('history.fileDownloaded', { number: file });
+    }
+    if (event === 'RECEIVED_FILES_CONFIRMED' && files) {
+      const all = t('history.rightPatient', { count: files, patient });
+      return entry.blocked ? `${all} ${t('history.blockedToo', { count: entry.blocked })}` : all;
+    }
+    if (event === 'UNCONFIRMED_FILES_DELETED' && files) {
+      const isBlocked = entry.blocked === files;
+      const all =
+        round && round > 1
+          ? t(isBlocked ? 'history.laterBlockedDeleted' : 'history.laterUnconfirmedDeleted', {
+              count: files,
+              round,
+            })
+          : t(isBlocked ? 'history.blockedDeleted' : 'history.unconfirmedDeleted', {
+              count: files,
+            });
+      return entry.blocked && !isBlocked
+        ? `${all} ${t('files.blockedOfThem', { count: entry.blocked })}`
+        : all;
+    }
+    const receipt = `history.receiptNotDelivered.${entry.receipt ?? ''}`;
+    if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {
+      return t(receipt as 'history.receiptNotDelivered.DELIVERY');
+    }
+    const printed = `history.ofVersion.${event ?? ''}`;
+    if (entry.version && i18n.exists(printed)) {
+      return t(printed as 'history.ofVersion.FORM_PRINTED', { version: entry.version });
     }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
