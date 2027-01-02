@@ -546,7 +546,16 @@ public enum Setting {
       5_000,
       50_000,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /** So much longer a link works when somebody gives it more time, up to {@link #LONGEST_LINK}. */
+  UPLOAD_LINK_EXTENSION(
+      "upload-link.extension", Type.DAYS, 30, 7, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end of such a link the practice is told. Halfway through its life, when
+   * that is later.
+   */
+  UPLOAD_LINK_WARNING(
+      "upload-link.warning", Type.DAYS, 7, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

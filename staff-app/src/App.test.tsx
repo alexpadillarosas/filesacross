@@ -40,6 +40,11 @@ const remembered = (answer: boolean) => () => Response.json({ remembered: answer
 const signedOut = problem(401, 'not-signed-in');
 /** What the people of a practice see of its checks. */
 const NOT_CHECKED = { version: 1, checked: false, stopped: false, changed: [] };
+/** Of a practice that has no public page yet, in front of a server where they are closed. */
+const NO_PUBLIC_PAGE = {
+  ...{ version: 0, available: false, on: false, addresses: [], missingChecks: [] },
+  ...{ start: 'secure.localhost/p/', now: { name: 'Invented Clinic' } },
+};
 const never = () => new Promise<Response>(() => undefined);
 const unreachable = () => Promise.reject(new TypeError('failed'));
 
@@ -2372,10 +2377,10 @@ describe('practices', () => {
 
     const [first, second] = screen.getAllByRole('listitem').map((item) => item.textContent);
     expect(first).toBe(
-      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicSuspend or stop First ClinicAct in this clinic: First Clinic`,
+      `First ClinicABN ${ABN}Not checked yetRecord transfers: onChecks of First ClinicPeople of First ClinicSuspend or stop First ClinicPublic page of First ClinicAct in this clinic: First Clinic`,
     );
     expect(second).toBe(
-      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicSuspend or stop Second ClinicAct in this clinic: Second Clinic`,
+      `Second ClinicABN ${ABN}Not checked yetRecord transfers: offChecks of Second ClinicPeople of Second ClinicSuspend or stop Second ClinicPublic page of Second ClinicAct in this clinic: Second Clinic`,
     );
   });
 
@@ -3046,6 +3051,7 @@ describe('the checks of a practice', () => {
       });
     answers['GET practices/1'] = own(stopped);
     answers['GET practices/1/details'] = details(stopped);
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
     const home = await open('/');
     expect(text()).toContain("Your practice can't send at the moment.");
     expect(text()).toContain('the name and the listed phone number changed since');
@@ -3170,6 +3176,7 @@ describe('the settings of a practice', () => {
     answers['GET practices/1'] = () =>
       Response.json({ name: 'Invented Clinic', check: NOT_CHECKED });
     answers[SEE] = details(EMPTY);
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
   });
 
   it('are one step from Home for the Practice Admin only', async () => {
@@ -3205,6 +3212,8 @@ describe('the settings of a practice', () => {
       'Time zoneMissing',
       'ColourMissing',
       'Reply InboxMissing',
+      // Nobody needs it, so it is never missing.
+      'Public page (optional)Optional',
     ]);
     expect(screen.getByText(/^6 things are still missing/)).toBeTruthy();
     type('Listed phone number', '02 55501234');
@@ -3528,7 +3537,7 @@ describe('the settings of a practice', () => {
     expect(screen.getByText(/^Not in use yet, waiting for its code/)).toBeTruthy();
     // In the time zone of the practice.
     expect(screen.getByText(/The newest code works until 1:05\spm\./)).toBeTruthy();
-    expect(checklist().at(-1)).toBe('Reply InboxMissing');
+    expect(checklist().at(-2)).toBe('Reply InboxMissing');
 
     type('Code from the email', '123 456');
     answers[CONFIRM] = details(CONFIRMED);
@@ -3539,7 +3548,7 @@ describe('the settings of a practice', () => {
     );
     expect(screen.getByText('In use: replies@clinic.example')).toBeTruthy();
     expect(screen.queryByLabelText('Code from the email')).toBeNull();
-    expect(checklist().at(-1)).toBe('Reply InboxDone');
+    expect(checklist().at(-2)).toBe('Reply InboxDone');
     expect(screen.getByText('Everything is filled in.')).toBeTruthy();
   });
 
@@ -5798,6 +5807,7 @@ describe('the palette', () => {
     answers['GET session'] = () =>
       Response.json({ ...admin(), endsInSeconds: 28_800, warnInSeconds: 28_200 });
     answers['GET practices/1/details'] = () => Response.json(settings(1));
+    answers['GET practices/1/public-page'] = () => Response.json(NO_PUBLIC_PAGE);
     await open('/practice');
     expect(shown()).toBe('lavender');
     type("Colours of your team's screens", 'sea');
@@ -7168,6 +7178,11 @@ describe('the Requests', () => {
       n: { event: 'FILES_CONFIRMED', files: 2 },
       o: { event: 'FILE_NOT_THEIRS', files: 1 },
       p: { event: 'SENT_FILE_REMOVED', files: 1 },
+      q: { event: 'FILES_RECEIVED', files: 1 },
+      r: { event: 'FILES_RECEIVED', files: 12, leftOut: 1 },
+      s: { event: 'FILES_RECEIVED', files: 1, leftOut: 2 },
+      t: { event: 'FILES_RECEIVED' },
+      u: { event: 'RECEIPT_NOT_DELIVERED' },
     };
     answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
     await open('/requests/one');
@@ -7192,6 +7207,11 @@ describe('the Requests', () => {
       "Somebody at Harbour Medical said that 2 files are Zoë Invented's.",
       "The Old Practice removed a file, because it was someone else's.",
       'The Old Practice removed a file that it had sent.',
+      'Your practice received 1 file from the Old Practice.',
+      'Your practice received 12 files from the Old Practice. 1 file was left out.',
+      'Your practice received 1 file from the Old Practice. 2 files were left out.',
+      'Your practice received the files.',
+      "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
     ]);
   });
 
@@ -7220,6 +7240,27 @@ describe('the Requests', () => {
     expect(text()).toContain(
       "The Old Practice removed its files, because they were someone else's. These other files weren't accepted: 2 with a password and 1 with a virus.",
     );
+  });
+
+  it('say how many the practice received and what is missing, and never which', async () => {
+    const received = { at: '2026-12-24T01:00:00Z', files: 1, leftOut: [] };
+    answers[OPEN] = one({ status: 'RECEIVED', received });
+    const page = await open('/requests/one');
+    expect(text()).toMatch(/1 file received on .*2026.*\./);
+    expect(text()).not.toContain('Incomplete');
+    page.unmount();
+    const leftOut = [
+      { why: 'PASSWORD', count: 2 },
+      { why: 'VIRUS', count: 1 },
+    ];
+    answers[OPEN] = one({ status: 'RECEIVED', received: { ...received, files: 12, leftOut } });
+    await open('/requests/one');
+    expect(text()).toMatch(/12 files received on .*2026/);
+    expect(text()).toContain(
+      'Incomplete: 3 files were left out: 2 with a password and 1 with a virus.',
+    );
+    // Nothing opens them before Story 4.7.
+    expect(screen.queryByRole('button', { name: /[Dd]ownload/ })).toBeNull();
   });
 
   it('say that files are checked, and whether the Old Practice must answer', async () => {
@@ -10268,6 +10309,184 @@ describe('the Requests', () => {
       for (const event of events) {
         expect(text()).toContain(words.history.event[event]);
       }
+    });
+  });
+
+  describe('and the time of their link', () => {
+    const EXTEND = `POST practices/${PRACTICE}/requests/one/extend`;
+    const NOW = 'Extend until 24 March 2027';
+    const said = words.linkTime;
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const time = (more: object = {}) => ({
+      ...{ until: '2027-02-22T01:00:00Z', untilDay: '2027-02-22', moves: 0 },
+      ...{ extendedTo: '2027-03-24', last: false, onHold: false, why: null },
+      ...more,
+    });
+    const sent = (linkTime: object | null = time(), more: object = {}) =>
+      one({
+        status: 'OPENED',
+        sent: {
+          ...{ address: 'records@harbour.example', urgent: false, emailState: 'SENT' },
+          earlier: [],
+        },
+        linkTime,
+        ...more,
+      });
+    const longer = { until: '2027-03-24T01:00:00Z', untilDay: '2027-03-24', moves: 1 };
+
+    beforeEach(() => {
+      answers[OPEN] = sent();
+      answers[EXTEND] = () => {
+        answers[OPEN] = sent(time({ ...longer, extendedTo: '2027-04-23' }));
+        return nothing();
+      };
+    });
+
+    it('say until when it works, and make it longer', async () => {
+      await open('/requests/one');
+      expect(screen.getByRole('heading', { name: said.title })).toBeTruthy();
+      expect(text()).toContain('The link of the Old Practice works until 22 February 2027');
+      expect(text()).not.toContain(said.last);
+      await press(NOW);
+      expect(bodies(EXTEND)).toEqual([{ pressedBy: EMAIL, moves: 0, until: '2027-03-24' }]);
+      expect(document.activeElement?.textContent).toBe(
+        said.done.replace('{{day}}', '24 March 2027'),
+      );
+      // The next press is another one, and says so.
+      expect(has(NOW)).toBe(false);
+      await press('Extend until 23 April 2027');
+      expect(bodies(EXTEND).at(-1)).toEqual({ pressedBy: EMAIL, moves: 1, until: '2027-04-23' });
+    });
+
+    it('ask once, however often it is pressed', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = () => new Promise<Response>(() => undefined);
+      await press(NOW);
+      await press(said.busy);
+      expect(bodies(EXTEND)).toHaveLength(1);
+    });
+
+    it('say nothing when nobody has to know', async () => {
+      answers[OPEN] = sent(null);
+      await open('/requests/one');
+      expect(screen.queryByRole('heading', { name: said.title })).toBeNull();
+      expect(text()).not.toContain('Extend until');
+    });
+
+    it('say when it is the last time', async () => {
+      answers[OPEN] = sent(time({ last: true }));
+      await open('/requests/one');
+      expect(text()).toContain(said.last);
+      expect(has(NOW)).toBe(true);
+    });
+
+    it('say that its day moves on while it is on hold', async () => {
+      answers[OPEN] = sent(time({ onHold: true }));
+      await open('/requests/one');
+      expect(text()).toContain(said.onHold);
+    });
+
+    it.each(['LONGEST', 'FINISHING', 'OVER', 'NO_LINK'] as const)(
+      'say why it cannot be longer: %s',
+      async (why) => {
+        answers[OPEN] = sent(time({ why, extendedTo: null }));
+        await open('/requests/one');
+        expect(text()).toContain(said.why[why].replace('{{day}}', '22 February 2027'));
+        expect(text()).not.toContain('Extend until');
+        expect(text().includes('works until')).toBe(why === 'LONGEST');
+      },
+    );
+
+    it('never show a code that this page does not know', async () => {
+      answers[OPEN] = sent(time({ why: 'INVENTED_LATER', extendedTo: null }));
+      await open('/requests/one');
+      expect(text()).not.toContain('INVENTED');
+      expect(text()).not.toContain('linkTime');
+    });
+
+    it.each([
+      ['request-changed', time({ ...longer, extendedTo: '2027-04-23' })],
+      ['link-longest', time({ why: 'LONGEST', extendedTo: null })],
+      ['link-ended', time({ why: 'OVER', extendedTo: null })],
+      ['request-ended', null],
+    ] as const)('show how it stands after %s', async (code, now) => {
+      await open('/requests/one');
+      answers[EXTEND] = problem(409, code);
+      answers[OPEN] = sent(now);
+      await press(NOW);
+      expect(reason()).toContain(said.refused[code]);
+      expect(has(NOW)).toBe(false);
+      expect(text()).not.toContain('It is the same link');
+    });
+
+    it.each([
+      ['it takes too long', problem(503, 'temporarily-unavailable'), 'temporarily-unavailable'],
+      ['nothing answers', unreachable, 'failed'],
+    ] as const)('can be tried again when %s, which counts once', async (_, answer, why) => {
+      await open('/requests/one');
+      answers[EXTEND] = answer;
+      await press(NOW);
+      expect(reason()).toContain(said.refused[why]);
+      answers[EXTEND] = nothing;
+      answers[OPEN] = sent(time(longer));
+      await press(NOW);
+      expect(bodies(EXTEND)[1]).toEqual(bodies(EXTEND)[0]);
+      expect(reason()).toBe('');
+      expect(text()).toContain('It is the same link');
+    });
+
+    it('say nothing that can be wrong after an answer that was lost', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = unreachable;
+      await press(NOW);
+      answers[EXTEND] = problem(409, 'request-changed');
+      answers[OPEN] = sent(time({ ...longer, extendedTo: '2027-04-23' }));
+      await press(NOW);
+      expect(reason()).toContain(said.refused.repeated);
+      expect(text()).not.toContain('Nothing was changed');
+    });
+
+    it('stay longer when the page cannot be loaded again', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = nothing;
+      answers[OPEN] = unreachable;
+      await press(NOW);
+      expect(text()).toContain('It is the same link');
+      expect(reason()).toContain(said.notLoaded);
+      answers[OPEN] = sent(time(longer));
+      await press('Try again');
+      expect(reason()).toBe('');
+    });
+
+    it('lead to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(NOW);
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('are in the list and in the History', async () => {
+      answers[LIST] = list([
+        row('a', { linkEndsOn: '2027-02-22', linkOver: false }),
+        row('b', { linkEndsOn: '2027-02-22', linkOver: true }),
+        row('c', { linkEndsOn: null, linkOver: false }),
+      ]);
+      await open('/requests');
+      expect(rows()[0]).toContain('The link ends on 22 February 2027');
+      expect(rows()[1]).toContain('The link has ended');
+      expect(rows()[1]).not.toContain('22 February');
+      expect(rows()[2]).not.toContain('link');
+      cleanup();
+      answers[OPEN] = sent(time(), {
+        history: [
+          entry('2', { event: 'LINK_END_WARNED' }),
+          entry('1', { event: 'LINK_END_WARNED', dayAfter: '2027-02-22' }),
+        ],
+      });
+      await open('/requests/one');
+      expect(text()).toContain(words.history.event.LINK_END_WARNED);
+      expect(text()).toContain('told by email that the link ends on 22 February 2027.');
     });
   });
 

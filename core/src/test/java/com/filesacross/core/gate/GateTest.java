@@ -404,6 +404,11 @@ class GateTest {
           entry(Action.REMOVE_UPLOAD, LINK_HOLDER),
           entry(Action.SEND_RECORDS, LINK_HOLDER),
           entry(Action.REMOVE_UNSENT_UPLOADS, WORKER),
+          entry(Action.RELEASE_RECORDS, WORKER),
+          entry(Action.REMOVE_RELEASED_ORIGINALS, WORKER),
+          entry(Action.EMAIL_SENDING_RECEIPT, WORKER),
+          entry(Action.SEE_RELEASE, ANYONE),
+          entry(Action.ANSWER_INVITATION, ANYONE),
           entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
           entry(Action.TAKE_BACK_UPLOADS, LINK_HOLDER),
           entry(Action.CONFIRM_FILE, LINK_HOLDER),
@@ -414,6 +419,7 @@ class GateTest {
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
+          entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
           entry(Action.EMAIL_REQUEST_ENDED, WORKER),
           entry(Action.EMAIL_REQUEST_REMINDER, WORKER),
@@ -428,7 +434,15 @@ class GateTest {
           entry(Action.CREATE_SUPER_ADMIN, COMMAND),
           entry(Action.RESET_SUPER_ADMIN, COMMAND),
           entry(Action.SEE_OWN_PASSKEYS, SUPER_ADMIN),
-          entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN));
+          entry(Action.CHANGE_OWN_PASSKEYS, SUPER_ADMIN),
+          entry(Action.OPEN_PUBLIC_PAGE, ANYONE),
+          // None of these has a page open.
+          entry(Action.USE_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.SEE_OWN_PUBLIC_PAGE, PRACTICE_ADMIN_OR_SUPPORT),
+          entry(Action.SWITCH_PUBLIC_PAGE_ON, PRACTICE_ADMIN),
+          entry(Action.SWITCH_PUBLIC_PAGE_OFF, PRACTICE_ADMIN),
+          entry(Action.SEE_PUBLIC_PAGE_OF_PRACTICE, SUPER_ADMIN),
+          entry(Action.ADD_PUBLIC_PAGE_ADDRESS, SUPER_ADMIN));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
@@ -669,7 +683,7 @@ class GateTest {
     var expected =
         switch (work) {
           case NOT_OF_A_PRACTICE, CLEAN_UP -> List.of(ALLOWED, ALLOWED, ALLOWED, ALLOWED);
-          case NEW, SENDING ->
+          case NEW, SENDING, NEW_FROM_VISITORS ->
               List.of(ALLOWED, PRODUCT_OFF, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
           case OPEN, SENDING_AGAIN, SHOWN_TO_VISITORS ->
               List.of(ALLOWED, ALLOWED, PRACTICE_SUSPENDED, PRACTICE_SUSPENDED);
@@ -685,7 +699,10 @@ class GateTest {
     var unchecked = checkedWith(Set.of());
     assertThat(work.decide(unchecked))
         .isEqualTo(
-            work == Work.SENDING || work == Work.SENDING_AGAIN || work == Work.SHOWN_TO_VISITORS
+            work == Work.SENDING
+                    || work == Work.SENDING_AGAIN
+                    || work == Work.SHOWN_TO_VISITORS
+                    || work == Work.NEW_FROM_VISITORS
                 ? PRACTICE_NOT_CHECKED
                 : ALLOWED);
     assertThat(work.decide(null)).isEqualTo(work == Work.NOT_OF_A_PRACTICE ? ALLOWED : NOT_ALLOWED);
@@ -749,6 +766,45 @@ class GateTest {
       assertThat(gate.decide(signer(practice, false), Action.GO_ON_SIGNING))
           .isEqualTo(Decision.NOT_POSSIBLE_NOW);
     }
+  }
+
+  /** It is no session of a person and no grant, so it opens nothing else. */
+  @ParameterizedTest
+  @EnumSource(Action.class)
+  void whoeverHasAPublicPageOpenMayDoOnlyWhatThePageIsFor(Action action) {
+    var visitor = new Caller.PageVisitor(UUID.randomUUID(), practice(false, TRANSFERS));
+    assertThat(gate.decide(visitor, action))
+        .isEqualTo(
+            switch (action.who()) {
+              case ANYONE, PAGE_VISITOR -> ALLOWED;
+              default -> NOT_ALLOWED;
+            });
+  }
+
+  /** G-21: whatever the reason, and also for an address that nobody has, it is the same answer. */
+  @Test
+  void whoeverHasAPublicPageOpenNeverLearnsWhatIsTheMatter() {
+    var never = new PracticeState(UUID.randomUUID(), false, Set.of(ABN), false, Set.of(TRANSFERS));
+    for (var practice :
+        Stream.of(never, practice(true, TRANSFERS), practice(false), practice(true), null)
+            .toList()) {
+      assertThat(
+              gate.decide(
+                  new Caller.PageVisitor(UUID.randomUUID(), practice), Action.USE_PUBLIC_PAGE))
+          .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+    }
+    // One check of all three is enough, also when it doesn't count any more.
+    var changedSince =
+        new PracticeState(UUID.randomUUID(), false, Set.of(), true, Set.of(TRANSFERS));
+    assertThat(
+            gate.decide(
+                new Caller.PageVisitor(UUID.randomUUID(), changedSince), Action.USE_PUBLIC_PAGE))
+        .isEqualTo(ALLOWED);
+    assertThat(
+            gate.decide(
+                new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, changedSince),
+                Action.SWITCH_PUBLIC_PAGE_ON))
+        .isEqualTo(PRACTICE_NOT_CHECKED);
   }
 
   private static Caller whoDoes(Action action, PracticeState practice) {

@@ -64,7 +64,8 @@ class S3FileStoreTest {
   }
 
   /**
-   * @param size of the question
+   * @param size of the whole question. Linux calls a connection broken when the other side closes it
+   *     before it has read everything
    */
   private void answerWith(int size, byte[] answer) {
     Thread.ofVirtual()
@@ -83,6 +84,10 @@ class S3FileStoreTest {
             question.completeExceptionally(e);
           }
         });
+  }
+
+  private static int size(String line) {
+    return line.getBytes(ISO_8859_1).length;
   }
 
   private static byte[] bytes(String line, byte[] content) {
@@ -111,13 +116,13 @@ class S3FileStoreTest {
   /** Then the vault sees that it isn't the one that was stored. */
   @Test
   void oneByteMoreThanWantedCanBeRead() {
-    answerWith(20, bytes("ok 70000\n", CONTENT));
+    answerWith(size("read evidence " + NAME + " 69999\n"), bytes("ok 70000\n", CONTENT));
     assertThat(store().read(Place.EVIDENCE, NAME, 69_999).orElseThrow()).hasSize(70_000);
   }
 
   @Test
   void aMissingFileIsNoFailure() {
-    answerWith(20, bytes("missing\n", new byte[0]));
+    answerWith(size("read evidence " + NAME + " 9\n"), bytes("missing\n", new byte[0]));
     assertThat(store().read(Place.EVIDENCE, NAME, 9)).isEmpty();
   }
 
@@ -136,7 +141,7 @@ class S3FileStoreTest {
         "missing it\n"
       })
   void whateverElseItSaysNobodyKnows(String answer) {
-    answerWith(20, answer.getBytes(ISO_8859_1));
+    answerWith(size("read evidence " + NAME + " 9\n"), answer.getBytes(ISO_8859_1));
     assertThatThrownBy(() -> store().read(Place.EVIDENCE, NAME, 9))
         .isInstanceOf(TemporarilyUnavailableException.class);
   }
@@ -144,7 +149,7 @@ class S3FileStoreTest {
   @ParameterizedTest
   @ValueSource(strings = {"", "failed\n", "ok", "ok\nok\n"})
   void onlyOkMeansThatItIsStored(String answer) {
-    answerWith(20, answer.getBytes(ISO_8859_1));
+    answerWith(size("add evidence " + NAME + " 3\n") + 3, answer.getBytes(ISO_8859_1));
     assertThatThrownBy(() -> store().add(Place.EVIDENCE, NAME, new byte[3]))
         .isInstanceOf(TemporarilyUnavailableException.class)
         .hasMessageContaining("could not add a file");
@@ -170,7 +175,7 @@ class S3FileStoreTest {
   @ParameterizedTest
   @ValueSource(strings = {"", "failed\n", "missing\n"})
   void onlyOkMeansThatItIsLocked(String answer) {
-    answerWith(20, answer.getBytes(ISO_8859_1));
+    answerWith(size("lock evidence " + NAME + "\n"), answer.getBytes(ISO_8859_1));
     assertThatThrownBy(() -> store().lock(Place.EVIDENCE, NAME))
         .isInstanceOf(TemporarilyUnavailableException.class)
         .hasMessageContaining("could not lock a file");

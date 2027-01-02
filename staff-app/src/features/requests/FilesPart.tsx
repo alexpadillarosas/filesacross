@@ -11,18 +11,26 @@ const TAKEN_BACK = ['NOT_THEIRS', 'CANCELLED'] as const;
 const ABOUT_PEOPLE = ['OTHER_PERSON', 'SEVERAL_PEOPLE'] as const;
 
 /**
- * What the practice must know of files that it hasn't got: that they are checked, that none was
- * accepted, that they were deleted or taken back, or that this Request may be wrong. Never a name of
- * one, because nobody has said yet that they are for this practice.
+ * What the practice must know of files: that they are checked, that it has them and what is missing,
+ * that none was accepted, that they were deleted or taken back, or that this Request may be wrong.
+ * Never a name of one, because nobody has confirmed yet that they are for this practice.
  */
 export function FilesPart({ request }: { request: OpenedRequest }) {
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
-  const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
+  const { checked, received, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } =
+    request;
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
-  if (!checked && !notAccepted && !deleted && !takenBack && perhapsWrong.length === 0) {
+  if (
+    !checked &&
+    !received &&
+    !notAccepted &&
+    !deleted &&
+    !takenBack &&
+    perhapsWrong.length === 0
+  ) {
     return null;
   }
   const toldText = (told: Told) =>
@@ -40,6 +48,17 @@ export function FilesPart({ request }: { request: OpenedRequest }) {
             </p>
           )}
         </>
+      )}
+      {received && (
+        <p>{t('files.received', { count: received.files, moment: momentText(received.at) })}</p>
+      )}
+      {received && received.leftOut.length > 0 && (
+        <p className="rounded-xl bg-needbg px-4 py-3 text-need">
+          {t('files.incomplete', {
+            count: received.leftOut.reduce((sum, { count }) => sum + count, 0),
+            reasons: refusedText(received.leftOut),
+          })}
+        </p>
       )}
       {takenBack && (
         <p>
