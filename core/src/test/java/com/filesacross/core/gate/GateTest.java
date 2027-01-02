@@ -812,8 +812,13 @@ class GateTest {
               Action.ASK_FOR_PAGE_CODE,
               Action.ENTER_PAGE_CODE,
               Action.SIGN_ON_PUBLIC_PAGE)) {
-        assertThat(gate.decide(new Caller.PageVisitor(UUID.randomUUID(), practice, true), action))
-            .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+        for (var isConfirmed : List.of(true, false)) {
+          var visitor = new Caller.PageVisitor(UUID.randomUUID(), practice, isConfirmed);
+          // Whoever confirmed nothing can't sign anywhere, and that says nothing about the page.
+          var isNeverAllowed = action == Action.SIGN_ON_PUBLIC_PAGE && !isConfirmed;
+          assertThat(gate.decide(visitor, action))
+              .isEqualTo(isNeverAllowed ? NOT_ALLOWED : Decision.NOT_POSSIBLE_NOW);
+        }
       }
     }
     // One check of all three is enough, also when it doesn't count any more.

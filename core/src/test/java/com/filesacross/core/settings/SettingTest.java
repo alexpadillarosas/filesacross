@@ -186,16 +186,18 @@ class SettingTest {
     assertRange(Setting.PAGE_CODE, 10, 5, 30);
     assertRange(Setting.PAGE_CODES_PER_BROWSER, 5, 3, 10);
     assertRange(Setting.PAGE_CODES_PER_NETWORK, 30, 10, 200);
+    assertRange(Setting.PAGE_CODES_PER_WIDE_NETWORK, 90, 30, 200);
     assertRange(Setting.PAGE_CODES_PER_PAGE, 60, 20, 300);
     assertRange(Setting.PAGE_CODES_OF_ALL, 300, 100, 3000);
     assertRange(Setting.PAGE_CODES_PER_ADDRESS, 3, 1, 5);
     assertRange(Setting.PAGE_CODES_PER_ADDRESS_PER_DAY, 10, 3, 20);
     assertRange(Setting.WRONG_PAGE_CODES, 5, 3, 5);
     assertRange(Setting.WRONG_PAGE_CODES_BY_NETWORK, 20, 10, 50);
+    assertRange(Setting.WRONG_PAGE_CODES_BY_WIDE_NETWORK, 60, 20, 150);
     assertRange(Setting.PAGE_CODE_BLOCK, 60, 30, 240);
     assertThat(Setting.values())
         .filteredOn(one -> one.name().contains("PAGE_CODE"))
-        .hasSize(10)
+        .hasSize(12)
         .allMatch(one -> one.changedBy() == Setting.ChangedBy.SUPER_ADMIN)
         .allMatch(one -> one.behaviour() == Setting.Behaviour.LIVE);
   }

@@ -688,4 +688,16 @@ public class Outbox {
       change.executeUpdate();
     }
   }
+
+  /** The same for many codes of public pages at once. */
+  public static void removePageCodes(Connection connection, Collection<UUID> codes)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "DELETE FROM core.email WHERE about_id = ANY (?) AND template = ?")) {
+      change.setArray(1, connection.createArrayOf("uuid", codes.toArray()));
+      change.setString(2, Template.PAGE_CODE.name());
+      change.executeUpdate();
+    }
+  }
 }

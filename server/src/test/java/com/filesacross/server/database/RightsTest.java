@@ -144,6 +144,7 @@ class RightsTest {
         "UPDATE core.page_confirmation SET address_hash = ''",
         "UPDATE core.page_confirmation SET pack_id = gen_random_uuid()",
         "UPDATE core.page_confirmation SET confirmed_at = now()",
+        "UPDATE core.page_confirmation SET code_hash = ''",
         "UPDATE transfers.typed_recipient SET name = 'Another'",
         "DELETE FROM transfers.typed_recipient",
         "UPDATE core.reference_try SET reference = 'AAA-AAA'",
@@ -484,7 +485,7 @@ class RightsTest {
             "core.job done_at due_at",
             "core.link_visit ends_at",
             "core.page_code ended_at ends_at",
-            "core.page_confirmation used_at",
+            "core.page_confirmation signed_fingerprint used_at",
             "core.page_search_count searches started_at",
             "core.page_visit ends_at token_hash",
             "core.passkey counter first_used_at last_used_at",
@@ -1019,13 +1020,15 @@ class RightsTest {
         "INSERT INTO core.page_search_count VALUES ('BROWSER', sha256('a'), now(), 0)",
         // Nor of whoever confirms an address, and a typed code has none.
         "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', 'zoe@patient.example',"
-            + " sha256('a'), sha256('a'), sha256('a'), now())",
+            + " sha256('a'), sha256('a'), NULL, sha256('a'), now())",
         "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, 'plain', sha256('a'),"
-            + " sha256('a'), now())",
+            + " NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, sha256('a'),"
+            + " sha256('a'), '2001:db8:1::', sha256('a'), now())",
         "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'CODE', sha256('a'), sha256('a'),"
-            + " sha256('a'), sha256('a'), now())",
+            + " sha256('a'), NULL, sha256('a'), now())",
         "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'OTHER', NULL, sha256('a'),"
-            + " sha256('a'), sha256('a'), now())",
+            + " sha256('a'), NULL, sha256('a'), now())",
         // Whatever else somebody typed there, such as a name, is never stored.
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
             + " sha256('a'), now(), now())",

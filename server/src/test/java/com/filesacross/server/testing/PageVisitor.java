@@ -74,6 +74,11 @@ public record PageVisitor(
   }
 
   public Response send(String what, Object body) {
+    return post(practice.publicPage() + "/" + what, body);
+  }
+
+  /** To another page, or to none. */
+  public Response post(String path, Object body) {
     var request =
         on(VISITOR_HOST)
             .header("Origin", VISITOR_ORIGIN)
@@ -81,7 +86,7 @@ public record PageVisitor(
             .contentType("application/json")
             .body(body);
     return (cookie == null ? request : request.header("Cookie", cookie))
-        .post("/api/visitor/public-pages/%s/%s".formatted(practice.publicPage(), what));
+        .post("/api/visitor/public-pages/" + path);
   }
 
   public Response check() {

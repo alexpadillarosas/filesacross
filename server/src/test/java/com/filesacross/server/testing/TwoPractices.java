@@ -649,9 +649,9 @@ public class TwoPractices {
         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), sha256('b'), 1,
           '%2$s', '%2$s'::timestamptz + interval '10 min', '%1$s');
         INSERT INTO core.page_confirmation (id, visit_id, form_id, address_hash, pack_id,
-          confirmed_at, practice_id)
+          confirmed_at, code_id, code_hash, key_version, practice_id)
         VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'),
-          gen_random_uuid(), '%2$s', '%1$s');
+          gen_random_uuid(), '%2$s', gen_random_uuid(), sha256('c'), 1, '%1$s');
         INSERT INTO transfers.typed_recipient (pack_id, id, name, suburb, practice_id)
         VALUES ('%3$s', gen_random_uuid(), 'Typed Rooms', 'Parkes', '%1$s')\
         """

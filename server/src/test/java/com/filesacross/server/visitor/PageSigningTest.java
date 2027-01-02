@@ -1,17 +1,22 @@
 package com.filesacross.server.visitor;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.SignInHelper.getIn;
+import static com.filesacross.server.testing.SignInHelper.postIn;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.LinkKeys;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.email.Outbox;
+import com.filesacross.core.files.FilePurpose;
 import com.filesacross.core.files.FilePurpose.Place;
 import com.filesacross.core.files.FileStore;
 import com.filesacross.core.files.FileVault;
@@ -56,6 +61,9 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -94,6 +102,7 @@ class PageSigningTest {
   @Inject EmailWorker emails;
   @Inject CleanUp cleanUp;
   @Inject DataSource dataSource;
+  @Inject Transactions transactions;
   @Inject PublicBodies bodies;
   @Inject LinkKeys keys;
   @Inject Outbox outbox;
@@ -313,7 +322,8 @@ class PageSigningTest {
     assertThat(newFiles()).hasSize(1);
     assertThat(signedFile())
         .contains(
-            "Signed on the practice's public page. The email address was confirmed with a code.",
+            "Signed on the practice's public page. The email address of the person who signed was"
+                + " confirmed with a code.",
             PageVisitor.NAME,
             "Typed Rooms",
             "Hill Rooms",
@@ -470,6 +480,9 @@ class PageSigningTest {
     other.sign().then().statusCode(204);
     assertSignedOnce();
     assertThat(emailsAfterSigning()).extracting(Email::to).containsExactly("other@patient.example");
+    // The code for the first address signs nothing more with this form.
+    assertRefused(visitor.sign(), 409, "public-form-signed-before");
+    assertSignedOnce();
   }
 
   @Test
@@ -481,6 +494,38 @@ class PageSigningTest {
     assertNothingSigned();
     visitor.confirm(emails);
     visitor.sign().then().statusCode(204);
+  }
+
+  /**
+   * The same with a visit that lasts longer, in which somebody does something every ten minutes.
+   * The server allows four hours, and a confirmed address one.
+   */
+  @ParameterizedTest
+  @ValueSource(ints = {59, 60})
+  void aConfirmationLastsAnHourInALongVisit(int minutes) {
+    helper.asAdministrator("INSERT INTO core.setting VALUES ('signing.longest', 240)");
+    visitor.confirm(emails);
+    waitAndStay(minutes);
+    var fingerprint = visitor.fingerprint();
+    if (minutes == 60) {
+      assertRefused(visitor.sign(fingerprint), 409, "page-code-needed");
+      assertNothingSigned();
+      return;
+    }
+    visitor.sign(fingerprint).then().statusCode(204);
+    // As long as the page is open, whoever sends it again hears that it is signed.
+    waitAndStay(90);
+    helper.asAdministrator("DELETE FROM core.job");
+    cleanUp.runDue();
+    visitor.sign(fingerprint).then().statusCode(204);
+    assertSignedOnce();
+  }
+
+  private void waitAndStay(int minutes) {
+    for (var left = minutes; left > 0; left -= 10) {
+      clock.forward(Duration.ofMinutes(Math.min(left, 10)));
+      visitor.check().then().statusCode(200);
+    }
   }
 
   /** BACK_AGAIN */
@@ -534,7 +579,9 @@ class PageSigningTest {
     assertThat(newFiles()).hasSize(1);
     assertThat(emailsAfterSigning()).hasSize(1);
     // Another browser hears nothing about it.
-    assertRefused(visitor.in(another().cookie()).sign(fingerprint), 409, "page-code-needed");
+    var stranger = visitor.in(another().cookie()).sign(fingerprint);
+    assertRefused(stranger, 409, "page-code-needed");
+    stranger.then().body("form", nullValue());
   }
 
   @Test
@@ -551,16 +598,140 @@ class PageSigningTest {
     assertOneFileAfterTheCleanUp();
   }
 
-  /** The second one is complete while the first one stores its file. */
+  /** Both have stored their file before either of them finishes. */
   @Test
-  void onePressOvertakesTheOther() {
+  void twoThatHaveBothStoredTheirFileSignOnce() throws Exception {
     visitor.confirm(emails);
     var fingerprint = visitor.fingerprint();
-    meanwhile(() -> visitor.sign(fingerprint).then().statusCode(204));
+    Callable<Integer> sign = () -> visitor.sign(fingerprint).statusCode();
+    var answers =
+        helper.whileAllWait(
+            "LOCK TABLE transfers.signing_pack IN SHARE MODE",
+            List.of(sign, sign),
+            () -> assertThat(newFiles()).hasSize(2));
+    assertThat(List.of(answers.getFirst().get(), answers.getLast().get()))
+        .containsExactly(204, 204);
+    assertSignedOnce();
+    assertOneFileAfterTheCleanUp();
+  }
+
+  /** What was corrected after the signature isn't in it, and nobody may believe that it is. */
+  @Test
+  void whoeverSignsSomethingElseAfterwardsHearsThatItIsSigned() {
+    visitor.confirm(emails);
+    visitor.sign().then().statusCode(204);
+    var corrected = visitor.with("name", "Omar Tamsinworth");
+    for (var one : List.of(corrected, corrected.with("email", remember("other@patient.example")))) {
+      assertRefused(one.sign(), 409, "public-form-signed-before");
+    }
+    assertSignedOnce();
+    assertThat(one("SELECT patient_name FROM " + PACKS)).isEqualTo(PageVisitor.NAME);
+    assertThat(newFiles()).hasSize(1);
+  }
+
+  /** The page makes the ID of a form by chance, so this is an invented case. */
+  @Test
+  void aFormThatAnotherBrowserHasSignedIsSignedOnce() {
+    var other = visitor.in(another().cookie()).from(helper.otherAddress());
+    visitor.confirm(emails);
+    other.confirm(emails);
+    visitor.sign().then().statusCode(204);
+    var before = helper.asAdministrator("SELECT p::text FROM " + PACKS);
+    assertRefused(other.sign(), 409, "public-form-signed-before");
+    assertThat(helper.asAdministrator("SELECT p::text FROM " + PACKS)).isEqualTo(before);
+    assertOneFileAfterTheCleanUp();
+  }
+
+  /** Another code belongs to another form, and the file was made for the one before. */
+  @Test
+  void anotherCodeWhileItIsStoredMeansOnceMore() {
+    visitor.confirm(emails);
+    var fingerprint = visitor.fingerprint();
+    meanwhile(() -> visitor.confirm(emails));
+    assertRefused(visitor.sign(fingerprint), 503, "temporarily-unavailable");
+    assertNothingSigned();
     visitor.sign(fingerprint).then().statusCode(204);
     assertSignedOnce();
-    assertThat(newFiles()).hasSize(2);
     assertOneFileAfterTheCleanUp();
+  }
+
+  /** The clean-up could take the file at any moment. */
+  @Test
+  void aFileThatTookTooLongIsNotKept() {
+    visitor.confirm(emails);
+    meanwhile(() ->
+        helper.asAdministrator(
+            """
+            UPDATE core.stored_file SET delete_at = '%s' WHERE state = 'STORING'\
+            """
+                .formatted(clock.instant())));
+    assertRefused(visitor.sign(), 503, "temporarily-unavailable");
+    assertNothingSigned();
+    visitor.sign().then().statusCode(204);
+    assertSignedOnce();
+    assertOneFileAfterTheCleanUp();
+  }
+
+  // One place at the store
+
+  @Test
+  void strangersWaitForOneAnotherAtTheStoreAndNobodyElseDoes() throws Exception {
+    var second = another();
+    visitor.confirm(emails);
+    second.confirm(emails);
+    var hasBegun = new CountDownLatch(1);
+    var goesOn = new CountDownLatch(1);
+    use(
+        new Store() {
+          @Override
+          public void add(Place place, UUID name, byte[] content) {
+            if (new String(content, UTF_8).contains("practice's public page")) {
+              hasBegun.countDown();
+              try {
+                assertThat(goesOn.await(30, TimeUnit.SECONDS)).isTrue();
+              } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+              }
+            }
+            super.add(place, name, content);
+          }
+        });
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first = callers.submit(() -> visitor.sign().statusCode());
+      try {
+        assertThat(hasBegun.await(20, TimeUnit.SECONDS)).isTrue();
+        var fingerprint = second.fingerprint();
+        var start = System.nanoTime();
+        assertRefused(second.sign(fingerprint), 503, "temporarily-unavailable");
+        assertThat(Duration.ofNanos(System.nanoTime() - start))
+            .isBetween(Duration.ofMillis(900), Duration.ofSeconds(5));
+        // A form that somebody signs at the practice.
+        var file =
+            transactions.<FileVault.NewFile>run(
+                PracticeScope.of(both.one().id()),
+                connection ->
+                    files
+                        .begin(
+                            connection,
+                            FilePurpose.SIGNED_FORM,
+                            UUID.randomUUID(),
+                            "Of the tablet".getBytes(UTF_8))
+                        .orElseThrow());
+        files.store(file);
+        assertThat(newFiles()).hasSize(1);
+      } finally {
+        goesOn.countDown();
+      }
+      assertThat(first.get()).isEqualTo(204);
+    }
+    assertSignedOnce();
+    // Nothing of the second one is in the store, and it can go on.
+    assertThat(newFiles()).hasSize(2);
+    second.sign().then().statusCode(204);
+    clock.forward(Duration.ofMinutes(61));
+    helper.asAdministrator("DELETE FROM core.job");
+    cleanUp.runDue();
+    assertThat(newFiles()).hasSize(2);
   }
 
   @ParameterizedTest
@@ -690,7 +861,119 @@ class PageSigningTest {
     assertThat(signedFile()).contains(isTheName ? "Renamed Practice" : "These words are new.");
   }
 
+  // What counts as a search of the Directory
+
+  private String searches() {
+    return String.join(
+        " ",
+        helper.asAdministrator(
+            "SELECT searches FROM core.page_search_count WHERE counted = 'BROWSER'"));
+  }
+
+  @Test
+  void aFormThatIsAsItWasReadCountsNoSearchAndAChangedOneCountsOnce() {
+    confirmedEntry("Kingfisher Medical", "Dubbo");
+    visitor =
+        visitor.with("oldPractices", List.of(PageVisitor.listed("Kingfisher Medical", "Dubbo")));
+    visitor.confirm(emails);
+    var old = visitor.fingerprint();
+    assertThat(searches()).isEqualTo("1");
+    renameThePractice();
+    var changed = visitor.sign(old);
+    assertRefused(changed, 409, "public-form-changed");
+    changed.then().body("form.takenAs", equalTo(List.of("LISTED")));
+    assertThat(searches()).isEqualTo("2");
+    visitor.sign(changed.jsonPath().getString("form.fingerprint")).then().statusCode(204);
+    assertThat(searches()).isEqualTo("2");
+    assertThat(helper.asAdministrator(REQUESTS))
+        .containsExactly("NEW_FROM_WEBSITE Kingfisher Medical");
+  }
+
+  /**
+   * They read a form that names it, so that is what they sign. A changed one has only the words.
+   */
+  @Test
+  void whoeverCanSearchNoMoreStillSignsWhatTheyRead() {
+    confirmedEntry("Kingfisher Medical", "Dubbo");
+    visitor =
+        visitor.with("oldPractices", List.of(PageVisitor.listed("Kingfisher Medical", "Dubbo")));
+    visitor.confirm(emails);
+    var fingerprint = visitor.fingerprint();
+    helper.asAdministrator("UPDATE core.page_search_count SET searches = 5000");
+    var corrected = visitor.with("name", "Omar Tamsinworth");
+    var changed = corrected.sign(fingerprint);
+    assertRefused(changed, 409, "public-form-changed");
+    changed.then().body("form.takenAs", equalTo(List.of("TYPED")));
+    visitor.sign(fingerprint).then().statusCode(204);
+    assertThat(helper.asAdministrator(REQUESTS))
+        .containsExactly("NEW_FROM_WEBSITE Kingfisher Medical");
+  }
+
   // OFF_MEANWHILE, SUSPENDED_AFTER
+
+  private Response switchOff(String session) {
+    return postIn(
+        session,
+        "/api/staff/practices/%s/public-page/off".formatted(both.one().id()),
+        Map.of(
+            "version",
+            Integer.parseInt(
+                one(
+                    "SELECT version FROM core.public_page WHERE id = '%s'"
+                        .formatted(both.one().publicPage())))));
+  }
+
+  /** It isn't finished, so nobody can know yet that the page is off. */
+  @Test
+  void whoeverSignsWaitsForSomebodyWhoSwitchesThePageOff() throws Exception {
+    visitor.confirm(emails);
+    var fingerprint = visitor.fingerprint();
+    var answer =
+        helper.whileItChanges(
+            """
+            SELECT pg_advisory_xact_lock(hashtextextended('filesacross public page %1$s', 0));
+            UPDATE core.public_page SET is_on = false WHERE id = '%1$s'\
+            """
+                .formatted(both.one().publicPage()),
+            () -> visitor.sign(fingerprint));
+    assertRefused(answer, 404, "page-not-available");
+    assertNothingSigned();
+    assertThat(newFiles()).isEmpty();
+  }
+
+  /**
+   * Somebody signs at this moment. Whoever switches the page off waits for that, and nobody else of
+   * the practice does. And who comes to the page later waits for the switch, so it is never put off
+   * for ever.
+   */
+  @Test
+  void whoeverSwitchesThePageOffComesAfterOneVisitorAndBeforeTheNext() throws Exception {
+    var admin = practices.sessionOf(practices.person(both.one(), "PRACTICE_ADMIN"));
+    visitor.confirm(emails);
+    var later = another();
+    var code = later.code(emails);
+    var fingerprint = visitor.fingerprint();
+    var answers =
+        helper.whileAllWait(
+            "LOCK TABLE transfers.signing_pack IN SHARE MODE",
+            List.<Callable<Integer>>of(
+                () -> visitor.sign(fingerprint).statusCode(),
+                () -> switchOff(admin).statusCode(),
+                () -> later.enter(code).statusCode()),
+            () -> {
+              helper.asAdministrator("SELECT 1 FROM core.practice FOR UPDATE NOWAIT");
+              getIn(admin, "/api/staff/practices/%s/requests/open".formatted(both.one().id()))
+                  .then()
+                  .statusCode(200);
+              getIn(admin, "/api/staff/practices/%s/public-page".formatted(both.one().id()))
+                  .then()
+                  .statusCode(200);
+            });
+    assertThat(answers.get(0).get()).isEqualTo(204);
+    assertThat(answers.get(1).get()).isEqualTo(200);
+    assertThat(answers.get(2).get()).isEqualTo(404);
+    assertSignedOnce();
+  }
 
   @ParameterizedTest
   @CsvSource({"true, true", "true, false", "false, true", "false, false"})
@@ -714,17 +997,35 @@ class PageSigningTest {
     assertNothingSigned();
   }
 
-  @Test
-  void afterASuspensionTheEmailStillArrives() {
+  @ParameterizedTest
+  @ValueSource(ints = {1, 40})
+  void afterASuspensionTheEmailStillArrives(int days) {
     visitor.confirm(emails);
     visitor.sign().then().statusCode(204);
     practices.suspend(both.one());
     assertThat(emailsAfterSigning()).isEmpty();
     assertThat(helper.asAdministrator(REQUESTS))
         .containsExactly("NEW_FROM_WEBSITE Typed Rooms Parkes");
+    clock.forward(Duration.ofDays(days));
+    emails.sendDue();
     helper.asAdministrator("UPDATE core.practice SET status = 'ACTIVE'");
     clock.forward(Duration.ofDays(1));
     assertThat(emailsAfterSigning()).hasSize(1);
+  }
+
+  /** It says that nothing was sent yet, and that we will check it first. */
+  @Test
+  void noEmailLeavesWhenNothingWaitsForTheCheckAnyMore() {
+    visitor.confirm(emails);
+    visitor.sign().then().statusCode(204);
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN'
+          WHERE status = 'NEW_FROM_WEBSITE';
+        SET session_replication_role = DEFAULT\
+        """);
+    assertThat(emailsAfterSigning()).isEmpty();
   }
 
   // LEFT

@@ -158,6 +158,7 @@ class WebsiteRequestTest {
   @ValueSource(booleans = {true, false})
   void nobodyOfThePracticeCanSendIt(boolean isTyped) {
     var request = isTyped ? typed : listed;
+    putTheRestInOrder();
     var version = open(request).getInt("sending.version");
     var me = staff.email();
     var before = everything();
@@ -177,14 +178,105 @@ class WebsiteRequestTest {
       assertThat(answer.statusCode()).as(what + " " + answer.asString()).isBetween(400, 499);
       assertThat(everything()).as(what).isEqualTo(before);
     });
-    post("requests/%s/send".formatted(request), sending)
-        .then()
-        .statusCode(409)
-        .contentType("application/problem+json");
+    for (var what : List.of("send", "send-again")) {
+      post("requests/%s/%s".formatted(request, what), sending)
+          .then()
+          .statusCode(409)
+          .body("code", equalTo("request-not-ready"));
+    }
     clock.forward(Duration.ofMinutes(5));
     sendings.runDue();
     assertThat(everything()).isEqualTo(before);
     assertNobodyGotAnything();
+  }
+
+  /**
+   * All that a Request needs before it can be sent, so that only its status stands in the way: the
+   * check of the Patient, and the entry that the form names. Its address is confirmed already.
+   */
+  private void putTheRestInOrder() {
+    practices.checkPatient(both.one(), UUID.fromString(pack));
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          VALUES ('%s', '%s', '%s') ON CONFLICT DO NOTHING;
+        SET session_replication_role = DEFAULT\
+        """
+            .formatted(pack, entry, both.one().id()));
+  }
+
+  private static final String SEND_NOW =
+      """
+      SET session_replication_role = replica;
+      UPDATE transfers.request SET sending_at = '%s', sending_by = '%s', sending_to = '%s',
+        sending_next = gen_random_uuid() WHERE id = '%s';
+      SET session_replication_role = DEFAULT\
+      """;
+
+  /** As if somebody had pressed "Send" after all: the database refuses it, and so does the job. */
+  @Test
+  void theJobRefusesOneThatIsAboutToLeave() {
+    putTheRestInOrder();
+    var send = SEND_NOW.formatted(clock.instant(), staff.id(), address, listed);
+    var name = "request_sending_only_ready_check";
+    assertThatThrownBy(() -> helper.asAdministrator("BEGIN; " + send + "; COMMIT"))
+        .hasStackTraceContaining(name);
+    helper.asAdministrator("ROLLBACK");
+    helper.asAdministrator("SET session_replication_role = DEFAULT");
+    var rule =
+        one(
+            "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = '%s'"
+                .formatted(name));
+    helper.asAdministrator("ALTER TABLE transfers.request DROP CONSTRAINT " + name);
+    try {
+      helper.asAdministrator(send);
+      assertThat(one("SELECT count(*) FROM transfers.request WHERE sending_at IS NOT NULL"))
+          .isEqualTo("1");
+      clock.forward(Duration.ofMinutes(5));
+      sendings.runDue();
+      assertThat(statusOf(listed)).isEqualTo("NEW_FROM_WEBSITE");
+      assertThat(
+              one(
+                  "SELECT count(*) FROM core.access_grant WHERE subject_id = '%s'"
+                      .formatted(listed)))
+          .isEqualTo("0");
+      assertNobodyGotAnything();
+    } finally {
+      helper.asAdministrator(
+          """
+          SET session_replication_role = replica;
+          UPDATE transfers.request SET sending_at = NULL, sending_by = NULL, sending_to = NULL,
+            sending_next = NULL WHERE id = '%s';
+          SET session_replication_role = DEFAULT\
+          """
+              .formatted(listed));
+      helper.asAdministrator(
+          "ALTER TABLE transfers.request ADD CONSTRAINT %s %s".formatted(name, rule));
+    }
+  }
+
+  /**
+   * Only with its SigningPack: nothing deletes one that was signed, and when something does, what
+   * the Patient wrote goes too.
+   */
+  @Test
+  void whatThePatientWroteGoesWithItsForm() {
+    helper.asAdministrator(
+        """
+        SET session_replication_role = replica;
+        DELETE FROM transfers.request WHERE pack_id = '%1$s';
+        SET session_replication_role = DEFAULT;
+        DELETE FROM transfers.signed_recipient WHERE pack_id = '%1$s';
+        DELETE FROM transfers.signed_form WHERE pack_id = '%1$s';
+        DELETE FROM transfers.signing_pack WHERE id = '%1$s'\
+        """
+            .formatted(pack));
+    assertThat(
+            one(
+                "SELECT count(*) FROM transfers.typed_recipient WHERE pack_id = '%s'"
+                    .formatted(pack)))
+        .isEqualTo("0");
   }
 
   /** Weeks go by. */
@@ -315,7 +407,10 @@ class WebsiteRequestTest {
         .statusCode(200)
         .body(
             "requests.find { it.id == '%s' }.oldPractice.name".formatted(typed),
-            equalTo("Brindlewick Rooms"));
+            equalTo("Brindlewick Rooms"))
+        // Another form can have the same ID for another one.
+        .body("requests.find { it.id == '%s' }.oldPractice.typedIn".formatted(typed), equalTo(pack))
+        .body("requests.find { it.id == '%s' }.oldPractice.typedIn".formatted(listed), nullValue());
     post("signing-packs/%s/signed-form/open".formatted(pack), Map.of("openedBy", staff.email()))
         .then()
         .statusCode(200);

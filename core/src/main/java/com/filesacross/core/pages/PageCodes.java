@@ -692,7 +692,7 @@ public class PageCodes {
         }
       }
     }
-    Outbox.delete(connection, codes);
+    Outbox.removePageCodes(connection, codes);
     try (var change =
         connection.prepareStatement(
             """
