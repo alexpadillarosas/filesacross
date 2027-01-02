@@ -14,14 +14,16 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+const TITLE = 'Invented';
+
 /** As the Map does it, for whoever opened it there. */
 function OpenedFromTheMap({ onClose }: { onClose: () => void }) {
   useLayoutEffect(() => {
     panelHeading()?.focus();
   }, []);
   return (
-    <Panel title="Invented" isBeside beside="invented-map" onClose={onClose}>
-      Invented
+    <Panel title={TITLE} isBeside beside="invented-map" onClose={onClose}>
+      {null}
     </Panel>
   );
 }
@@ -42,7 +44,7 @@ it('closes with Escape from the moment when its heading has the focus', async ()
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   root.render(<OpenedFromTheMap onClose={closed} />);
   await focused;
-  expect(document.activeElement?.textContent).toBe('Invented');
+  expect(document.activeElement?.textContent).toBe(TITLE);
   expect(closed).toHaveBeenCalledOnce();
   root.unmount();
 });
