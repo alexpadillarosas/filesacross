@@ -5,7 +5,6 @@ import { EVERYTHING, wayBack } from './features/needs-you/keptTask';
 import { NeedsYouList } from './features/needs-you/NeedsYouList';
 import { WHAT_TO_DO } from './features/needs-you/places';
 import { FoundRequests } from './features/requests/FoundRequests';
-import { RECORD } from './features/requests/places';
 import { RequestList } from './features/requests/RequestList';
 import { SearchFields } from './features/requests/SearchFields';
 import { useSearch } from './features/requests/useSearch';
@@ -16,6 +15,7 @@ import { HideNames } from './shared/HideNames';
 import { LINK } from './shared/link';
 import { NoNewRequests, useNewRequestsStopped } from './shared/NoNewRequests';
 import { PauseUpdates } from './shared/PauseUpdates';
+import { RECORD } from './shared/places';
 import type { Status } from './shared/status';
 import { WithUpdates } from './shared/WithUpdates';
 

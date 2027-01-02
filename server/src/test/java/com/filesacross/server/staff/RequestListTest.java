@@ -304,7 +304,11 @@ class RequestListTest {
             "pausedUntil",
             "askedOn",
             "linkEndsOn",
-            "linkOver")
+            "linkOver",
+            "callAgainOn",
+            "needsAction")
+        .containsEntry("callAgainOn", null)
+        .containsEntry("needsAction", false)
         .containsEntry("linkEndsOn", null)
         .containsEntry("linkOver", null)
         .containsEntry("askedOn", null)

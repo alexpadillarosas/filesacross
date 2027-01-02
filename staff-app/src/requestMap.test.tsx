@@ -12,6 +12,7 @@ import { RequestList } from './features/requests/RequestList';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 /** The Map, "Hide names", and how both views notice a change (Story 8.2). */
 
@@ -44,6 +45,7 @@ const harbour = { id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state
 const one = (more: object = {}) => ({
   ...{ id: 'one', reference: '7KQ-4TX', patient: 'Zoë Invented', oldPractice: harbour },
   ...{ status: 'SENT', aboutToLeave: false, locked: false, onHold: false },
+  needsAction: false,
   ...more,
 });
 const now = (mark: string, askAgainSeconds = 15) => ({ mark, askAgainSeconds });
@@ -961,7 +963,7 @@ describe('"Hide names"', () => {
     answers[OPEN] = () =>
       Response.json({
         ...{ ...row(), pack: 'pack-of-one', packVersion: 1, canCheckPatient: false, missing: [] },
-        ...{ notBelieved: false, dateOfBirth: '1961-04-03', phone: '0491570006' },
+        ...{ waiting, notBelieved: false, dateOfBirth: '1961-04-03', phone: '0491570006' },
         ...{ someoneElseSigns: false, answers: [], history: [], moreHistory: false },
         ...{ notes: [], moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [] },
         oldPractice: {

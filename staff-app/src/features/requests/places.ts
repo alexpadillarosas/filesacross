@@ -2,4 +2,3 @@
 export const PATIENT_CHECK = 'patient-check';
 export const SIGNER_CHECK = 'signer-check';
 export const SIGNING = 'signing';
-export const RECORD = 'record';

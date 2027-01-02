@@ -5,12 +5,12 @@ import type { OpenedRequest } from '../../api/requests';
 import { longDate } from '../../shared/dates';
 import { isolated } from '../../shared/isolated';
 import { Problem } from '../../shared/Problem';
+import { RECORD } from '../../shared/places';
 import { sizeOf } from '../../shared/size';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
-import { RECORD } from './places';
 import { useDownloads } from './useDownloads';
 
 interface RecordPartProps {

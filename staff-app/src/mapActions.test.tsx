@@ -435,7 +435,12 @@ const controls = (inside: string) => {
 
 describe('everything that can be pressed or filled in', () => {
   /** The only ones that one of the two has and the other doesn't. */
-  const ONLY_THERE = ['a Map /map/one', 'a All requests /requests', 'a Back to Home /'];
+  const ONLY_THERE = [
+    'a Needs you /needs-you',
+    'a Map /map/one',
+    'a All requests /requests',
+    'a Back to Home /',
+  ];
   const ONLY_HERE = [
     'button Close',
     'a Open its own page /requests/one',
@@ -454,9 +459,9 @@ describe('everything that can be pressed or filled in', () => {
     for (const all of [onPage, inPanel]) {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }
-    expect(onPage.slice(-3)).toEqual(ONLY_THERE);
+    expect(onPage.slice(-4)).toEqual(ONLY_THERE);
     expect(inPanel.slice(0, 3)).toEqual(ONLY_HERE);
-    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -3));
+    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -4));
     expect(onPage.length).toBeGreaterThan(5);
   });
 });
@@ -511,6 +516,7 @@ describe('while names are hidden', () => {
 
   const TO_FORM = 'a Open the form of this Request /prepare/pack';
   const SHOW = 'button Show details';
+  const AGAIN = 'button Call again on another day';
   const URGENT = 'input Mark it as urgent';
   const CORRECTED = 'a Prepare a corrected form /prepare/pack/corrected';
   const DEVICES = ['button Practice tablet', 'button Personal phone'];
@@ -533,8 +539,9 @@ describe('while names are hidden', () => {
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
     locked: [TO_FORM, 'button Unlock the link', ...ENDS],
     extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
-    asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
-    refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
+    asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ...ENDS],
+    refused: [AGAIN, TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
+    tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ...ENDS],
     toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],

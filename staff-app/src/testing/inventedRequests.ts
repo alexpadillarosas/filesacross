@@ -74,7 +74,7 @@ const emailed = {
 const lastEmail = { form: 'link', address: 'signer@patient.example', isOffered: true };
 const answer = { id: 'answer', kind: 'NEEDS_HELP', reason: 'Asked twice for Quokka', at: AT };
 /** Nothing waits for anybody. */
-const waiting = {
+export const waiting = {
   ...{ needsAction: false, reasons: [], calls: [] },
   ...{ firstDay: '2026-12-25', lastDay: '2027-01-07', practiceName: 'Invented Clinic' },
 };
