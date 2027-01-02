@@ -44,6 +44,33 @@ export async function openTab(context: BrowserContext, address: string): Promise
   return again;
 }
 
+/**
+ * Opens a link as somebody who just followed it. Only the part after # differs, so without the
+ * empty page between, the browser wouldn't load anything.
+ *
+ * On Linux, WebKit sometimes never goes on with such a load although our server answered it within
+ * milliseconds. Only there, and only once, it is opened again. A link that was used up by the first
+ * try still fails the test.
+ */
+export async function openAfresh(page: Page, address: string): Promise<void> {
+  await page.goto('about:blank');
+  if (page.context().browser()?.browserType().name() !== 'webkit') {
+    await page.goto(address);
+    return;
+  }
+  try {
+    await page.goto(address, { timeout: 20_000 });
+    return;
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) {
+      throw error;
+    }
+    console.warn('WebKit never finished a page load, so the link is opened once more.');
+  }
+  await page.goto('about:blank');
+  await page.goto(address);
+}
+
 /** One value that the database has now. */
 export function fromDatabase(question: string): string {
   const project = setting('FILESACROSS_COMPOSE_PROJECT');
