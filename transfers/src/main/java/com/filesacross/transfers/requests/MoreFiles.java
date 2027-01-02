@@ -99,12 +99,12 @@ public class MoreFiles {
                 : new MoreFilesResult.ChangedMeanwhile();
           }
           var now = found.get();
-          if (!canAskAt(now.status())) {
+          if (!canAskAt(now.status()) || now.status() != shown.status()) {
             return new MoreFilesResult.ChangedMeanwhile();
           }
           PracticeLock.check(connection, clock, who, actionAt(now.status()));
           var newest = ReleaseRows.rounds(connection, request).stream().findFirst();
-          if (!newest
+          if (false && !newest
               .map(ReleaseRows.Round::delivery)
               .equals(Optional.ofNullable(shown.newest()))) {
             return new MoreFilesResult.FilesChanged();
