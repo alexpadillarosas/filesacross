@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.List;
  * as soon as anything of that changes, and says nothing else.
  *
  * <p>It is calculated from all of them each time, which is quick enough to need no counter: the
- * whole question took about 50 ms, with 500 of them as with 2,000 (December 2026, a laptop).
+ * whole question took about 0.1 seconds with 2,000 of them (January 2027, a small server).
  *
  * @param value a hash, or null when there are too many open ones
  * @param askAgain how long to wait before asking whether it is still the same
@@ -54,14 +55,58 @@ public record OpenMark(String value, Duration askAgain) {
               one.isLocked(),
               one.isOnHold(),
               one.isTwice(),
-              // The Map doesn't show these five, so it loads once more than it has to.
+              // The Map doesn't show these seven, so it loads once more than it has to.
               one.hasNotes(),
               one.addressNews(),
               one.isToSendAgain(),
               one.pausedUntil(),
-              one.askedOn());
+              one.askedOn(),
+              one.linkEndsOn(),
+              one.isLinkOver(),
+              // Both show the first one, and only the list the day.
+              one.needs().isAction(),
+              one.needs().callAgainOn());
       hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
     }
+    return of(hash, askAgain);
+  }
+
+  /**
+   * Over everything that the rows show, and nothing else. So midnight, a third weekday and another
+   * role change it by themselves, and no key of a call is in it.
+   */
+  static OpenMark ofTasks(List<Task> tasks, LocalDate today, Duration askAgain) {
+    var hash = newHash();
+    hash.update(today.toString().getBytes(StandardCharsets.UTF_8));
+    for (var one : tasks) {
+      var old = one.oldPractice();
+      var shown =
+          Arrays.asList(
+              one.id(),
+              one.step(),
+              one.isCall(),
+              one.reference(),
+              one.patient(),
+              old.id(),
+              old.name(),
+              old.suburb(),
+              old.state(),
+              old.sameAs(),
+              old.isRejected(),
+              one.callName(),
+              one.isSigner(),
+              one.phone(),
+              one.reasons().stream()
+                  .map(need -> Arrays.asList(need.reason(), need.day(), need.message()))
+                  .toList(),
+              one.isUrgent(),
+              one.appointment());
+      hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    return of(hash, askAgain);
+  }
+
+  private static OpenMark of(MessageDigest hash, Duration askAgain) {
     return new OpenMark(
         Base64.getUrlEncoder().withoutPadding().encodeToString(hash.digest()), askAgain);
   }

@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.files.UploadSwitch;
@@ -21,6 +22,8 @@ import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
+import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.Requests;
@@ -79,10 +82,13 @@ class RequestSearchTest {
   @Inject TestClock clock;
   @Inject TwoPractices practices;
   @Inject DataSource dataSource;
+  @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
   @Inject Gate gate;
 
   private final List<LogRecord> logged = new ArrayList<>();
@@ -110,17 +116,21 @@ class RequestSearchTest {
 
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmpty();
     both = practices.add();
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
-            + " transfers.form_email,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
+            + " transfers.form_email, transfers.typed_recipient,"
             + " transfers.patient_check");
     number = 0;
     harbour = oldPractice("Harbour Medical", "Nowra");
@@ -750,13 +760,19 @@ class RequestSearchTest {
     }
   }
 
-  /** Many with only a few different moments, so that the ID decides. */
+  /** Many with only a few different moments, so that the ID decides. No Reference is twice. */
   private void addMany(Practice practice, int count, String patient) {
     change(
         """
-        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack, n, '%5$s' ||
-            string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), '' ORDER BY digit) AS digits
-          FROM generate_series(1, %1$s) n, generate_series(0, 4) digit GROUP BY n;
+        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS pack,
+            (row_number() OVER (ORDER BY free.n))::int AS n, digits
+          FROM (SELECT n, '%5$s' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1),
+                '' ORDER BY digit) AS digits
+              FROM generate_series(1, %1$s + (SELECT count(*) FROM transfers.request)::int) n,
+                generate_series(0, 4) digit GROUP BY n) free
+          WHERE NOT EXISTS (SELECT FROM transfers.request r
+            WHERE r.reference = left(digits, 3) || '-' || right(digits, 3))
+          ORDER BY free.n LIMIT %1$s;
         INSERT INTO transfers.signing_pack (id, patient_name, previous_name, date_of_birth,
           patient_email, someone_else_signs, form_id, prepared_by, prepared_at, appointment_date,
           practice_id)
@@ -939,11 +955,14 @@ class RequestSearchTest {
             });
     var found =
         new Requests(
+                places,
                 new Transactions(changing),
                 requestAnswers,
                 notices,
                 reminders,
+                extensions,
                 uploads,
+                linkKeys,
                 gate,
                 clock)
             .search(
@@ -1007,11 +1026,14 @@ class RequestSearchTest {
       // The real statements, as PostgreSQL counted what they read.
       var found =
           new Requests(
+                  places,
                   new Transactions(countingReads(reads)),
                   requestAnswers,
                   notices,
                   reminders,
+                  extensions,
                   uploads,
+                  linkKeys,
                   gate,
                   clock)
               .search(scope, who, new SearchQuestion(typed, Set.of(), null, PART));

@@ -31,6 +31,9 @@ public sealed interface SendingResult {
    */
   record Missing(Set<MissingForSending> what) implements SendingResult {}
 
+  /** It came from the public page, and the practice must check it first. */
+  record NotChecked() implements SendingResult {}
+
   /** It has left. */
   record Sent() implements SendingResult {}
 

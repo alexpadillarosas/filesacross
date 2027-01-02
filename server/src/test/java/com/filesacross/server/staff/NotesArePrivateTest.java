@@ -175,6 +175,11 @@ class NotesArePrivateTest {
       all.put("super " + what, whole(getIn(superAdmin, own(what))));
       all.put("stranger " + what, whole(getIn(ofStranger, own(what))));
     }
+    all.put("support problems", whole(getIn(superAdmin, "/api/staff/support/problems")));
+    all.put(
+        "support search",
+        whole(
+            postIn(superAdmin, "/api/staff/support/search", Map.of("practice", both.one().id()))));
     var page = new HashMap<String, Object>();
     page.put("page", UUID.fromString("0197e000-0000-7000-8000-0000000000ac"));
     page.put("openedBy", stranger.email());
@@ -195,6 +200,18 @@ class NotesArePrivateTest {
     return all;
   }
 
+  /**
+   * What the Super Admin sees of the Request, but not the moment. It is asked by itself, because
+   * some of the answers above are entries of its own in the History. Even the deletion of a note is
+   * none.
+   */
+  private String openedForSupport() {
+    var path = "/api/staff/support/requests/%s/openings".formatted(opened.request());
+    var answer = postIn(superAdmin, path, "");
+    answer.then().statusCode(200);
+    return answer.asString().replaceAll("\"asOf\":\"[^\"]*\"", "");
+  }
+
   @Test
   void everybodyElseGetsTheSameAnswersWithANoteAndWithout() {
     var without = answersOfOthers();
@@ -203,7 +220,11 @@ class NotesArePrivateTest {
     assertThat(without.get("helping team")).startsWith("200 ");
     assertThat(without.get("own list")).startsWith("200 ");
     assertThat(answersOfOthers()).as("The answers don't change by themselves").isEqualTo(without);
+    var support = openedForSupport();
+    assertThat(support).contains("LINK_OPENED");
+    assertThat(openedForSupport()).isEqualTo(support);
     addNotes();
+    assertThat(openedForSupport()).isEqualTo(support);
     assertThat(answersOfOthers()).isEqualTo(without);
   }
 
@@ -377,6 +398,7 @@ class NotesArePrivateTest {
     SentEmails.clear();
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {

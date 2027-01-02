@@ -77,6 +77,28 @@ class DatabaseTest {
         .containsExactly("filesacross_migrator f t f");
   }
 
+  /** As above. Its functions can read the name of a patient. */
+  @Test
+  void nobodySignsInWithTheRoleOfTheSupportView() throws SQLException {
+    assertThat(
+            asApplication(
+                """
+                SELECT rolname FROM pg_roles WHERE rolname = 'filesacross_support'
+                  AND NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+                    OR rolreplication)\
+                """))
+        .containsExactly(TestDatabase.SUPPORT);
+    assertThat(
+            asApplication(
+                """
+                SELECT concat_ws(' ', roleid::regrole, member::regrole, inherit_option, set_option,
+                  admin_option)
+                FROM pg_auth_members
+                WHERE 'filesacross_support'::regrole IN (roleid, member)\
+                """))
+        .containsExactly("filesacross_support filesacross_migrator f t f");
+  }
+
   @Test
   void theApplicationAndTheDeletionOwnNothing() throws SQLException {
     assertThat(
@@ -131,6 +153,12 @@ class DatabaseTest {
                 "SELECT setconfig::text FROM pg_db_role_setting s JOIN pg_database d"
                     + " ON d.oid = s.setdatabase WHERE d.datname = current_database()"))
         .containsExactly("{TimeZone=UTC}");
+  }
+
+  /** For our questions it takes longer than the answer. */
+  @Test
+  void noQuestionIsCompiled() throws SQLException {
+    assertThat(asApplication("SHOW jit")).containsExactly("off");
   }
 
   @Test

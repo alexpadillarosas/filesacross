@@ -18,10 +18,17 @@ import {
   type AnswerResult,
 } from '../../api/answers';
 import { TooManyCalls } from '../../api/calls';
+import { wereFilesReleased, type Released } from '../../api/releases';
 import { chooseReminder, type ChosenReminder, type WrongReminderDay } from '../../api/reminders';
-import { downloadSignedForm, seeSentRequest, type SentRequest } from '../../api/sentRequest';
+import {
+  downloadSignedForm,
+  openPaperForm,
+  seeSentRequest,
+  type SentRequest,
+} from '../../api/sentRequest';
 import { DOING, moment, since, type Moment } from '../../shared/clock';
 import { saveFile } from '../../shared/saveFile';
+import { missingOf, receivedOf, recordOf, type Missing, type SentRecord } from './upload/record';
 import { createUploads, type UploadStore } from './upload/uploads';
 import { forgetLink, keepLink, partOf, takeLink } from './address';
 
@@ -42,6 +49,22 @@ export type LinkPlace =
   | { at: 'not-left' }
   /** With an answer that ended the link. Nothing here says whom it is about. */
   | { at: 'answered'; kind: AnswerKind; practice: SentRequest['practice'] }
+  /**
+   * The practice has what was sent, and that ended the link.
+   *
+   * @param missing with a name only where the page knows it
+   * @param sent what only the page knows that sent it. It goes when the time of the visit is over,
+   *     and when the page is left or loaded again
+   */
+  | {
+      at: 'received';
+      practice: SentRequest['practice'];
+      missing: Missing[];
+      sent?: {
+        record: SentRecord | undefined;
+        invitation: { link: string; address: string } | undefined;
+      };
+    }
   /** What the server says about the link, before a code or after it. */
   | { at: 'shown'; link: ShownLink; isTyping: boolean };
 
@@ -64,6 +87,8 @@ export interface LinkView {
   /** What became of asking for the form once more, while everything else stays on the page. */
   formAgain: 'coming' | RequestFailure | undefined;
   copy: Copy | undefined;
+  /** The picture of a form on paper that somebody here opened. Only ever in memory, as above. */
+  picture: Blob | undefined;
   /** The files that somebody sends. Only while the link is open and files can be sent on the page. */
   uploads: UploadStore | undefined;
   /** What became of answering. Each one is new, also with the same reason. */
@@ -118,11 +143,14 @@ const START: LinkView = {
   request: 'loading',
   formAgain: undefined,
   copy: undefined,
+  picture: undefined,
   uploads: undefined,
   answered: undefined,
   reminded: undefined,
   kept: undefined,
 };
+
+const canBeOpened = ({ state, visit }: ShownLink) => state === 'WORKS' && !visit;
 
 /** After these, nobody can send files with this link any more. The server ends it. */
 const ENDS_LINK: readonly AnswerKind[] = ['NOT_A_PATIENT', 'CANNOT_SEND'];
@@ -145,6 +173,9 @@ function remindedWith(request: SentRequest, reminder: ChosenReminder | undefined
   delete now.reminder;
   return reminder ? { ...now, reminder } : now;
 }
+
+/** What the page draws. So that a browser takes it for nothing else. */
+const PICTURES: Partial<Record<string, string>> = { PNG: 'image/png', JPG: 'image/jpeg' };
 
 const PAUSE = 15_000;
 /** Between two questions about the same that nobody answers. */
@@ -305,6 +336,7 @@ export function createLink() {
             request: 'loading',
             formAgain: undefined,
             copy: undefined,
+            picture: undefined,
             answered: undefined,
             reminded: undefined,
           },
@@ -385,7 +417,8 @@ export function createLink() {
     giveBack?.();
     giveBack = undefined;
     set({ copy: { is: 'coming' } });
-    const answer = await downloadSignedForm(link).catch((e: unknown) => ({
+    const { paper } = request;
+    const answer = await (paper ? openPaperForm : downloadSignedForm)(link).catch((e: unknown) => ({
       result: e instanceof TooManyCalls ? ('too-busy' as const) : ('not-saved' as const),
     }));
     // Whoever closed it meanwhile doesn't want it any more.
@@ -394,8 +427,16 @@ export function createLink() {
     }
     switch (answer.result) {
       case 'done':
-        giveBack = saveFile(answer.pdf, `signed-form-${request.reference}.pdf`);
-        set({ copy: { is: 'given' } });
+        if (paper && PICTURES[paper.kind]) {
+          const picture = new Blob([answer.content], { type: PICTURES[paper.kind] ?? '' });
+          set({ copy: undefined, picture });
+        } else {
+          const name = paper
+            ? `${request.reference}-form.pdf`
+            : `signed-form-${request.reference}.pdf`;
+          giveBack = saveFile(answer.content, name);
+          set({ copy: { is: 'given' } });
+        }
         break;
       case 'closed':
       case 'changed':
@@ -434,6 +475,8 @@ export function createLink() {
     }
     go({ at: 'opening' });
     const mine = round;
+    // Somebody asked again meanwhile, or the page is gone. Asked anew after every answer.
+    const isOver = () => mine !== round || isStopped;
     const asked = moment();
     const hasToken = token !== undefined;
     const work =
@@ -443,11 +486,34 @@ export function createLink() {
           ? resumeLink(link, reopens)
           : undefined;
     const answer = work ? await work.catch(() => undefined) : ({ result: 'refused' } as const);
-    if (mine !== round || isStopped) {
+    if (isOver()) {
+      return;
+    }
+    if (answer?.result === 'shown' && answer.link.state === 'ENDED' && answer.link.practice) {
+      // Perhaps because the practice has the files. Only a browser that had it open hears that.
+      const news = await wereFilesReleased(answer.link.link).catch(() => undefined);
+      if (isOver()) {
+        return;
+      }
+      if (!news?.released) {
+        if (news) {
+          show(answer.link, asked, false);
+        } else {
+          go({ at: 'not-opened' });
+        }
+        return;
+      }
+      link = answer.link.link;
+      keepLink(link);
+      go({
+        at: 'received',
+        practice: answer.link.practice,
+        missing: missingOf(news.leftOut, []),
+      });
       return;
     }
     if (answer?.result === 'shown') {
-      if (!reopens && answer.link.state === 'WORKS' && !answer.link.visit) {
+      if (!reopens && canBeOpened(answer.link)) {
         go({ at: 'closed' });
       } else {
         show(answer.link, asked, false);
@@ -546,13 +612,13 @@ export function createLink() {
       return;
     }
     const { link: shown } = answer;
-    if (shown.state === 'WORKS' && !shown.visit && shown.codeOpen) {
+    if (canBeOpened(shown) && shown.codeOpen) {
       set({ place: { ...place, link: shown } });
       later();
       return;
     }
     show(shown, asked, false);
-    if (shown.state === 'WORKS' && !shown.visit) {
+    if (canBeOpened(shown)) {
       set({ problem: { about: 'sending', why: { result: 'gone' } } });
     }
   }
@@ -615,15 +681,101 @@ export function createLink() {
   function closed() {
     if (left() < NEARLY) {
       go({ at: 'timed-out' });
+      return;
+    }
+    const { request, uploads } = view;
+    const record =
+      uploads && typeof request !== 'string' && recordOf(uploads.now(), request.patient?.name);
+    if (record && link !== undefined && typeof request !== 'string') {
+      void askAfter(link, record, request.practice);
     } else {
-      // Something happened to the link, or somebody closed it in another window. The server says what
-      // the link shows now, and opens nothing.
-      void open(false);
+      whyClosed();
+    }
+  }
+
+  /**
+   * Something happened to the link, or somebody closed it in another window. The server says what
+   * the link shows now, and opens nothing.
+   */
+  const whyClosed = () => void open(false);
+
+  /**
+   * Files were sent, and now the link is closed. That is so once the practice has them, and then
+   * this page says it. Until the server answers, it stays as it is, and asks again each time later.
+   */
+  async function askAfter(
+    of: string,
+    record: SentRecord,
+    practice: SentRequest['practice'],
+    pause = PAUSE,
+  ) {
+    const mine = begin();
+    const before = reading;
+    const answer = await wereFilesReleased(of).catch((e: unknown) =>
+      e instanceof TooManyCalls ? e.wait : undefined,
+    );
+    // Whoever left the page or closed it meanwhile wants to see no names any more.
+    if (mine !== round || before !== reading || isStopped) {
+      return;
+    }
+    if (typeof answer === 'object') {
+      if (answer.released) {
+        received(of, record, practice, answer);
+      } else {
+        whyClosed();
+      }
+      return;
+    }
+    set({ unreachable: answer === undefined });
+    next = setTimeout(
+      () => void askAfter(of, record, practice, Math.min(pause * 2, LONGEST_PAUSE)),
+      answer ?? pause,
+    );
+  }
+
+  function received(
+    of: string,
+    record: SentRecord,
+    practice: SentRequest['practice'],
+    released: Released,
+  ) {
+    const { address } = released;
+    const sent = receivedOf(record, released);
+    const until = times;
+    go({
+      at: 'received',
+      practice,
+      missing: missingOf(released.leftOut, sent ? sent.leftOut : []),
+      sent: {
+        record: sent,
+        invitation: address ? { link: of, address } : undefined,
+      },
+    });
+    // The names stay no longer than on every other page, also when nobody is there.
+    times = until;
+  }
+
+  /** That the practice has the files stays on the page, without a name or the address. */
+  function forgetReceived() {
+    const { place } = view;
+    if (place.at === 'received') {
+      const missing = missingOf(
+        place.missing.map(({ why }) => why),
+        [],
+      );
+      times = undefined;
+      set({ place: { at: 'received', practice: place.practice, missing } });
     }
   }
 
   function tick() {
     if (!times) {
+      return;
+    }
+    if (view.place.at === 'received') {
+      if (left() <= 0) {
+        forgetReceived();
+      }
       return;
     }
     if (left() <= 0) {
@@ -665,6 +817,7 @@ export function createLink() {
    */
   function onHide() {
     dropRequest();
+    forgetReceived();
     set({
       request: 'loading',
       formAgain: undefined,
@@ -676,7 +829,7 @@ export function createLink() {
 
   /** The Back button can bring a whole page back as it was. What was closed there stays closed. */
   function onShow(event: PageTransitionEvent) {
-    const isClosed = ['timed-out', 'closed', 'left', 'not-left', 'answered'].includes(
+    const isClosed = ['timed-out', 'closed', 'left', 'not-left', 'answered', 'received'].includes(
       view.place.at,
     );
     if (event.persisted && !isClosed) {
@@ -894,6 +1047,16 @@ export function createLink() {
     },
     download: () => {
       void download();
+    },
+    /** The picture that the page shows. It was recorded when it came. */
+    savePicture: () => {
+      const { request, picture } = view;
+      if (picture && typeof request !== 'string') {
+        giveBack?.();
+        const ending = picture.type === 'image/png' ? 'png' : 'jpg';
+        giveBack = saveFile(picture, `${request.reference}-form.${ending}`);
+        set({ copy: { is: 'given' } });
+      }
     },
     answer: (given: Answer) => {
       void answer(given);

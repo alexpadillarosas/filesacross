@@ -190,6 +190,12 @@ export function PracticeList({ onAdd, onHelp, onSessionChanged }: PracticeListPr
                 >
                   {t('practices.stops', { name })}
                 </Link>
+                <Link
+                  to={`/public-pages/${id}`}
+                  className="justify-self-start rounded py-1 text-act underline"
+                >
+                  {t('practices.publicPage', { name })}
+                </Link>
                 <TextButton
                   label={t('help.start', { name })}
                   busy={starting !== undefined}

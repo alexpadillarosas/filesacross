@@ -68,6 +68,8 @@ class PracticeTablesTest {
             .formatted(both.one().id()));
     for (var practice : List.of(both.one(), both.other())) {
       practices.confirmAddress(practice, practice.directoryEntry());
+      practices.addReceipt(practice);
+      practices.addPaperForm(practice);
     }
   }
 
@@ -521,7 +523,11 @@ class PracticeTablesTest {
           'NOTE_DELETED', 'RECORDS_SENT', 'UNSENT_FILES_DELETED', 'FILES_REFUSED', 'FILES_LEFT_OUT',
           'FILES_TAKEN_BACK', 'FILES_RETURNED', 'CHECK_DELAYED',
           'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
-          'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED']) type\
+          'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
+          'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
+          'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
+          'DELETION_WARNING_NOT_DELIVERED',
+          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD', 'MORE_FILES_ASKED']) type\
         """
             .formatted(own));
     helper.asAdministrator(
@@ -793,12 +799,17 @@ class PracticeTablesTest {
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_outside_entries(uuid[]) -> TABLE(found_id uuid, found_practice_id uuid,"
                 + " found_count bigint, found_oldest timestamp with time zone)",
+            "core.find_page_visit(uuid,bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_person(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_practice_help(bytea,uuid,timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid,"
                 + " found_ends_at timestamp with time zone)",
             "core.find_practices(uuid,text) -> TABLE(found_practice_id uuid, same_form boolean)",
             "core.find_practice(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
+            // Also for a page that is off, and for an address that looks the same. Whoever asks
+            // says the
+            // same for every reason.
+            "core.find_public_page(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_remembered_computer(uuid) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_sent_email(text) -> TABLE(found_id uuid, found_practice_id uuid)",
             "core.find_session(bytea) -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -819,10 +830,20 @@ class PracticeTablesTest {
                 + " found_kind text, found_reason text, found_started_at timestamp with time zone,"
                 + " found_started_by uuid, found_ended_at timestamp with time zone,"
                 + " found_ended_by uuid)",
+            // Only about a file of the practice in whose transaction it is called.
+            "core.note_file_alert(uuid,text) -> void",
             // It says only whether an alert is due, and writes that it was made.
             "core.note_scan_alert(text,uuid,timestamp with time zone) -> boolean",
             // Not a way across practices: its role sees only the practice of the transaction.
             "core.number_outside_entry() -> trigger",
+            // Which addresses nobody can take any more, and not whose they are.
+            "core.taken_addresses(text[]) -> TABLE(found_address text)",
+            // Only how many files it is about.
+            "core.tell_file_alerts(text,uuid,timestamp with time zone) -> bigint",
+            // Only how many wait too long, as above.
+            "transfers.count_late_ends(timestamp with time zone) -> bigint",
+            "transfers.count_late_releases(timestamp with time zone)"
+                + " -> TABLE(found_kind text, found_count bigint)",
             // A number without any name. The program tells nobody.
             "transfers.count_reminders(text,timestamp with time zone) -> bigint",
             "transfers.entries_on_hold(timestamp with time zone) -> TABLE(found_entry_id uuid)",
@@ -836,6 +857,8 @@ class PracticeTablesTest {
             "transfers.find_due_sendings(timestamp with time zone)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_practices_to_move(uuid) -> TABLE(found_practice_id uuid)",
+            "transfers.find_releasable_deliveries(timestamp with time zone,uuid)"
+                + " -> TABLE(found_id uuid, found_practice_id uuid)",
             "transfers.find_requests_to_remind(text[],date[],integer[],integer,"
                 + "timestamp with time zone,uuid[],integer)"
                 + " -> TABLE(found_id uuid, found_practice_id uuid)",
@@ -863,6 +886,39 @@ class PracticeTablesTest {
             "transfers.reject_what_waits() -> trigger",
             "transfers.remember_late_report(text,text) -> void",
             "transfers.remember_stopped_mailbox() -> trigger",
+            // The support view. The next ones that take an entry give nothing without it.
+            "transfers.support_emails(uuid,integer) -> TABLE(found_template text, found_made_at"
+                + " timestamp with time zone, found_state text)",
+            "transfers.support_files(uuid,integer) -> TABLE(found_round integer, found_number"
+                + " integer, found_state text, found_since timestamp with time zone, found_size"
+                + " bigint, found_virus boolean, found_why text)",
+            "transfers.support_find(uuid) -> TABLE(found_practice_id uuid)",
+            "transfers.support_history(uuid,integer) -> TABLE(found_id uuid, found_type"
+                + " text, found_at timestamp with time zone, found_by text, found_old_status text,"
+                + " found_new_status text, found_reason text, found_old_day date, found_new_day"
+                + " date, found_files integer, found_number integer, found_round integer,"
+                + " found_days integer, found_wrong_tries integer)",
+            "transfers.support_openings(uuid,integer) -> TABLE(found_id uuid, found_at"
+                + " timestamp with time zone, found_by uuid, found_practice text, found_reference"
+                + " text)",
+            "transfers.support_problems(timestamp with time zone,timestamp with time"
+                + " zone,timestamp with time zone,timestamp with time zone,timestamp with time"
+                + " zone,timestamp with time zone,timestamp with time zone,timestamp with time"
+                + " zone,timestamp with time zone,integer) ->"
+                + " TABLE(found_id uuid, found_reference text, found_new_practice text,"
+                + " found_old_practice text, found_kind text, found_since timestamp with time zone)",
+            "transfers.support_request(uuid,timestamp with time zone) -> TABLE(found_id uuid, found_reference text,"
+                + " found_new_practice text, found_old_practice text, found_status text,"
+                + " found_status_since timestamp with time zone, found_made_at timestamp with time"
+                + " zone, found_first_sent_at timestamp with time zone, found_patient_name text,"
+                + " found_date_of_birth date, found_closed_reason text, found_not_sent text,"
+                + " found_sign_by timestamp with time zone, found_send_by timestamp with time"
+                + " zone, found_delete_at timestamp with time zone, found_suspended boolean)",
+            "transfers.support_search(text,uuid,timestamp with time zone,uuid,integer) ->"
+                + " TABLE(found_id uuid, found_reference text, found_new_practice text,"
+                + " found_old_practice text, found_status text, found_status_since timestamp with"
+                + " time zone, found_made_at timestamp with time zone, found_first_sent_at"
+                + " timestamp with time zone)",
             "transfers.was_added_by(uuid,uuid) -> boolean",
             "transfers.was_sent_to(uuid) -> boolean",
             "transfers.who_is_behind(uuid[]) -> TABLE(found_id uuid, found_added_by uuid,"
@@ -889,14 +945,19 @@ class PracticeTablesTest {
                 + " {filesacross_migrator=X/filesacross_migrator,filesacross_app=X/filesacross_migrator}",
             // Nobody calls these. Each runs when its table changes.
             "filesacross_migrator {\"search_path=pg_catalog, pg_temp\"}"
-                + " {filesacross_migrator=X/filesacross_migrator}");
+                + " {filesacross_migrator=X/filesacross_migrator}",
+            // The only ones that can give the name of a patient across practices.
+            "filesacross_support {\"search_path=pg_catalog, pg_temp\"}"
+                + " {filesacross_support=X/filesacross_support,filesacross_app=X/filesacross_support}");
     assertThat(
             helper.asAdministrator(
                 FUNCTIONS.formatted("p.oid::regprocedure::text", "NOT prosecdef")))
         .containsExactly(
+            "core.address_likeness(text)",
             "core.check_incoming_file()",
             "core.check_incoming_file_steps()",
             "core.check_practice_stop()",
+            "core.check_public_page_address()",
             "core.check_stop()",
             "core.count_identity_change()",
             "core.count_reply_inbox_change()",
@@ -913,6 +974,7 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
+            "core.refuse_use_undone()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
             "transfers.check_address_change()",
@@ -922,16 +984,29 @@ class PracticeTablesTest {
             "transfers.check_moved_request()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
+            "transfers.check_paper_form()",
+            "transfers.check_patient_call()",
             "transfers.check_signed_recipient()",
+            "transfers.check_signed_request()",
             "transfers.check_status()",
+            "transfers.check_whole_release()",
             "transfers.has_report(text,text)",
             "transfers.keep_ended_call()",
             "transfers.keep_never_left()",
             "transfers.keep_sending()",
             "transfers.keep_signed()",
+            "transfers.looks_ready(uuid)",
             "transfers.may_be_forgotten(uuid)",
             "transfers.note_status()",
             "transfers.renew_address_mark()",
+            "transfers.support_decision(text)",
+            "transfers.support_emails_about(uuid)",
+            "transfers.support_end(uuid,timestamp with time zone,timestamp with time zone,timestamp"
+                + " with time zone)",
+            "transfers.support_entry(uuid)",
+            "transfers.support_number(jsonb)",
+            "transfers.support_refusal(text)",
+            "transfers.support_statuses(text)",
             "transfers.words_of(text)");
   }
 
@@ -967,15 +1042,16 @@ class PracticeTablesTest {
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
             "core.access_grant SELECT id practice_id token_hash",
-            "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
+            "core.email SELECT about_id due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
             "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"
-                + " id next_check next_try practice_id removing_since scan_asked_at scan_tries state"
-                + " stored_name subject_id taken_until",
+                + " id next_check next_try original_gone_at passed_at practice_id removing_since"
+                + " scan_asked_at scan_tries state stored_name subject_id taken_until",
             "core.invitation SELECT email expires_at id practice_id state",
             "core.job SELECT due_at practice_id type",
             "core.outside_counter SELECT line_id",
             "core.outside_entry SELECT happened_at id line_id number practice_id",
+            "core.page_visit SELECT page_id practice_id token_hash",
             "core.person SELECT email id practice_id removed_at",
             "core.practice SELECT abn colour created_at form_id id identity_version name phone software"
                 + " state time_zone",
@@ -985,6 +1061,7 @@ class PracticeTablesTest {
             "core.practice_product SELECT practice_id product switched_on",
             "core.practice_stop SELECT ended_at ended_by id kind practice_id reason started_at"
                 + " started_by",
+            "core.public_page_address SELECT likeness page_id practice_id",
             "core.refused_file SELECT left_out_at noted refused_at replaced_by subject_id",
             "core.remembered_computer SELECT id practice_id",
             "core.reply_inbox SELECT address practice_id state",
@@ -995,13 +1072,15 @@ class PracticeTablesTest {
             "transfers.address_change SELECT decide_by ended_at entry_id id new_address new_mark"
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
-            "transfers.delivery SELECT answered_at delay_told_at id practice_id question_told_at request_id round"
-                + " sent_at state",
+            "transfers.delivery SELECT answered_at copy_next_at copy_until copying_since delay_told_at"
+                + " id last_warned_at practice_id question_told_at released_at request_id round sent_at state"
+                + " trying trying_since",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
                 + " ended_at entry_id id practice_id state",
             "transfers.directory_entry SELECT id is_rejected needs_approval same_as state",
+            "transfers.paper_form SELECT request_id",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
             "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id paused_until practice_id"
@@ -1018,6 +1097,75 @@ class PracticeTablesTest {
                 WHERE has_schema_privilege('filesacross_lookup', oid, 'CREATE')\
                 """))
         .isEmpty();
+  }
+
+  /** No address, phone number, signer, file name or word that somebody typed. */
+  @Test
+  void theRoleOfTheSupportViewReadsExactlyTheseColumns() {
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT concat_ws(' ', nspname || '.' || table_name, privilege_type,
+                  string_agg(column_name, ' ' ORDER BY column_name))
+                FROM information_schema.column_privileges
+                  JOIN pg_namespace ON nspname = table_schema
+                WHERE grantee IN ('filesacross_support', 'PUBLIC') AND \
+                """
+                    + PracticeTables.OUR_SCHEMAS
+                    + " GROUP BY nspname, table_name, privilege_type ORDER BY 1"))
+        .containsExactly(
+            "core.access_code SELECT grant_id id",
+            "core.access_grant SELECT id purpose subject_id",
+            "core.email SELECT about_id access_code_id due_at id report state template"
+                + " try_failed",
+            "core.history SELECT actor_id actor_kind details happened_at id practice_id"
+                + " subject_id type",
+            "core.incoming_file SELECT asked_at cancelled_at checking_since delete_at"
+                + " finished_at id number original_gone_at passed_at practice_id purpose"
+                + " removing_since size started_at state subject_id virus_found_at",
+            "core.person SELECT id practice_id role",
+            "core.practice SELECT id name",
+            "core.practice_stop SELECT ended_at kind practice_id started_at",
+            "core.refused_file SELECT id left_out_at refused_at replaced_by size subject_id why",
+            "core.stored_file SELECT changed_at id",
+            "transfers.delivery SELECT id last_warned_at released_at request_id round"
+                + " sent_at state trying trying_since",
+            "transfers.directory_entry SELECT id name",
+            "transfers.paper_form SELECT file_id request_id",
+            "transfers.receipt SELECT file_id request_id",
+            "transfers.request SELECT closed_reason created_at delete_at entry_id id"
+                + " not_sent pack_id practice_id reference send_by sending_at sending_next sign_by"
+                + " status status_since",
+            "transfers.request_answer SELECT id request_id",
+            "transfers.request_reminder SELECT id request_id",
+            "transfers.request_sending SELECT request_id sent_at",
+            "transfers.signed_form SELECT file_id pack_id",
+            "transfers.signing_pack SELECT date_of_birth id patient_name");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT nspname FROM pg_namespace
+                WHERE has_schema_privilege('filesacross_support', oid, 'CREATE')\
+                """))
+        .isEmpty();
+    // Nor may it call a function that could tell it more.
+    assertThat(
+            helper.asAdministrator(
+                FUNCTIONS.formatted(
+                    "p.oid::regprocedure::text",
+                    "has_function_privilege('filesacross_support', p.oid, 'EXECUTE')"
+                        + " AND proowner <> 'filesacross_support'::regrole")))
+        .containsExactly(
+            "core.is_platform()",
+            "transfers.looks_ready(uuid)",
+            "transfers.support_decision(text)",
+            "transfers.support_emails_about(uuid)",
+            "transfers.support_end(uuid,timestamp with time zone,timestamp with time zone,timestamp"
+                + " with time zone)",
+            "transfers.support_entry(uuid)",
+            "transfers.support_number(jsonb)",
+            "transfers.support_refusal(text)",
+            "transfers.support_statuses(text)");
   }
 
   @Test
@@ -1042,6 +1190,31 @@ class PracticeTablesTest {
     }
     assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("true");
     assertThat(rowsAs(transactions, PracticeScope.PLATFORM, sql)).containsExactly("false");
+  }
+
+  /** And nobody else takes away what the Super Admin wasn't told yet. */
+  @Test
+  void onlyThePlatformTellsWhatWasNotedAboutAFile() {
+    var file = both.one().upload();
+    var note = "SELECT core.note_file_alert('%s', 'RECORD_MISSING')::text".formatted(file);
+    // No practice notes anything about a file of another one.
+    for (var scope :
+        List.of(PracticeScope.NONE, PracticeScope.PLATFORM, PracticeScope.of(both.other().id()))) {
+      rowsAs(transactions, scope, note);
+    }
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.file_alert")).containsExactly("0");
+    rowsAs(transactions, PracticeScope.of(both.one().id()), note);
+    rowsAs(transactions, PracticeScope.of(both.one().id()), note);
+    assertThat(helper.asAdministrator("SELECT file_id || ' ' || kind FROM core.file_alert"))
+        .containsExactly(file + " RECORD_MISSING");
+    var tell = "SELECT core.tell_file_alerts('RECORD_MISSING', gen_random_uuid(), now())::text";
+    for (var scope : List.of(PracticeScope.NONE, PracticeScope.of(both.one().id()))) {
+      assertThatThrownBy(() -> rowsAs(transactions, scope, tell))
+          .hasStackTraceContaining("Only the platform alerts itself");
+    }
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, tell)).containsExactly("1");
+    assertThat(rowsAs(transactions, PracticeScope.PLATFORM, tell)).containsExactly("0");
+    assertThat(helper.asAdministrator("SELECT count(*) FROM core.file_alert")).containsExactly("0");
   }
 
   /** The two rules about checks see only what whoever asks can see. */
@@ -1163,7 +1336,11 @@ class PracticeTablesTest {
             "DELETE FROM core.incoming_file WHERE practice_id",
             "DELETE FROM core.upload_start WHERE practice_id",
             "DELETE FROM core.refused_file WHERE practice_id",
+            "DELETE FROM transfers.receipt WHERE practice_id",
+            "DELETE FROM core.invitation_answer WHERE practice_id",
             "DELETE FROM transfers.delivery WHERE practice_id",
+            "DELETE FROM transfers.paper_signer_check WHERE practice_id",
+            "DELETE FROM transfers.paper_form WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signer_check WHERE practice_id",
             "DELETE FROM transfers.signer WHERE practice_id",
@@ -1171,6 +1348,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signed_recipient WHERE practice_id",
             "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.form_email WHERE practice_id",
+            "DELETE FROM transfers.typed_recipient WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM transfers.directory_call WHERE practice_id",
@@ -1180,6 +1358,9 @@ class PracticeTablesTest {
             "DELETE FROM core.history WHERE practice_id",
             "DELETE FROM core.outside_entry WHERE practice_id",
             "DELETE FROM transfers.form_spam_report WHERE practice_id",
+            // Nobody else may ever get its address, so a practice with one can't be deleted before.
+            "DELETE FROM core.public_page_address WHERE practice_id",
+            "DELETE FROM core.public_page WHERE practice_id",
             "DELETE FROM core.practice WHERE id")) {
       helper.asAdministrator("%s = '%s'".formatted(statement, id));
     }
@@ -1797,6 +1978,118 @@ class PracticeTablesTest {
                 now() + interval '20 minutes', '%s')\
               """
                   .formatted(practice));
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was released before Story 4.7 gets its number, of every practice, and also while it is
+   * being removed. The owner of the table sees none of these rows by itself.
+   */
+  @Test
+  void whatWasReleasedBeforeGetsItsNumber() throws SQLException {
+    withOldDatabase(
+        "45",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now()),
+                ('%2$s', 'B', 'B', '98999999903', gen_random_uuid(), now());
+              INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size,
+                modified, part_size, state, started_at, finished_at, etag, delete_at, compared,
+                passed_at, next_try, removing_since, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'RECORD',
+                format('00000000-0000-0000-0000-0000000000d%%s', about)::uuid, gen_random_uuid(),
+                CASE WHEN state <> 'REMOVING' THEN 'a.pdf' END, 1, 1, 1, state,
+                now() - later * interval '1 minute', now(), 'tag', now(), 'MATCHED',
+                CASE WHEN state <> 'CLEARED' THEN now() END,
+                CASE WHEN state <> 'CLEARED' THEN now() END,
+                CASE WHEN state = 'REMOVING' THEN now() END, practice::uuid
+              FROM (VALUES
+                -- The one that was added first has the later ID.
+                (1, 1, 'PASSED', 1, '%1$s'), (2, 1, 'PASSED', 2, '%1$s'),
+                (3, 2, 'CLEARED', 1, '%1$s'),
+                (4, 3, 'REMOVING', 2, '%2$s'), (5, 3, 'PASSED', 1, '%2$s'))
+                AS t (n, about, state, later, practice)\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(id::text, 1), coalesce(number::text, '-'),
+                        first_downloaded_at IS NULL) FROM core.incoming_file ORDER BY 1\
+                      """))
+              .containsExactly("1 2 t", "2 1 t", "3 - t", "4 1 t", "5 2 t");
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was released before Story 4.8 was never counted, so its time begins with the migration.
+   * Nothing else moves.
+   */
+  @Test
+  void whatWasReleasedBeforeGetsItsWholeTime() throws SQLException {
+    withOldDatabase(
+        "49",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now()),
+                ('%2$s', 'B', 'B', '98999999903', gen_random_uuid(), now());
+              INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size,
+                modified, part_size, state, started_at, finished_at, etag, delete_at, compared,
+                passed_at, next_try, number, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'RECORD',
+                gen_random_uuid(), gen_random_uuid(), 'a.pdf', 1, 1, 1, state,
+                now() - interval '50 days', now() - interval '50 days', 'tag',
+                now() - interval '20 days', 'MATCHED',
+                CASE state WHEN 'PASSED' THEN now() - interval '40 days' END,
+                CASE state WHEN 'PASSED' THEN now() END, CASE state WHEN 'PASSED' THEN 1 END,
+                practice::uuid
+              FROM (VALUES (1, 'PASSED', '%1$s'), (2, 'CLEARED', '%1$s'), (3, 'PASSED', '%2$s'))
+                AS t (n, state, practice)\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(id::text, 1),
+                        delete_at BETWEEN now() + interval '29 days' AND now() + interval '30 days',
+                        delete_at < now()) FROM core.incoming_file ORDER BY 1\
+                      """))
+              .containsExactly("1 t f", "2 f t", "3 t f");
+          // The migration took it away for a moment.
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      "SELECT relforcerowsecurity::text FROM pg_class WHERE oid = 'core.incoming_file'::regclass"))
+              .containsExactly("true");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

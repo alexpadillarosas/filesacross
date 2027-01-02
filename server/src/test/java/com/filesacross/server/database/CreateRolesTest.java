@@ -27,6 +27,7 @@ class CreateRolesTest {
       try (var connection = database.asAdministrator();
           var statement = connection.createStatement()) {
         statement.execute("DROP ROLE filesacross_lookup");
+        statement.execute("DROP ROLE filesacross_support");
         statement.execute(
             "REVOKE ALL ON DATABASE %s FROM filesacross_disposal"
                 .formatted(connection.getCatalog()));
@@ -46,6 +47,36 @@ class CreateRolesTest {
       assertRefused(database, MIGRATOR, MIGRATOR_PASSWORD);
       assertRefused(database, APP, APP_PASSWORD);
       assertRefused(database, DISPOSAL, DISPOSAL_PASSWORD);
+    }
+  }
+
+  /** As when somebody migrates without running the script of the same release first. */
+  @Test
+  void withoutTheRoleOfTheSupportViewTheMigrationSaysWhatToDoAndChangesNothing() throws Exception {
+    try (var database = new TestDatabase()) {
+      database.start();
+      try (var connection = database.asAdministrator();
+          var statement = connection.createStatement()) {
+        statement.execute("DROP ROLE filesacross_support");
+      }
+      assertThatThrownBy(database::migrate)
+          .hasStackTraceContaining(
+              "The database role filesacross_support is missing, so nothing was changed.")
+          .hasStackTraceContaining("Run infra/database/create-roles.sh of this release");
+      assertThat(supportFunctions(database)).isZero();
+      database.createRolesAgain(MIGRATOR_PASSWORD, APP_PASSWORD, DISPOSAL_PASSWORD);
+      database.migrate();
+      assertThat(supportFunctions(database)).isPositive();
+    }
+  }
+
+  private static long supportFunctions(TestDatabase database) throws SQLException {
+    try (var connection = database.asAdministrator();
+        var statement = connection.createStatement();
+        var answer =
+            statement.executeQuery("SELECT count(*) FROM pg_proc WHERE proname LIKE 'support%'")) {
+      answer.next();
+      return answer.getLong(1);
     }
   }
 

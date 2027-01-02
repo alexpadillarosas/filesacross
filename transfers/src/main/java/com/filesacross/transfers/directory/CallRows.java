@@ -81,6 +81,33 @@ final class CallRows {
       """
           .formatted(IS_OVER);
 
+  /**
+   * SQL: whether a call of the practice about an entry waits for somebody's decision.
+   *
+   * @param entry as SQL
+   */
+  static String isWaiting(String entry) {
+    return """
+    EXISTS (SELECT FROM transfers.directory_call c
+        LEFT JOIN transfers.directory_address a ON a.entry_id = c.entry_id
+      WHERE c.entry_id = %s AND c.state = 'WAITING' AND NOT (%s))\
+    """
+        .formatted(entry, IS_OVER);
+  }
+
+  /**
+   * SQL: when the last call about a stopped address of an entry was decided, or null.
+   *
+   * @param entry as SQL
+   */
+  static String lastEndedAgain(String entry) {
+    return """
+    (SELECT max(c.ended_at) FROM transfers.directory_call c
+      WHERE c.entry_id = %s AND c.about_mark IS NOT NULL)\
+    """
+        .formatted(entry);
+  }
+
   private CallRows() {}
 
   static Optional<Row> ofForm(Connection connection, UUID form) throws SQLException {

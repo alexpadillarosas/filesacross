@@ -15,6 +15,7 @@ const QUESTIONS: ReadonlySet<string> = new Set<RequestEndpoint>([
   'POST requests/{request}/open',
   'POST requests/{request}/history',
   'POST requests/{request}/notes/earlier',
+  'POST requests/{request}/paper-form/look',
   'POST signing-packs/{pack}/open',
 ]);
 const PRACTICE = '/api/staff/practices/{practice}/';

@@ -388,6 +388,119 @@ class CleanUpTest {
         .containsExactly("t");
   }
 
+  // Visits of public pages, which strangers make as they like (Story 7.2)
+
+  private void oldVisits(TwoPractices.Practice practice, int count) {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.page_visit (id, page_id, token_hash, started_at, ends_at, practice_id)
+        SELECT gen_random_uuid(), '%1$s', sha256(number::text::bytea), '%3$s'::timestamptz
+          - interval '2 h', '%3$s'::timestamptz - interval '1 h', '%2$s'
+        FROM generate_series(1, %4$d) number\
+        """
+            .formatted(practice.publicPage(), practice.id(), clock.instant(), count));
+  }
+
+  /** Before each row that is deleted, for this practice alone. */
+  private void onDelete(String table, TwoPractices.Practice practice, String statement) {
+    helper.asAdministrator(
+        """
+        CREATE FUNCTION public.on_delete() RETURNS trigger LANGUAGE plpgsql AS
+          $$ BEGIN %s; RETURN OLD; END $$;
+        CREATE TRIGGER on_delete BEFORE DELETE ON core.%s FOR EACH ROW
+          WHEN (OLD.practice_id = '%s') EXECUTE FUNCTION public.on_delete()\
+        """
+            .formatted(statement, table, practice.id()));
+  }
+
+  private void nothingOnDelete() {
+    helper.asAdministrator("DROP FUNCTION public.on_delete CASCADE");
+  }
+
+  /** Each part is a transaction of its own. */
+  @Test
+  void manyOldVisitsGoInParts() {
+    oldVisits(both.one(), 5_003);
+    helper.asAdministrator(
+        """
+        CREATE TABLE public.part (number bigint, rows bigint);
+        CREATE FUNCTION public.note_part() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS
+          $$ BEGIN
+            INSERT INTO public.part SELECT txid_current(), count(*) FROM gone HAVING count(*) > 0;
+            RETURN NULL;
+          END $$;
+        CREATE TRIGGER note_part AFTER DELETE ON core.page_visit
+          REFERENCING OLD TABLE AS gone FOR EACH STATEMENT EXECUTE FUNCTION public.note_part()\
+        """);
+    try {
+      cleanUp.runDue();
+      assertThat(
+              helper.asAdministrator(
+                  "SELECT sum(rows) FROM public.part GROUP BY number ORDER BY number"))
+          .containsExactly("5000", "3");
+    } finally {
+      helper.asAdministrator("DROP FUNCTION public.note_part CASCADE");
+      helper.asAdministrator("DROP TABLE public.part");
+    }
+    // The one that each practice has open stays.
+    assertThat(rowsOf("page_visit")).containsExactly("1", "1");
+  }
+
+  @Test
+  void oldVisitsThatCannotGoStopNothingElse() {
+    oldVisits(both.one(), 2);
+    oldVisits(both.other(), 2);
+    helper.asAdministrator("UPDATE core.session SET expires_at = started_at + interval '1 second'");
+    clock.forward(Duration.ofMinutes(1));
+    onDelete("page_visit", both.one(), "RAISE EXCEPTION 'invented'");
+    try {
+      cleanUp.runDue();
+    } finally {
+      nothingOnDelete();
+    }
+    assertThat(rowsOf("page_visit")).containsExactly("3", "1");
+    assertThat(rowsOf("session")).containsExactly("0", "0");
+    assertThat(helper.asAdministrator("SELECT count(done_at) FROM core.job")).containsExactly("2");
+    clock.forward(Duration.ofHours(1));
+    cleanUp.runDue();
+    assertThat(rowsOf("page_visit")).containsExactly("0", "0");
+  }
+
+  @Test
+  void oldVisitsGoAlsoWhenTheRestOfTheCleanUpFails() {
+    oldVisits(both.one(), 2);
+    helper.asAdministrator("UPDATE core.session SET expires_at = started_at + interval '1 second'");
+    clock.forward(Duration.ofMinutes(1));
+    onDelete("session", both.one(), "RAISE EXCEPTION 'invented'");
+    try {
+      cleanUp.runDue();
+    } finally {
+      nothingOnDelete();
+    }
+    assertThat(rowsOf("session")).containsExactly("2", "0");
+    assertThat(rowsOf("page_visit")).containsExactly("1", "1");
+  }
+
+  @Test
+  void nobodyHoldsThePracticeWhileItsOldVisitsGo() throws Exception {
+    oldVisits(both.one(), 2);
+    onDelete("page_visit", both.one(), "PERFORM pg_advisory_xact_lock(72)");
+    try {
+      helper.whileOneWaits(
+          "SELECT pg_advisory_xact_lock(72)",
+          () -> {
+            cleanUp.runDue();
+            return null;
+          },
+          () ->
+              assertThat(helper.asAdministrator("SELECT name FROM core.practice FOR UPDATE NOWAIT"))
+                  .hasSize(2));
+    } finally {
+      nothingOnDelete();
+    }
+    assertThat(rowsOf("page_visit")).containsExactly("1", "1");
+  }
+
   // Files that nothing belongs to (Story 2.9). What happens to one that is just being linked is in
   // SignedFormsTest.
 

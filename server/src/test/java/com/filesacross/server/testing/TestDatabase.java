@@ -18,6 +18,7 @@ public final class TestDatabase implements AutoCloseable {
   public static final String MIGRATOR_PASSWORD = "dev-only-migrator-password";
   public static final String APP = "filesacross_app";
   public static final String LOOKUP = "filesacross_lookup";
+  public static final String SUPPORT = "filesacross_support";
   public static final String APP_PASSWORD = "dev-only-app-password";
   public static final String DISPOSAL = "filesacross_disposal";
   public static final String DISPOSAL_PASSWORD = "dev-only-disposal-password";

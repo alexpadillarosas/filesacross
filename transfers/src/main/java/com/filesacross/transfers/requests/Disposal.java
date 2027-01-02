@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,7 +38,7 @@ import java.util.UUID;
 public final class Disposal {
 
   /** The clean-up of the server tries every hour, so by then it needs somebody's help. */
-  private static final Duration LONGEST_WAIT = Duration.ofDays(3);
+  static final Duration LONGEST_WAIT = Duration.ofDays(3);
 
   /** One whose time is over, unless something changed meanwhile. */
   public record Due(UUID request, PracticeScope practice) {}
@@ -168,11 +169,18 @@ public final class Disposal {
     if (!mayBeForgotten(connection, request) || pack != null && !mayBeForgotten(connection, pack)) {
       return Result.IN_DOUBT;
     }
-    return switch (pack == null ? FileVault.Files.NONE : FileVault.of(connection, pack)) {
-      case NONE -> Result.DELETED;
-      case UNFINISHED -> isLongDue ? Result.WAITS_TOO_LONG : Result.WAITS_FOR_FILES;
-      case KEPT -> Result.IN_DOUBT;
-    };
+    // A scan that somebody was confirming belongs to the Request.
+    var files = EnumSet.of(FileVault.of(connection, request));
+    if (pack != null) {
+      files.add(FileVault.of(connection, pack));
+    }
+    if (files.contains(FileVault.Files.KEPT)) {
+      return Result.IN_DOUBT;
+    }
+    if (files.contains(FileVault.Files.UNFINISHED)) {
+      return isLongDue ? Result.WAITS_TOO_LONG : Result.WAITS_FOR_FILES;
+    }
+    return Result.DELETED;
   }
 
   private static boolean mayBeForgotten(Connection connection, UUID id) throws SQLException {

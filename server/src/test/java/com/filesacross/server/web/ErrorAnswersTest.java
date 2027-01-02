@@ -38,6 +38,9 @@ class ErrorAnswersTest {
 
   private static final String PRIVATE = "Invented Person 1980-02-03";
 
+  /** Any address that isn't hidden. */
+  private static final String ELSEWHERE = "/api/staff/session";
+
   @Inject ErrorAnswers answers;
   @Inject Transactions transactions;
 
@@ -134,7 +137,7 @@ class ErrorAnswersTest {
     assertThat(codeOf(new ClientErrorException(PRIVATE, 413))).isEqualTo("too-large");
     for (var status : List.of(401, 403, 406, 409, 429)) {
       assertThat(codeOf(new ClientErrorException(PRIVATE, status))).isEqualTo("request-refused");
-      assertThat(answers.fromFramework(new ClientErrorException(status)).getStatus())
+      assertThat(answers.fromFramework(new ClientErrorException(status), ELSEWHERE).getStatus())
           .isEqualTo(status);
     }
     assertThat(codeOf(new InternalServerErrorException(PRIVATE))).isEqualTo("internal-error");
@@ -185,19 +188,20 @@ class ErrorAnswersTest {
 
   @Test
   void aRedirectKeepsItsAddressAndARefusedMethodTheAllowedOnes() {
-    var redirect = answers.fromFramework(new RedirectionException(303, URI.create("/elsewhere")));
+    var redirect =
+        answers.fromFramework(new RedirectionException(303, URI.create("/elsewhere")), ELSEWHERE);
     assertThat(redirect.getStatus()).isEqualTo(303);
     assertThat(redirect.getHeaderString("Location")).isEqualTo("/elsewhere");
     assertThat(redirect.getEntity()).isNull();
 
     var refused =
         answers.fromFramework(
-            new NotAllowedException(Response.status(405).allow("GET", "HEAD").build()));
+            new NotAllowedException(Response.status(405).allow("GET", "HEAD").build()), ELSEWHERE);
     assertThat(refused.getHeaderString("Allow")).contains("GET", "HEAD");
     assertThat(refused.getEntity()).isInstanceOf(Problem.class);
   }
 
   private String codeOf(WebApplicationException error) {
-    return ((Problem) answers.fromFramework(error).getEntity()).code();
+    return ((Problem) answers.fromFramework(error, ELSEWHERE).getEntity()).code();
   }
 }

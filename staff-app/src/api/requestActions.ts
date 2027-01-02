@@ -13,6 +13,7 @@ type Other =
   | 'help'
   | 'invitations'
   | 'people'
+  | 'public-page'
   | 'reply-inbox'
   | 'settings'
   | 'stop-new-requests'
@@ -27,17 +28,22 @@ type AboutRequests<Path> = Path extends
     ? Rest
     : never;
 
+/** Only FilesAcross sees it, in no practice and on no Map. Nothing can be changed there. */
+type OfSupport = '/api/staff/support/requests/{request}/openings';
+
 /**
- * About one Request or its form, but at an address that isn't below. There is none, which a test makes
- * sure of.
+ * About one Request or its form, but at an address that isn't below. There is none but the one of the
+ * support view, which a test makes sure of.
  */
 export type RequestPathElsewhere = {
-  [Path in keyof paths]: Path extends `${string}{${'request' | 'pack'}}${string}`
+  [
+    Path in Exclude<keyof paths, OfSupport>
+  ]: Path extends `${string}{${'request' | 'pack'}}${string}`
     ? AboutRequests<Path> extends never
       ? Path
       : never
     : never;
-}[keyof paths];
+}[Exclude<keyof paths, OfSupport>];
 
 type Methods<Path> = {
   [Method in keyof Path]: Method extends 'get' | 'post' | 'put' | 'patch' | 'delete'

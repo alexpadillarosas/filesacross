@@ -26,6 +26,7 @@ import java.util.UUID;
  * @param oldDeadline the last day for something, or null
  * @param newDeadline the last day since then, or null
  * @param number which one of several that come one after the other, or null
+ * @param round of what came at different times, which time, or null
  * @param changed which parts, or empty
  */
 public record HistoryEntry(
@@ -49,4 +50,5 @@ public record HistoryEntry(
     LocalDate oldDeadline,
     LocalDate newDeadline,
     Integer number,
+    Integer round,
     List<String> changed) {}

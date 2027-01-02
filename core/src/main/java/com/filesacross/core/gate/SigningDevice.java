@@ -10,5 +10,10 @@ public enum SigningDevice {
   /** The own one of whoever signs. */
   PHONE,
   /** One of whoever signs, with a link that was emailed. Nobody saw which one it is. */
-  EMAIL
+  EMAIL,
+  /**
+   * The public page of the practice, on any device. Nobody of the practice began it, and nobody saw
+   * who signed.
+   */
+  PUBLIC_PAGE
 }

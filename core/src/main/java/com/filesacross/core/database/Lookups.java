@@ -8,8 +8,10 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -40,6 +42,63 @@ public final class Lookups {
    */
   public static Optional<PracticeScope> grant(Connection connection, UUID id) throws SQLException {
     return find(connection, "SELECT found_practice_id FROM core.find_grant(?)", id);
+  }
+
+  /** A page, and the practice that it is of. */
+  public record PageOfPractice(UUID page, PracticeScope scope) {}
+
+  /** Of an address that somebody opens, also when the page is off. */
+  public static Optional<PageOfPractice> publicPage(Connection connection, String address)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM core.find_public_page(?)")) {
+      question.setString(1, address);
+      return page(question);
+    }
+  }
+
+  /**
+   * Of a page that this browser has opened, whatever became of it since.
+   *
+   * @param page can be null, and then nothing is found
+   */
+  public static Optional<PageOfPractice> pageVisit(
+      Connection connection, UUID page, byte[] tokenHash) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT found_id, found_practice_id FROM core.find_page_visit(?, ?)")) {
+      question.setObject(1, page, java.sql.Types.OTHER);
+      question.setBytes(2, tokenHash);
+      return page(question);
+    }
+  }
+
+  private static Optional<PageOfPractice> page(PreparedStatement question) throws SQLException {
+    try (var answer = question.executeQuery()) {
+      return answer.next()
+          ? Optional.of(
+              new PageOfPractice(
+                  answer.getObject(1, UUID.class),
+                  PracticeScope.of(answer.getObject(2, UUID.class))))
+          : Optional.empty();
+    }
+  }
+
+  /** Which of these addresses nobody can take, without a word about whose they are. */
+  public static Set<String> takenAddresses(Connection connection, Collection<String> wanted)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT found_address FROM core.taken_addresses(?)")) {
+      question.setArray(1, connection.createArrayOf("text", wanted.toArray()));
+      try (var answer = question.executeQuery()) {
+        var taken = new HashSet<String>();
+        while (answer.next()) {
+          taken.add(answer.getString(1));
+        }
+        return taken;
+      }
+    }
   }
 
   /** Of a visitor who opened something with such a code. */
