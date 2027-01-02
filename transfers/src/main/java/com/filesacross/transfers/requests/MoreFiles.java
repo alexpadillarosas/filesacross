@@ -154,7 +154,7 @@ public class MoreFiles {
    * @param status one in which somebody {@link #canAskAt}
    */
   static Action actionAt(Status status) {
-    return status == null
+    return status == Status.COMPLETE
         ? Action.ASK_FOR_FILES_AFTER_COMPLETE
         : Action.SEND_REQUEST_AGAIN;
   }

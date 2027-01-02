@@ -100,7 +100,7 @@ public class ReminderEmails implements ModuleEmails {
     // Never who chose the day. Whoever sent files that we don't have hears that first.
     var returned =
         plan.wasOpened() ? DeliveryRows.returned(connection, request).orElse(null) : null;
-    var isForMore = FilesAsked.isOpen(connection, request);
+    var isForMore = false;
     var soFar =
         returned == null
             ? isAsked
