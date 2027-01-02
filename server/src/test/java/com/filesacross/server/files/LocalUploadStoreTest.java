@@ -395,7 +395,8 @@ class LocalUploadStoreTest extends UploadStoreCases {
     var name = UUID.randomUUID();
     lay(name, "printf invented");
     var signed = link(name, 8);
-    assertThat(signed).contains("X-Amz-Expires=60");
+    // The rights of the server refuse an older one as well, so the store alone wouldn't tell.
+    assertThat(signed).containsPattern("X-Amz-Expires=60(&|$)");
     assertThat(status("GET", signed, null, null)).isEqualTo(200);
     // One that has begun, and whose reader is slower than that.
     var large = UUID.randomUUID();

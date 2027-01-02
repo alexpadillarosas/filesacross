@@ -18,7 +18,16 @@ import { expectAccessible, expectNoViolations, PROBLEM, setting } from './apps';
 import { draw, drawLine } from './drawing';
 import { newPerson, newPractice, signInAs } from './people';
 import { button, expectScreen, field, link, MODES, open, type Mode } from './screens';
-import { expectHeading, fromDatabase, inDatabase, inEmailTo, secret, STAFF, tabTo } from './steps';
+import {
+  expectHeading,
+  fromDatabase,
+  inDatabase,
+  inEmailTo,
+  openTab,
+  secret,
+  STAFF,
+  tabTo,
+} from './steps';
 
 const TABLET = setting('FILESACROSS_VISITOR_ORIGIN');
 /** What anybody finds at that address, whether a form was open or not. */
@@ -147,8 +156,7 @@ async function expectNothingLeft(context: BrowserContext, page: Page, about: str
       await expect(page.locator('body')).not.toContainText(fact);
     }
   }
-  const second = await context.newPage();
-  await second.goto(TABLET);
+  const second = await openTab(context, TABLET);
   await expectHeading(second, NEUTRAL);
   await second.close();
 }
@@ -906,8 +914,7 @@ for (const mode of MODES) {
     });
 
     await test.step('the same address again in this browser asks for the date again', async () => {
-      const second = await tablet.context.newPage();
-      await second.goto(address);
+      const second = await openTab(tablet.context, address);
       await expectHeading(second, BIRTH);
       await expectHeading(page, BIRTH);
       await second.close();
