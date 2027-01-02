@@ -332,6 +332,10 @@
       "title": "This link doesn't work any more",
       "text": "Please phone {{name}} on {{phone}}. They can tell you whether they still need the records."
     },
+    "expired": {
+      "title": "This request has ended",
+      "text": "The time to send these records is over. If you still want to send them, please phone {{name}} on {{phone}}."
+    },
     "stopped": {
       "title": "This request has ended",
       "text": "The practice that asked for these records has ended its request. Please don't send anything for it.",
@@ -382,6 +386,8 @@
     "drop": "Drop the records here",
     "choose": "Choose files",
     "more": "Add another file",
+    "same": "Choose the same file again",
+    "timeOver": "The time for this request is over. You can still send the files that are here, until {{time}}. You can't add others.",
     "limits": "You can add {{endings}} files, {{most}} at most and up to {{size}} together.",
     "count_one": "{{arrived}} of {{count}} file has arrived.",
     "count_other": "{{arrived}} of {{count}} files have arrived.",
@@ -401,6 +407,7 @@
       "failed": "This file couldn't be uploaded. Please try again. If that doesn't help, phone {{name}} on {{phone}}.",
       "stuck": "This file couldn't be uploaded, although we tried many times. Please remove it, or phone {{name}} on {{phone}}.",
       "changed": "This file was changed or moved, so we can't go on with it. Please remove it here, and choose it again.",
+      "changedOver": "This file was changed or moved, so we can't go on with it. To go on, choose the same file again, as it was before.",
       "removing": "Removing this file"
     },
     "not": {
@@ -418,7 +425,9 @@
       "KEPT": "{{file}} wasn't removed, because something has changed. Look at the files again.",
       "KEPT_LAST": "{{file}} wasn't removed, because it's the only file left. To stop all of it, choose \"Cancel sending\".",
       "NOT_LEFT_OUT": "We don't know whether {{file}} was left out. Please try again.",
-      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file."
+      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file.",
+      "TIME_OVER": "{{file}} wasn't added, because the time for this request is over. You can still send the others.",
+      "TIME_OVER_ALONE": "{{file}} wasn't added, because the time for this request is over."
     },
     "name": "Your name",
     "kind": "What are you sending?",
@@ -435,6 +444,7 @@
       "no-files": "Add at least one file.",
       "refused": "Replace the refused file, or choose \"Continue without it\".",
       "waiting": "Open the marked file and say whose it is.",
+      "refusedOver": "Choose \"Continue without it\" for the refused file.",
       "unfinished": "Wait until every file has arrived, or remove what isn't finished.",
       "name-missing": "Type your name.",
       "name-too-long": "This name is too long. Please use 200 characters at most.",
@@ -451,7 +461,11 @@
     "asked": {
       "text_one": "We couldn't accept {{count}} of your files. Send the others, or replace it.",
       "text_other": "We couldn't accept {{count}} of your files. Send the others, or replace them.",
+      "textOver_one": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace it. You can send the others.",
+      "textOver_other": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace them. You can send the others.",
+      "noneOver": "We couldn't accept your files, and the time for this request is over. Please phone {{name}} on {{phone}}.",
       "until": "Please choose before {{time}}. Without an answer, we delete all of these files, and you'd have to add them again.",
+      "untilOver": "Please choose before {{time}}. Without an answer, we delete all of these files.",
       "sendOthers": "Send the others",
       "replace": "Replace files",
       "lost": "We don't know whether your answer arrived. Please try again.",
@@ -527,10 +541,18 @@
       "yes": "Leave it out",
       "back": "Go back"
     },
+    "removeForGood": {
+      "title": "Remove this file?",
+      "text": "The time for this request is over. If you remove {{file}}, you can't add it again, and no other file can take its place.",
+      "last": "The time for this request is over, and {{file}} is the only file. If you remove it, this request ends and you can't send anything for it.",
+      "keep": "Keep the file",
+      "yes": "Remove it"
+    },
     "incomplete": {
       "about": "This record is incomplete",
       "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
-      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept."
+      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept.",
+      "over": "{{file}} was left out. We'll tell {{practice}}."
     },
     "nameless": "A file about somebody else",
     "news": "{{file}}: {{result}}.",
@@ -561,6 +583,7 @@
     "notTheirs": {
       "removed": "Removed. Nothing was sent.",
       "text": "We've deleted {{file}}. Now choose {{patient}}'s file.",
+      "textOver": "We've deleted {{file}}. The time for this request is over, so no other file can take its place.",
       "help": "Can't find it? Use \"I need help uploading\" below, and {{name}} can phone you.",
       "sent_one": "We've deleted {{files}}. {{name}} doesn't get it.",
       "sent_other": "We've deleted {{files}}. {{name}} doesn't get them.",
@@ -577,6 +600,8 @@
       "open": "Cancel sending",
       "text_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can change them and send them again.",
       "text_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can change them and send them again.",
+      "textOver_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can send them again. You can't add others, because the time for this request is over.",
+      "textOver_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can send them again. You can't add others, because the time for this request is over.",
       "back": "Go back"
     }
   },

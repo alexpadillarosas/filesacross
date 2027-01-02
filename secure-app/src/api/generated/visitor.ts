@@ -799,8 +799,6 @@ export interface components {
             triesLeft?: number;
             nextAt?: components["schemas"]["Instant"];
         };
-        /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED";
         LinkTime: {
             /** Format: int64 */
             secondsLeft: number;
@@ -954,7 +952,7 @@ export interface components {
         };
         ShownLink: {
             link: components["schemas"]["UUID"];
-            state: components["schemas"]["LinkState"];
+            state: components["schemas"]["ShownLinkState"];
             practice?: components["schemas"]["AskingPractice"];
             /** Format: int32 */
             codesSent: number;
@@ -964,6 +962,8 @@ export interface components {
             codeSent: boolean;
             visit?: components["schemas"]["LinkTime"];
         };
+        /** @enum {string} */
+        ShownLinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED";
         SignFormRequest: {
             fingerprint: string;
             helper?: string;
@@ -1067,6 +1067,7 @@ export interface components {
         };
         UploadedFiles: {
             open: boolean;
+            timeOver: boolean;
             files: components["schemas"]["UploadedFile"][];
             refused: components["schemas"]["RefusedFile"][];
             sent?: components["schemas"]["SentRecords"];

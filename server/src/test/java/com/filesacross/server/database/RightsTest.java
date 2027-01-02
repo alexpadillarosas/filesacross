@@ -500,7 +500,8 @@ class RightsTest {
             "transfers.form_email is_outdated problem problem_at",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
-                + " is_urgent named_as not_sent pause_reason paused_until remind_from remind_on"
+                + " is_urgent link_end_set_at link_warned_at link_warned_for named_as not_sent"
+                + " pause_reason paused_until remind_from remind_on"
                 + " reminders_ran_out_at send_by sending_at sending_by"
                 + " sending_next sending_to sending_tries sending_version"
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
@@ -682,7 +683,7 @@ class RightsTest {
                     .isEqualTo("end_never_later"));
   }
 
-  /** Only later, only when it is counted once, and never after 180 days and one hour. */
+  /** Only when it is counted once, and never after 180 days and one hour or before 7 days. */
   @Test
   void theEndOfAnUploadLinkStays() {
     var practice = practices.add().one();
@@ -694,7 +695,12 @@ class RightsTest {
             // The count is no change by itself.
             "times_extended = times_extended + 1",
             "times_extended = 7",
-            "expires_at = expires_at - interval '1 second', times_extended = times_extended + 1",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 2",
+            "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1,"
+                + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+            "expires_at = made_at + interval '166 hours 59 minutes 59 seconds',"
+                + " times_extended = times_extended + 1",
+            "expires_at = made_at, times_extended = times_extended + 1",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 2",
             "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1,"
                 + " ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
@@ -713,6 +719,34 @@ class RightsTest {
                 WHERE token_hash = sha256('invented')\
                 """))
         .containsExactly("1 180 days 01:00:00");
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted(
+            "expires_at = made_at + interval '167 hours', times_extended = times_extended + 1"));
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT times_extended || ' ' || (expires_at - made_at) FROM core.access_grant
+                WHERE token_hash = sha256('invented')\
+                """))
+        .containsExactly("2 6 days 23:00:00");
+  }
+
+  /** What a practice was warned about is its own, and so is who gave a link more time. */
+  @Test
+  void whoeverHelpsAPracticeWritesNothingAboutTheTimeOfALink() {
+    var practice = practices.add().one();
+    runIn(
+        PracticeScope.helping(practice.id()),
+        "UPDATE transfers.request SET link_warned_at = now(), link_warned_for = now(),"
+            + " link_end_set_at = now()");
+    assertThat(
+            helper.asAdministrator(
+                """
+                SELECT count(*)::text FROM transfers.request
+                WHERE num_nonnulls(link_warned_at, link_warned_for, link_end_set_at) > 0\
+                """))
+        .containsExactly("0");
   }
 
   @Test
@@ -727,6 +761,9 @@ class RightsTest {
     assertEndRefused(
         practice,
         "expires_at = expires_at + interval '1 day', times_extended = times_extended + 1");
+    assertEndRefused(
+        practice,
+        "expires_at = expires_at - interval '1 day', times_extended = times_extended + 1");
   }
 
   /** The Super Admin who helps a practice finds no link of a Request there. */

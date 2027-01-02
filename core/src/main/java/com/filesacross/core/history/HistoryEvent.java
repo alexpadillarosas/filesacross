@@ -253,6 +253,8 @@ public enum HistoryEvent {
   REMINDER_CHOSEN,
   /** The same link works until a later day. Both days are details. */
   LINK_EXTENDED,
+  /** The practice gets an email that says on which day the time of the link is over. */
+  LINK_END_WARNED,
   /**
    * The other business had got a request that ended since, and the email that says so couldn't be
    * delivered. So only a call can tell it.

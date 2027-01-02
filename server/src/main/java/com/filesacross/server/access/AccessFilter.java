@@ -48,7 +48,8 @@ public class AccessFilter {
           Action.ADD_NOTE,
           Action.DELETE_NOTE,
           Action.UNLOCK_LINK,
-          Action.PAUSE_REMINDERS);
+          Action.PAUSE_REMINDERS,
+          Action.EXTEND_LINK);
 
   /**
    * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of

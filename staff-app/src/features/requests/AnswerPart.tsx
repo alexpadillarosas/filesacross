@@ -144,6 +144,9 @@ interface ResumeProps {
   onResume: () => void;
 }
 
+/** With any other, nobody can answer with this link again. */
+const STILL_THERE = { WORKS: true, LOCKED: true, ON_HOLD: true };
+
 /** With the end of the link, because with a link that is over, resuming helps nobody. */
 function Resume({ request, busy, onResume }: ResumeProps) {
   const { t } = useTranslation();
@@ -155,7 +158,7 @@ function Resume({ request, busy, onResume }: ResumeProps) {
   if (!resume) {
     return null;
   }
-  return resume.link !== 'ENDED' && resume.until ? (
+  return resume.link in STILL_THERE && resume.until ? (
     <>
       <p>
         {resume.link === 'LOCKED'

@@ -535,6 +535,16 @@ public class SignInHelper {
     """;
   }
 
+  /** The same, and nothing was begun before its end that could still be finished. */
+  public static String endedLink() {
+    return """
+    SET session_replication_role = replica;
+    UPDATE core.access_grant SET made_at = made_at - interval '1 hour',
+      expires_at = made_at - interval '1 minute' WHERE purpose = 'UPLOAD';
+    SET session_replication_role = DEFAULT\
+    """;
+  }
+
   private <T> List<Future<T>> whileLocked(
       String sql, List<Callable<T>> works, Runnable then, boolean keeps) throws Exception {
     var running = new ArrayList<Future<T>>();

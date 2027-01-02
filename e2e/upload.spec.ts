@@ -14,6 +14,7 @@ import { expectHeading, fromDatabase, inDatabase, secret, STAFF, tabTo } from '.
 import {
   aboutPatient,
   codeFor,
+  endTime,
   enter,
   newSent,
   OPENED,
@@ -432,6 +433,128 @@ for (const mode of MODES) {
     expect(desk.mistakes).toEqual([]);
     await context.close();
     await desk.context.close();
+  });
+}
+
+for (const mode of MODES) {
+  test(`what was begun in time is finished with the keyboard in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(240_000);
+    const label = `Finishing ${project.name} ${mode}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, label);
+    const title = `The records of ${sent.patient}`;
+    const { context, page, mistakes } = await open(browser, mode);
+    await enter(page, sent);
+    const rest = newFile(label, 'invented-rest.pdf', pdf('the rest'));
+    const over = page.getByText(
+      /^The time for this request is over\. You can still send the files/,
+    );
+
+    await test.step('one file is there, one is refused, and one stops on its way', async () => {
+      await choose(
+        page,
+        'Choose files',
+        newFile(label, 'invented-first.pdf', pdf()),
+        newFile(label, 'invented-locked.zip', zip('a.pdf', pdf(), { hasPassword: true })),
+      );
+      await expect(page.getByText('No viruses found', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      await expect(
+        page.getByText('Not accepted: this ZIP has a password', { exact: true }),
+      ).toBeVisible({
+        timeout: 60_000,
+      });
+      await context.route(`${STORE}**`, () => undefined);
+      const asking = context.waitForEvent('request', (one) => one.url().startsWith(STORE));
+      await choose(page, 'Add another file', rest);
+      await asking;
+      endTime(sent);
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
+      page.once('dialog', (dialog) => void dialog.accept());
+      await page.reload();
+    });
+
+    await test.step('the page says until when, and only the same file goes on', async () => {
+      await expect(over).toBeVisible();
+      await expect(button(page, 'Choose another file: invented-locked.zip')).toHaveCount(0);
+      await expect(button(page, 'Add another file')).toHaveCount(0);
+      await expectScreen(page, title, mode);
+      await button(page, 'Remove invented-first.pdf').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'Remove this file?' });
+      await expect(dialog).toContainText('no other file can take its place.');
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Keep the file' }).press('Enter');
+      await expect(dialog).toHaveCount(0);
+      await expect(button(page, 'Remove invented-first.pdf')).toBeFocused();
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 320, height: 568 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await expectAccessible(page);
+      if (size) {
+        await page.setViewportSize(size);
+      }
+      await choose(page, 'Choose the same file again', newFile(label, 'invented-new.pdf', pdf()));
+      await expect(
+        page.getByText("invented-new.pdf wasn't added, because the time for this request is over."),
+      ).toBeVisible();
+      await choose(page, 'Choose the same file again', rest);
+      await expect(page.getByText('No viruses found', { exact: true })).toHaveCount(2, {
+        timeout: 60_000,
+      });
+      await expect(button(page, 'Choose the same file again')).toHaveCount(0);
+    });
+
+    await test.step('the refused one is left out, and the others are sent', async () => {
+      await field(page, 'Your name').fill('Priya Invented');
+      await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      await button(page, 'Send records').press('Enter');
+      await expect(
+        page.getByText('Choose "Continue without it" for the refused file.'),
+      ).toBeVisible();
+      await expectScreen(page, title, mode);
+      await button(page, 'Continue without it: invented-locked.zip').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'The record will be incomplete' });
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Leave it out' }).press('Enter');
+      await expect(page.locator(':focus')).toContainText('invented-locked.zip was left out.');
+      // Whoever began in time still says whose the files are that nobody else can tell.
+      for (const name of ['invented-first.pdf', 'invented-rest.pdf']) {
+        await button(page, `I've opened it: ${name}`).press('Enter');
+        await button(page, yes(sent.patient, name)).press('Enter');
+        await expect(button(page, `Change: ${name}`)).toBeFocused();
+      }
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      await expectScreen(page, title, mode);
+      expect(
+        fromDatabase(`SELECT status FROM transfers.request WHERE id = '${sent.request}'`),
+      ).toBe('BEING_CHECKED');
+    });
+
+    await test.step('one that is refused later can only be left out', async () => {
+      refuse(practice.id, 'invented-rest.pdf');
+      await page.reload();
+      await expect(
+        page.getByText(/^We couldn't accept 1 of your files\. The time for this request is over/),
+      ).toBeVisible();
+      await expect(button(page, 'Replace files')).toHaveCount(0);
+      await expectScreen(page, title, mode);
+      await button(page, 'Send the others').press('Enter');
+      const dialog = page.getByRole('dialog', { name: 'The record will be incomplete' });
+      await expect(dialog.getByRole('button', { name: 'Replace files' })).toHaveCount(0);
+      await expectAccessible(page);
+      await dialog.getByRole('button', { name: 'Send the others' }).press('Enter');
+      await expect(page.getByText(SENT)).toBeVisible();
+    });
+    expect(mistakes).toEqual([]);
+    await context.close();
   });
 }
 

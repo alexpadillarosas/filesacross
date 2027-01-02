@@ -10281,6 +10281,184 @@ describe('the Requests', () => {
     });
   });
 
+  describe('and the time of their link', () => {
+    const EXTEND = `POST practices/${PRACTICE}/requests/one/extend`;
+    const NOW = 'Extend until 24 March 2027';
+    const said = words.linkTime;
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    const time = (more: object = {}) => ({
+      ...{ until: '2027-02-22T01:00:00Z', untilDay: '2027-02-22', moves: 0 },
+      ...{ extendedTo: '2027-03-24', last: false, onHold: false, why: null },
+      ...more,
+    });
+    const sent = (linkTime: object | null = time(), more: object = {}) =>
+      one({
+        status: 'OPENED',
+        sent: {
+          ...{ address: 'records@harbour.example', urgent: false, emailState: 'SENT' },
+          earlier: [],
+        },
+        linkTime,
+        ...more,
+      });
+    const longer = { until: '2027-03-24T01:00:00Z', untilDay: '2027-03-24', moves: 1 };
+
+    beforeEach(() => {
+      answers[OPEN] = sent();
+      answers[EXTEND] = () => {
+        answers[OPEN] = sent(time({ ...longer, extendedTo: '2027-04-23' }));
+        return nothing();
+      };
+    });
+
+    it('say until when it works, and make it longer', async () => {
+      await open('/requests/one');
+      expect(screen.getByRole('heading', { name: said.title })).toBeTruthy();
+      expect(text()).toContain('The link of the Old Practice works until 22 February 2027');
+      expect(text()).not.toContain(said.last);
+      await press(NOW);
+      expect(bodies(EXTEND)).toEqual([{ pressedBy: EMAIL, moves: 0, until: '2027-03-24' }]);
+      expect(document.activeElement?.textContent).toBe(
+        said.done.replace('{{day}}', '24 March 2027'),
+      );
+      // The next press is another one, and says so.
+      expect(has(NOW)).toBe(false);
+      await press('Extend until 23 April 2027');
+      expect(bodies(EXTEND).at(-1)).toEqual({ pressedBy: EMAIL, moves: 1, until: '2027-04-23' });
+    });
+
+    it('ask once, however often it is pressed', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = () => new Promise<Response>(() => undefined);
+      await press(NOW);
+      await press(said.busy);
+      expect(bodies(EXTEND)).toHaveLength(1);
+    });
+
+    it('say nothing when nobody has to know', async () => {
+      answers[OPEN] = sent(null);
+      await open('/requests/one');
+      expect(screen.queryByRole('heading', { name: said.title })).toBeNull();
+      expect(text()).not.toContain('Extend until');
+    });
+
+    it('say when it is the last time', async () => {
+      answers[OPEN] = sent(time({ last: true }));
+      await open('/requests/one');
+      expect(text()).toContain(said.last);
+      expect(has(NOW)).toBe(true);
+    });
+
+    it('say that its day moves on while it is on hold', async () => {
+      answers[OPEN] = sent(time({ onHold: true }));
+      await open('/requests/one');
+      expect(text()).toContain(said.onHold);
+    });
+
+    it.each(['LONGEST', 'FINISHING', 'OVER', 'NO_LINK'] as const)(
+      'say why it cannot be longer: %s',
+      async (why) => {
+        answers[OPEN] = sent(time({ why, extendedTo: null }));
+        await open('/requests/one');
+        expect(text()).toContain(said.why[why].replace('{{day}}', '22 February 2027'));
+        expect(text()).not.toContain('Extend until');
+        expect(text().includes('works until')).toBe(why === 'LONGEST');
+      },
+    );
+
+    it('never show a code that this page does not know', async () => {
+      answers[OPEN] = sent(time({ why: 'INVENTED_LATER', extendedTo: null }));
+      await open('/requests/one');
+      expect(text()).not.toContain('INVENTED');
+      expect(text()).not.toContain('linkTime');
+    });
+
+    it.each([
+      ['request-changed', time({ ...longer, extendedTo: '2027-04-23' })],
+      ['link-longest', time({ why: 'LONGEST', extendedTo: null })],
+      ['link-ended', time({ why: 'OVER', extendedTo: null })],
+      ['request-ended', null],
+    ] as const)('show how it stands after %s', async (code, now) => {
+      await open('/requests/one');
+      answers[EXTEND] = problem(409, code);
+      answers[OPEN] = sent(now);
+      await press(NOW);
+      expect(reason()).toContain(said.refused[code]);
+      expect(has(NOW)).toBe(false);
+      expect(text()).not.toContain('It is the same link');
+    });
+
+    it.each([
+      ['it takes too long', problem(503, 'temporarily-unavailable'), 'temporarily-unavailable'],
+      ['nothing answers', unreachable, 'failed'],
+    ] as const)('can be tried again when %s, which counts once', async (_, answer, why) => {
+      await open('/requests/one');
+      answers[EXTEND] = answer;
+      await press(NOW);
+      expect(reason()).toContain(said.refused[why]);
+      answers[EXTEND] = nothing;
+      answers[OPEN] = sent(time(longer));
+      await press(NOW);
+      expect(bodies(EXTEND)[1]).toEqual(bodies(EXTEND)[0]);
+      expect(reason()).toBe('');
+      expect(text()).toContain('It is the same link');
+    });
+
+    it('say nothing that can be wrong after an answer that was lost', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = unreachable;
+      await press(NOW);
+      answers[EXTEND] = problem(409, 'request-changed');
+      answers[OPEN] = sent(time({ ...longer, extendedTo: '2027-04-23' }));
+      await press(NOW);
+      expect(reason()).toContain(said.refused.repeated);
+      expect(text()).not.toContain('Nothing was changed');
+    });
+
+    it('stay longer when the page cannot be loaded again', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = nothing;
+      answers[OPEN] = unreachable;
+      await press(NOW);
+      expect(text()).toContain('It is the same link');
+      expect(reason()).toContain(said.notLoaded);
+      answers[OPEN] = sent(time(longer));
+      await press('Try again');
+      expect(reason()).toBe('');
+    });
+
+    it('lead to the sign-in when the session has ended', async () => {
+      await open('/requests/one');
+      answers[EXTEND] = signedOut;
+      answers['GET session'] = signedOut;
+      await press(NOW);
+      expect(heading()).toBe('Sign in');
+    });
+
+    it('are in the list and in the History', async () => {
+      answers[LIST] = list([
+        row('a', { linkEndsOn: '2027-02-22', linkOver: false }),
+        row('b', { linkEndsOn: '2027-02-22', linkOver: true }),
+        row('c', { linkEndsOn: null, linkOver: false }),
+      ]);
+      await open('/requests');
+      expect(rows()[0]).toContain('The link ends on 22 February 2027');
+      expect(rows()[1]).toContain('The link has ended');
+      expect(rows()[1]).not.toContain('22 February');
+      expect(rows()[2]).not.toContain('link');
+      cleanup();
+      answers[OPEN] = sent(time(), {
+        history: [
+          entry('2', { event: 'LINK_END_WARNED' }),
+          entry('1', { event: 'LINK_END_WARNED', dayAfter: '2027-02-22' }),
+        ],
+      });
+      await open('/requests/one');
+      expect(text()).toContain(words.history.event.LINK_END_WARNED);
+      expect(text()).toContain('told by email that the link ends on 22 February 2027.');
+    });
+  });
+
   describe('and the answer of the Old Practice', () => {
     const RESUME = `POST practices/${PRACTICE}/requests/one/resume`;
     const AGAIN = `POST practices/${PRACTICE}/requests/one/send-again`;

@@ -89,6 +89,7 @@ public final class EndpointRegistry {
           "method",
           "mode",
           "modified",
+          "moves",
           "name",
           "newPassword",
           "noPalette",
@@ -575,6 +576,9 @@ public final class EndpointRegistry {
           // And of this one in LinkTest.
           openWorkOfPractice(
               "POST", "requests/{request}/unlock", new Id("request", Practice::request)),
+          // And of this one in ExtendLinkTest.
+          openWorkOfPractice(
+              "POST", "requests/{request}/extend", new Id("request", Practice::request)),
           onlyForItsPracticeAdmin(
               "GET",
               "requests/{request}/viewed-by",

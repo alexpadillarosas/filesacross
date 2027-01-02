@@ -116,6 +116,15 @@ export async function enter(page: Page, sent: Sent, before?: string) {
   return code;
 }
 
+/** As if so many days had gone by since it was sent, and its time was over from now on. */
+export function endTime({ grant }: Sent, days = 60) {
+  inDatabase(
+    // The database lets nobody end a link so early.
+    'SET session_replication_role = replica; UPDATE core.access_grant SET expires_at = now(),' +
+      ` made_at = now() - interval '${String(days)} days' WHERE id = '${grant}'`,
+  );
+}
+
 /** As if the email with the link had left, so that somebody has to hear of its end. */
 export function emailLeft(practice: string, { request, grant }: Sent) {
   inDatabase(

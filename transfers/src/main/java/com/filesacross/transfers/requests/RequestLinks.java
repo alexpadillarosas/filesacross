@@ -676,8 +676,15 @@ public class RequestLinks {
    *
    * @param practice who asks for the Record
    * @param end when the visit ends
+   * @param isFinishing whether the time of the link is over, so that nothing new can begin
+   * @param at the moment that decided about it. Whatever begins now begins then
    */
-  record Held(UUID request, LinkConditions.Practice practice, Instant end) {}
+  record Held(
+      UUID request,
+      LinkConditions.Practice practice,
+      Instant end,
+      boolean isFinishing,
+      Instant at) {}
 
   /**
    * For whatever the visitor does with the Request. Nothing unless the visit goes on, the link
@@ -698,15 +705,27 @@ public class RequestLinks {
   private Optional<Held> held(Connection connection, UUID grant, String visiting)
       throws SQLException {
     var link = links.hold(connection, grant);
+    // Everything is held now, so this one moment decides, and not one from before the wait.
+    var at = clock.instant();
+    if (link.isPresent() && !link.get().isTimeOver() && !link.get().until().isAfter(at)) {
+      link = links.find(connection, grant);
+    }
     // Whoever only knows an ID changes nothing, so the visit comes first.
     if (link.isEmpty() || !visits.isKnown(connection, grant, visiting, null)) {
       return Optional.empty();
     }
-    var conditions = conditions(connection, link.get());
+    var found = link.get();
+    var conditions = conditions(connection, found);
     return conditions.works()
         ? visits
             .endOf(connection, grant, visiting, conditions.basis())
-            .map(end -> new Held(link.get().subject(), conditions.practice(), end))
+            .map(end ->
+                new Held(
+                    found.subject(),
+                    conditions.practice(),
+                    end,
+                    conditions.state() == LinkState.FINISHING,
+                    at))
         : Optional.empty();
   }
 
@@ -783,6 +802,7 @@ public class RequestLinks {
             return link.get().unlockedAt() == null ? UnlockResult.CHANGED : UnlockResult.DONE;
           }
           // It could open nothing afterwards when it is over or its address isn't confirmed now.
+          // Whoever began in time can still finish with it, and gets no more time by this.
           if (!link.get().lockedAt().equals(lockedAt)
               || LinkConditions.of(connection, gate, link.get(), clock.instant()).state()
                   != LinkState.LOCKED) {

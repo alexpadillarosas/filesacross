@@ -42,6 +42,7 @@ public class Outbox {
       CHANGED_FILE(Template.FILE_CHANGED, "file_id"),
       LATE_FILES(Template.SCANS_LATE, "about_id"),
       ENDING_REQUEST(Template.REQUEST_ENDS_SOON, "about_id"),
+      ENDING_LINK(Template.LINK_ENDS_SOON, "about_id"),
       ANSWER(Template.REQUEST_ANSWERED, "about_id"),
       REQUEST(Template.REQUEST, "about_id"),
       REMINDER(Template.REQUEST_REMINDER, "about_id"),
@@ -49,6 +50,7 @@ public class Outbox {
       FILES_TO_ANSWER(Template.FILES_NEED_ANSWER, "about_id"),
       REFUSED_FILES(Template.FILES_NOT_ACCEPTED, "about_id"),
       DELETED_FILES(Template.FILES_DELETED, "about_id"),
+      GONE_FILES(Template.FILES_GONE, "about_id"),
       DELAYED_CHECK(Template.CHECK_DELAYED, "about_id"),
       DELAYED_CHECK_FOR_PRACTICE(Template.CHECK_DELAYED_FOR_PRACTICE, "about_id"),
       SUSPENSION(Template.PRACTICE_STILL_SUSPENDED, "about_id"),
@@ -95,6 +97,11 @@ public class Outbox {
       return new Subject(Kind.ENDING_REQUEST, id);
     }
 
+    /** A request whose link works only for some more days. */
+    public static Subject endingLink(UUID id) {
+      return new Subject(Kind.ENDING_LINK, id);
+    }
+
     /** An answer to a request, and not the request itself: each answer has its own email. */
     public static Subject answer(UUID id) {
       return new Subject(Kind.ANSWER, id);
@@ -128,6 +135,11 @@ public class Outbox {
     /** A request whose files were deleted before the practice got them. */
     public static Subject deletedFiles(UUID id) {
       return new Subject(Kind.DELETED_FILES, id);
+    }
+
+    /** The same, when its sender can't send them again. */
+    public static Subject goneFiles(UUID id) {
+      return new Subject(Kind.GONE_FILES, id);
     }
 
     /** A request whose files are checked for long, for their sender. */
@@ -614,8 +626,11 @@ public class Outbox {
    *
    * <p>One to another business that was tried before stays too, without its address and its words,
    * because it can have arrived. {@link #departureOf} says so.
+   *
+   * @return whether one was deleted that still waited. False when there was none, or only one that
+   *     stays as said above: that has left, may be leaving now, or can have arrived
    */
-  public void removeWaiting(Connection connection, Subject subject) throws SQLException {
+  public boolean removeWaiting(Connection connection, Subject subject) throws SQLException {
     if (subject.kind().template.isFromPractice()) {
       try (var change =
           connection.prepareStatement(
@@ -634,7 +649,7 @@ public class Outbox {
       change.setObject(1, subject.id());
       change.setString(2, subject.kind().template.name());
       setNow(change, 3);
-      change.executeUpdate();
+      return change.executeUpdate() > 0;
     }
   }
 

@@ -40,6 +40,9 @@ public enum Template {
       Audience.REPLY_INBOX,
       Action.EMAIL_REQUEST_ENDS_SOON,
       EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /** The time of a link that was sent is nearly over. As above. */
+  LINK_ENDS_SOON(
+      Audience.REPLY_INBOX, Action.EMAIL_LINK_ENDS_SOON, EnumSet.of(Field.REFERENCE, Field.DATE)),
   /** What was answered stands only on the screen, and so do the words of whoever answered. */
   REQUEST_ANSWERED(
       Audience.REPLY_INBOX, Action.EMAIL_REQUEST_ANSWERED, EnumSet.of(Field.REFERENCE)),
@@ -80,7 +83,7 @@ public enum Template {
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
   /**
    * To the same business, which must say whether what it sent goes on without some files. As the
-   * three below, it says nothing about the files, and has no link.
+   * four below, it says nothing about the files, and has no link.
    */
   FILES_NEED_ANSWER(
       Audience.OUTSIDER,
@@ -93,6 +96,14 @@ public enum Template {
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
   /** To the same, when they were deleted: without an answer, or because no check ended. */
   FILES_DELETED(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /**
+   * To the same, when they were deleted after the time of its link, for whichever reason. Nobody
+   * can send them again, so only the phone number helps.
+   */
+  FILES_GONE(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
@@ -192,6 +203,7 @@ public enum Template {
           FILES_NEED_ANSWER,
           FILES_NOT_ACCEPTED,
           FILES_DELETED,
+          FILES_GONE,
           CHECK_DELAYED,
           FORM_TO_SIGN ->
           true;

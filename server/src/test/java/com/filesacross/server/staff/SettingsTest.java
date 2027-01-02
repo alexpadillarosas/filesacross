@@ -176,7 +176,9 @@ class SettingsTest {
             "REMINDERS",
             "LATEST_CHOSEN_REMINDER",
             "LINK_AFTER_PAUSE",
-            "EMAILED_FORM");
+            "EMAILED_FORM",
+            "UPLOAD_LINK_EXTENSION",
+            "UPLOAD_LINK_WARNING");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")

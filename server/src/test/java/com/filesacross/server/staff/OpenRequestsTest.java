@@ -441,9 +441,11 @@ class OpenRequestsTest {
     var marks = new ArrayList<>(List.of(mark()));
     lock(id);
     marks.add(mark());
-    // The link is over by then, and so is its lock.
+    // The link is over by then, and so is its lock. The list says that its time is over.
     clock.forward(Duration.ofHours(2));
-    assertThat(mark()).isEqualTo(marks.getFirst());
+    assertThat(map().getList("requests.locked")).containsExactly(false);
+    assertThat(list(null).getList("requests.linkOver")).containsExactly(true);
+    marks.add(mark());
     press(add(Status.READY_TO_SEND));
     marks.add(mark());
     clock.forward(Duration.ofHours(24));
@@ -670,6 +672,8 @@ class OpenRequestsTest {
                 both.one().id(),
                 both.one().directoryEntry(),
                 ADDRESS));
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
   }
 
   /** Nothing is cut in silence: the server says that there are too many, and the list goes on. */

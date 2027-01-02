@@ -440,6 +440,7 @@ class DisposalTest {
             RequestEvent.PAUSE_ENDED,
             RequestEvent.REMINDER_CHOSEN,
             RequestEvent.LINK_EXTENDED,
+            RequestEvent.LINK_END_WARNED,
             RequestEvent.ENDED_EMAIL_NOT_DELIVERED,
             RequestEvent.LINK_OPENED,
             RequestEvent.BROWSER_REMEMBERED,

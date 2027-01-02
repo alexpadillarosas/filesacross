@@ -302,7 +302,11 @@ class RequestListTest {
             "rejected",
             "twice",
             "pausedUntil",
-            "askedOn")
+            "askedOn",
+            "linkEndsOn",
+            "linkOver")
+        .containsEntry("linkEndsOn", null)
+        .containsEntry("linkOver", null)
         .containsEntry("askedOn", null)
         .containsEntry("pausedUntil", null)
         .containsEntry("twice", null)
@@ -446,6 +450,8 @@ class RequestListTest {
         2000,
         "CASE WHEN n % 3 = 0 THEN DATE '2026-12-20' + n % 10 END",
         "TIMESTAMPTZ '2026-12-20T01:00:00.123456Z' - n % 7 * interval '1 microsecond'");
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
     var all = ids("true");
     assertThat(everyPart("OPEN", () -> {})).hasSize(2000).containsExactlyInAnyOrderElementsOf(all);
 

@@ -368,10 +368,6 @@
           }
         }
       },
-      "LinkState" : {
-        "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED" ]
-      },
       "LinkTime" : {
         "required" : [ "secondsLeft", "secondsUntilWarning" ],
         "type" : "object",
@@ -818,7 +814,7 @@
             "$ref" : "#/components/schemas/UUID"
           },
           "state" : {
-            "$ref" : "#/components/schemas/LinkState"
+            "$ref" : "#/components/schemas/ShownLinkState"
           },
           "practice" : {
             "$ref" : "#/components/schemas/AskingPractice"
@@ -841,6 +837,10 @@
             "$ref" : "#/components/schemas/LinkTime"
           }
         }
+      },
+      "ShownLinkState" : {
+        "type" : "string",
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED" ]
       },
       "SignFormRequest" : {
         "required" : [ "fingerprint", "confirmed", "method" ],
@@ -1149,10 +1149,13 @@
         }
       },
       "UploadedFiles" : {
-        "required" : [ "open", "files", "refused", "limits" ],
+        "required" : [ "open", "timeOver", "files", "refused", "limits" ],
         "type" : "object",
         "properties" : {
           "open" : {
+            "type" : "boolean"
+          },
+          "timeOver" : {
             "type" : "boolean"
           },
           "files" : {

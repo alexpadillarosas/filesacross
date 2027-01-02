@@ -7,6 +7,7 @@ import { withPatientCheck, withSignerCheck } from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
+import { LinkTime } from './features/requests/LinkTime';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
@@ -316,6 +317,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
  */
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
+  'linkTime',
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -350,6 +352,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     { name: 'files', part: <FilesPart request={shown} /> },
     { name: 'send', part: <SendRequest {...all} request={shown} /> },
     { name: 'lock', part: <LinkLock {...all} request={shown} /> },
+    { name: 'linkTime', part: <LinkTime {...all} request={shown} /> },
     {
       name: 'patientCheck',
       part: (

@@ -21,6 +21,7 @@ import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.Requests;
@@ -82,6 +83,7 @@ class RequestSearchTest {
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
   @Inject Gate gate;
 
@@ -944,6 +946,7 @@ class RequestSearchTest {
                 requestAnswers,
                 notices,
                 reminders,
+                extensions,
                 uploads,
                 gate,
                 clock)
@@ -1012,6 +1015,7 @@ class RequestSearchTest {
                   requestAnswers,
                   notices,
                   reminders,
+                  extensions,
                   uploads,
                   gate,
                   clock)

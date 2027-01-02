@@ -36,6 +36,7 @@ import java.util.UUID;
  *     that is still open, for each of the two reasons. Also before anything was sent
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
+ * @param linkTime how long its link works, or null unless it waits for the Old Practice
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
@@ -60,6 +61,7 @@ public record OpenedRequest(
     SortedMap<RefusedWhy, Integer> perhapsWrong,
     List<GivenAnswer> answers,
     Resume resume,
+    LinkTime linkTime,
     LastEmail lastEmail,
     HistoryPart history,
     NotesPart notes) {
@@ -134,6 +136,25 @@ public record OpenedRequest(
    * @param link what that link is good for. With one that ended, going on would help nobody
    */
   public record Resume(Instant until, LinkState link) {}
+
+  /**
+   * @param until when its time is or was over, with what was added until now
+   * @param untilDay the same by the calendar of the practice, as an email names it
+   * @param moves how often that moved, so that an older page is noticed
+   * @param extendedTo the last day when somebody gives it more time now, by the same calendar, or
+   *     null when nobody can
+   * @param isLast whether nobody can give it more time once more after that
+   * @param isOnHold whether its end still moves, because nobody can use it at the moment
+   * @param why nobody can give it more time, or null
+   */
+  public record LinkTime(
+      Instant until,
+      LocalDate untilDay,
+      int moves,
+      LocalDate extendedTo,
+      boolean isLast,
+      boolean isOnHold,
+      NoExtension why) {}
 
   /**
    * @param address that it went to

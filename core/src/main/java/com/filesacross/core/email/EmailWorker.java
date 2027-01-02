@@ -80,6 +80,7 @@ public class EmailWorker {
           Template.FILES_NEED_ANSWER,
           Template.FILES_NOT_ACCEPTED,
           Template.FILES_DELETED,
+          Template.FILES_GONE,
           Template.CHECK_DELAYED,
           Template.CHECK_DELAYED_FOR_PRACTICE);
 

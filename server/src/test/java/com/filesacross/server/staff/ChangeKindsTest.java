@@ -148,7 +148,8 @@ class ChangeKindsTest {
               "SIGNING_LINK_RETURNED",
               "FILES_CONFIRMED",
               "FILE_NOT_THEIRS",
-              "SENT_FILE_REMOVED"));
+              "SENT_FILE_REMOVED",
+              "LINK_END_WARNED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

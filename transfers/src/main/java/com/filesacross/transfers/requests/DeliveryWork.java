@@ -296,7 +296,8 @@ public class DeliveryWork implements UploadOwner {
                 : deleted),
         Detail.of(Detail.Name.REASON, why));
     // After the change, which ends every email about how things were before.
-    notices.tellReturn(connection, request, why);
+    var link = links.newest(connection, request);
+    notices.tellReturn(connection, request, why, link.isPresent() && link.get().isTimeOver());
     if (why == ReturnedWhy.NO_ANSWER || why == ReturnedWhy.NOT_CHECKED) {
       // All of it was deleted, and nobody has to do anything about somebody else's file.
       RefusedFiles.forgetNotTheirs(connection, delivery);

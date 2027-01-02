@@ -808,6 +808,7 @@ class TeamTest {
     SEND_REQUEST,
     UNDO_SENDING,
     UNLOCK_LINK,
+    EXTEND_LINK,
     SEND_REQUEST_AGAIN,
     RESUME_REQUEST,
     PAUSE_REMINDERS,
@@ -952,6 +953,9 @@ class TeamTest {
     }
     if (what == Waiting.SEND_REQUEST || what == Waiting.SEND_REQUEST_AGAIN) {
       practices.checkCompletely(both.one(), "0255501199");
+    }
+    if (what == Waiting.EXTEND_LINK) {
+      practices.openLink(both.one());
     }
     if (what == Waiting.UNLOCK_LINK) {
       practices.openLink(both.one());
@@ -1184,6 +1188,11 @@ class TeamTest {
                   session,
                   own + "/requests/%s/unlock".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "lockedAt", clock.instant().toString()));
+          case EXTEND_LINK ->
+              postIn(
+                  session,
+                  own + "/requests/%s/extend".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "moves", 0, "until", "2027-03-24"));
           case SEND_REQUEST_AGAIN ->
               postIn(
                   session,
@@ -1311,6 +1320,7 @@ class TeamTest {
         "SEND_REQUEST",
         "UNDO_SENDING",
         "UNLOCK_LINK",
+        "EXTEND_LINK",
         "SEND_REQUEST_AGAIN",
         "RESUME_REQUEST",
         "PAUSE_REMINDERS",

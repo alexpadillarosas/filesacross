@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import type { RefusedFile, RefusedWhy, UploadedFiles } from '../../../api/uploads';
 import { MainButton, TextButton } from '../../../shared/Buttons';
+import { Question } from './Question';
 import { isPdf, nameOf, namesOf, resultOf, type People, type Words } from './result';
 import { sizeOf } from './size';
 import type { CheckNews, ShownRefusal } from './uploads';
@@ -82,7 +83,8 @@ interface OneRefusedProps {
   people: People;
   /** Whether another file would be left to send. */
   hasOthers: boolean;
-  onReplace: (id: string) => void;
+  /** Left out when nothing can take its place any more. */
+  onReplace: ((id: string) => void) | undefined;
   onLeaveOut: (file: ShownRefusal) => void;
 }
 
@@ -108,15 +110,17 @@ export function OneRefused({
         <bdi className="font-semibold">{name}</bdi> ({sizeOf(size)})
       </p>
       <p className="rounded-xl bg-needbg px-3 py-2 font-semibold text-need">{reasonOf(t, file)}</p>
-      <p>{helpFor(t, file, endings, people)}</p>
+      {onReplace && <p>{helpFor(t, file, endings, people)}</p>}
       <div className="flex flex-wrap gap-x-6 gap-y-2">
-        <TextButton
-          label={t('upload.another')}
-          about={name}
-          onClick={() => {
-            onReplace(id);
-          }}
-        />
+        {onReplace && (
+          <TextButton
+            label={t('upload.another')}
+            about={name}
+            onClick={() => {
+              onReplace(id);
+            }}
+          />
+        )}
         {hasOthers && (
           <TextButton
             label={t('upload.without')}
@@ -136,7 +140,8 @@ interface LeaveOutProps {
   /** Whether the others were sent already, so that they go on at once. */
   isSent?: boolean;
   practice: SentRequest['practice'];
-  onReplace: () => void;
+  /** As above. */
+  onReplace: (() => void) | undefined;
   onLeaveOut: () => void;
   onClose: () => void;
 }
@@ -151,49 +156,28 @@ export function LeaveOut({
   onClose,
 }: LeaveOutProps) {
   const { t } = useTranslation();
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const shown = dialog.current;
-    // Closing gives the focus back to where it was, but only while the dialog is still on the page.
-    shown?.showModal();
-    return () => {
-      shown?.close();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={id}
-      aria-describedby={`${id}-text`}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-3xl border border-line bg-paper p-6 text-ink backdrop:bg-sea"
+    <Question
+      title={t('upload.leaveOut.title')}
+      text={t('upload.leaveOut.text', {
+        count: files.length,
+        files: new Intl.ListFormat('en-AU').format(files.map((file) => nameOf(t, file))),
+        practice: practice.name,
+      })}
+      onClose={onClose}
     >
-      <div className="grid gap-5">
-        <h2 id={id} className="text-2xl font-bold">
-          {t('upload.leaveOut.title')}
-        </h2>
-        <p id={`${id}-text`}>
-          {t('upload.leaveOut.text', {
-            count: files.length,
-            files: new Intl.ListFormat('en-AU').format(files.map((file) => nameOf(t, file))),
-            practice: practice.name,
-          })}
-        </p>
+      {onReplace && (
         <MainButton
           label={t(isSent ? 'upload.asked.replace' : 'upload.another')}
           onClick={onReplace}
         />
-        <TextButton
-          label={t(isSent ? 'upload.asked.sendOthers' : 'upload.leaveOut.yes')}
-          onClick={onLeaveOut}
-        />
-        <TextButton label={t('upload.leaveOut.back')} onClick={onClose} />
-      </div>
-    </dialog>
+      )}
+      <TextButton
+        label={t(isSent ? 'upload.asked.sendOthers' : 'upload.leaveOut.yes')}
+        onClick={onLeaveOut}
+      />
+      <TextButton label={t('upload.leaveOut.back')} onClick={onClose} />
+    </Question>
   );
 }
 
@@ -203,10 +187,12 @@ interface IncompleteProps {
   practice: SentRequest['practice'];
   /** Another number means that somebody left one out just now, and the keyboard goes on here. */
   time: number;
+  /** Whether nothing can be added any more. */
+  isTimeOver: boolean;
 }
 
 /** Beside the button that sends the others. */
-export function Incomplete({ files, practice, time }: IncompleteProps) {
+export function Incomplete({ files, practice, time, isTimeOver }: IncompleteProps) {
   const { t } = useTranslation();
   const place = useRef<HTMLDivElement>(null);
   const before = useRef(time);
@@ -228,9 +214,11 @@ export function Incomplete({ files, practice, time }: IncompleteProps) {
       {files.map((file) => (
         <p key={file.id}>
           {t(
-            file.why === 'PASSWORD' && !file.inner
-              ? 'upload.incomplete.PASSWORD'
-              : 'upload.incomplete.text',
+            isTimeOver
+              ? 'upload.incomplete.over'
+              : file.why === 'PASSWORD' && !file.inner
+                ? 'upload.incomplete.PASSWORD'
+                : 'upload.incomplete.text',
             { file: nameOf(t, file), practice: practice.name },
           )}
         </p>

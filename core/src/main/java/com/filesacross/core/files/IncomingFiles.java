@@ -170,9 +170,15 @@ public class IncomingFiles {
    *
    * @param subject what it belongs to. The caller holds it, so that the limits are exact
    * @param limitedBy what the limits of a day are for
+   * @param now when it is begun. The caller decided at this moment that it may be
    */
   public AddedFile begin(
-      Connection connection, Purpose purpose, UUID subject, UUID limitedBy, NewUpload file)
+      Connection connection,
+      Purpose purpose,
+      UUID subject,
+      UUID limitedBy,
+      NewUpload file,
+      Instant now)
       throws SQLException {
     var before = ofPress(connection, subject, limitedBy, file.press());
     if (before.isPresent()) {
@@ -183,7 +189,6 @@ public class IncomingFiles {
     if (why != null) {
       return new AddedFile.Refused(why);
     }
-    var now = clock.instant();
     var nextAt = nextAt(connection, limitedBy, file.size(), now);
     if (nextAt != null) {
       return new AddedFile.Limit(nextAt);
@@ -437,6 +442,33 @@ public class IncomingFiles {
         answer.next();
         var end = answer.getObject(1, OffsetDateTime.class);
         return end == null ? null : end.toInstant();
+      }
+    }
+  }
+
+  /**
+   * SQL: whether one that was begun before a moment is still there, and can be for some more time.
+   *
+   * @param subject as SQL, and so are the moments
+   */
+  public static String hasOneFrom(String subject, String before, String now) {
+    return """
+    EXISTS (SELECT FROM core.incoming_file f
+      WHERE f.subject_id = %s AND f.state <> 'REMOVING' AND f.started_at < %s AND f.delete_at > %s)\
+    """
+        .formatted(subject, before, now);
+  }
+
+  /** The same for one subject. */
+  public static boolean hasOneFrom(Connection connection, UUID subject, Instant before, Instant now)
+      throws SQLException {
+    try (var question = connection.prepareStatement("SELECT " + hasOneFrom("?", "?", "?"))) {
+      question.setObject(1, subject);
+      question.setObject(2, before.atOffset(ZoneOffset.UTC));
+      question.setObject(3, now.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getBoolean(1);
       }
     }
   }

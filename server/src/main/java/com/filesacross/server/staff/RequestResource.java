@@ -35,6 +35,7 @@ import com.filesacross.transfers.requests.HistoryPart;
 import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.ListedRequest;
 import com.filesacross.transfers.requests.MissingForSending;
+import com.filesacross.transfers.requests.NoExtension;
 import com.filesacross.transfers.requests.NoReminder;
 import com.filesacross.transfers.requests.NotSent;
 import com.filesacross.transfers.requests.OpenMark;
@@ -170,6 +171,10 @@ public class RequestResource {
    *     aren't paused
    * @param askedOn the day on which the Old Practice wants to be reminded. Left out without one,
    *     and once that is done
+   * @param linkEndsOn the day on which the time of its link is over, by the calendar of the
+   *     practice. Left out as long as that is far away, and while it still moves
+   * @param linkOver whether that moment has come, so that it closes by itself soon. Left out
+   *     otherwise, also while the Old Practice still finishes
    */
   @Schema(
       name = "ListedRequest",
@@ -207,7 +212,9 @@ public class RequestResource {
       Boolean rejected,
       Boolean twice,
       LocalDate pausedUntil,
-      LocalDate askedOn) {
+      LocalDate askedOn,
+      LocalDate linkEndsOn,
+      Boolean linkOver) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -232,7 +239,9 @@ public class RequestResource {
           old.isRejected() ? true : null,
           one.isTwice() ? true : null,
           one.pausedUntil(),
-          one.askedOn());
+          one.askedOn(),
+          one.linkEndsOn(),
+          one.isLinkOver() ? true : null);
     }
   }
 
@@ -927,6 +936,44 @@ public class RequestResource {
   }
 
   /**
+   * How long the link of the Old Practice works, and what more time it can get.
+   *
+   * @param until when its time is or was over. While it is on hold, that moves on
+   * @param untilDay the same by the calendar of the practice
+   * @param moves to send back with "extend", so that an older page changes nothing
+   * @param extendedTo the day until which it works when somebody extends it now, to send back too.
+   *     Left out when nobody can
+   * @param last whether nobody can extend it once more after that
+   * @param onHold whether nobody can use it at the moment
+   * @param why nobody can extend it. Left out when somebody can
+   */
+  @Schema(
+      name = "RequestLinkTime",
+      requiredProperties = {"until", "untilDay", "moves", "last", "onHold"})
+  public record LinkTimeAnswer(
+      Instant until,
+      LocalDate untilDay,
+      int moves,
+      LocalDate extendedTo,
+      boolean last,
+      boolean onHold,
+      NoExtension why) {
+
+    static LinkTimeAnswer of(OpenedRequest.LinkTime time) {
+      return time == null
+          ? null
+          : new LinkTimeAnswer(
+              time.until(),
+              time.untilDay(),
+              time.moves(),
+              time.extendedTo(),
+              time.isLast(),
+              time.isOnHold(),
+              time.why());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
@@ -955,6 +1002,7 @@ public class RequestResource {
    *     birth in this Request may be wrong
    * @param answers what the Old Practice answered, the newest first
    * @param resume left out unless Staff can let the Old Practice go on
+   * @param linkTime left out unless it waits for the Old Practice, and while it is about to be sent
    * @param namedAs how the Signed Form names the Old Practice, when FilesAcross found that it is
    *     the same one under another name. Left out otherwise
    * @param staying the Old Practice that this Request is moving to, because FilesAcross found that
@@ -1027,6 +1075,7 @@ public class RequestResource {
       List<RefusedCountAnswer> perhapsWrong,
       List<GivenAnswerAnswer> answers,
       ResumeAnswer resume,
+      LinkTimeAnswer linkTime,
       Instant since,
       long days,
       OldPracticeAnswer oldPractice,
@@ -1082,6 +1131,7 @@ public class RequestResource {
           RefusedCountAnswer.of(opened.perhapsWrong()),
           opened.answers().stream().map(GivenAnswerAnswer::of).toList(),
           ResumeAnswer.of(opened.resume()),
+          LinkTimeAnswer.of(opened.linkTime()),
           opened.since(),
           opened.days(),
           OldPracticeAnswer.of(request.oldPractice()),

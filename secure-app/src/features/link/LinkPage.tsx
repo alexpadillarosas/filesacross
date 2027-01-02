@@ -141,6 +141,11 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
       <Words title={t('link.ended.title')} text={t('link.ended.text', practice)} news={kept} />
     );
   }
+  if (link.state === 'EXPIRED') {
+    return (
+      <Words title={t('link.expired.title')} text={t('link.expired.text', practice)} news={kept} />
+    );
+  }
   if (link.state === 'STOPPED') {
     return (
       <Page title={t('link.stopped.title')}>

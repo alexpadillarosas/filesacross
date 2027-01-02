@@ -201,6 +201,8 @@ describe('a link', () => {
   it.each([
     ['LOCKED', RED_GUM, 'This link is locked', '(02) 5550 1234'],
     ['ENDED', RED_GUM, "This link doesn't work any more", '(02) 5550 1234'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'The time to send these records is over.'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', RED_GUM, 'This request has ended', "Please don't send anything for it."],
     ['STOPPED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', null, 'This request is on hold', "It can't be used for now."],
@@ -1122,6 +1124,7 @@ describe('what was sent', () => {
   describe('leaves nothing on the page', () => {
     it.each([
       ['ENDED', "This link doesn't work any more"],
+      ['EXPIRED', 'This request has ended'],
       ['STOPPED', 'This request has ended'],
       ['ON_HOLD', 'This request is on hold'],
       ['LOCKED', 'This link is locked'],

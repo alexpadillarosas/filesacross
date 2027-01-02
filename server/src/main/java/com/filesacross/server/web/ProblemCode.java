@@ -186,6 +186,8 @@ public enum ProblemCode {
   NOTE_DELETED(409, "note-deleted"),
   /** The link of the Old Practice is over, so letting it go on would help nobody. */
   LINK_ENDED(409, "link-ended"),
+  /** That link works as long as any link can, so nobody can give it more time. */
+  LINK_LONGEST(409, "link-longest"),
   /** There is an answer already, which counts. The answer says which. */
   ALREADY_ANSWERED(409, "already-answered"),
   /** Every Request of it ended. */

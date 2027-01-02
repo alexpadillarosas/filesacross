@@ -74,6 +74,7 @@ public class Requests {
   private final RequestAnswers answers;
   private final EndNotices notices;
   private final ReminderPlans reminders;
+  private final LinkExtensions extensions;
   private final UploadSwitch uploads;
   private final Gate gate;
   private final Clock clock;
@@ -83,11 +84,13 @@ public class Requests {
       RequestAnswers answers,
       EndNotices notices,
       ReminderPlans reminders,
+      LinkExtensions extensions,
       UploadSwitch uploads,
       Gate gate,
       Clock clock) {
     this.notices = notices;
     this.reminders = reminders;
+    this.extensions = extensions;
     this.uploads = uploads;
     this.answers = answers;
     this.transactions = transactions;
@@ -263,6 +266,7 @@ public class Requests {
               perhapsWrong(connection, request, one.status()),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
+              extensions.timeOf(connection, request, one.status()).orElse(null),
               one.status() == Status.WAITING_FOR_SIGNATURE
                   ? FormEmailRows.address(connection, pack.id())
                   : null,
@@ -353,7 +357,8 @@ public class Requests {
     }
     return new OpenedRequest.NotAccepted(
         countOf(returned.refused()),
-        FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+        FileNotices.toldOfReturn(
+            connection, request, Outbox.Subject.refusedFiles(request), returned.at()));
   }
 
   private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
@@ -370,7 +375,8 @@ public class Requests {
                 || returned.why() == ReturnedWhy.NOT_CHECKED)
         ? new OpenedRequest.Deleted(
             returned.why(),
-            FileNotices.toldOf(connection, Outbox.Subject.deletedFiles(request), returned.at()))
+            FileNotices.toldOfReturn(
+                connection, request, Outbox.Subject.deletedFiles(request), returned.at()))
         : null;
   }
 

@@ -32,6 +32,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.FileNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.References;
+import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestLifecycle;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.StatusRefusedException;
@@ -85,6 +86,7 @@ class RequestsTest {
   @Inject FileNotices fileNotices;
   @Inject OutsideLog outside;
   @Inject DraftEnd drafts;
+  @Inject ReminderPlans plans;
 
   private Both both;
   private Person staff;
@@ -973,7 +975,8 @@ class RequestsTest {
             notices,
             fileNotices,
             outside,
-            drafts);
+            drafts,
+            plans);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

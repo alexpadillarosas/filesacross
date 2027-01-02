@@ -85,7 +85,7 @@ final class PracticeTables {
           Map.entry("core.practice_setting", List.of("ALL")),
           Map.entry("core.practice_setting_for_open_work", List.of("SELECT")),
           // Only whether a wish about open Requests is done.
-          Map.entry("core.job", List.of("SELECT REQUEST_TO_SEND REQUEST_TO_SIGN")),
+          Map.entry("core.job", List.of("SELECT REQUEST_TO_SEND REQUEST_TO_SIGN UPLOAD_LINK")),
           // Nobody can be added but by joining, and no sign-in can be made, only ended.
           Map.entry("core.person", List.of("SELECT", "UPDATE")),
           Map.entry("core.set_up_link", List.of("ALL")),
@@ -136,7 +136,7 @@ final class PracticeTables {
    * <ul>
    *   <li>FILE_CHANGED: about a file of a Request
    *   <li>REQUEST, REQUEST_ENDED, REQUEST_ENDS_SOON, REQUEST_ANSWERED, UPLOAD_CODE,
-   *       REQUEST_REMINDER, FORM_TO_SIGN: about a Request
+   *       REQUEST_REMINDER, FORM_TO_SIGN, LINK_ENDS_SOON: about a Request
    *   <li>PASSWORD_CHANGED: only the person writes and gets it, so nothing here needs it
    *   <li>SUPER_ADMIN_RESET, PASSKEY_ADDED, PASSKEY_REMOVED, PASSKEYS_COMPLETE, PASSKEY_COPIED,
    *       PRACTICE_STILL_SUSPENDED: to the Super Admin, not of the practice
@@ -144,7 +144,8 @@ final class PracticeTables {
    *       nobody may see through a second door
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
-   *       CHECK_DELAYED_FOR_PRACTICE: about the Records that somebody sent for a Request
+   *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE: about the Records that somebody sent for a
+   *       Request
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -172,7 +173,9 @@ final class PracticeTables {
           "FILES_DELETED",
           "CHECK_DELAYED",
           "CHECK_DELAYED_FOR_PRACTICE",
-          "FORM_TO_SIGN");
+          "FORM_TO_SIGN",
+          "LINK_ENDS_SOON",
+          "FILES_GONE");
 
   /**
    * Those that stay closed then. Each needs a reason:

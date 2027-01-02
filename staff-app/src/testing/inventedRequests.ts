@@ -56,6 +56,10 @@ const reminders = {
   ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
   ...{ linkWorks: true, goOn: true },
 };
+const linkTime = {
+  ...{ until: '2027-02-18T13:30:00Z', untilDay: '2027-02-19', moves: 0 },
+  ...{ extendedTo: '2027-03-22', last: false, onHold: false },
+};
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
   signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
@@ -123,6 +127,7 @@ export const SITUATIONS = {
     },
   },
   locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  extendable: { status: 'OPENED', patientCheck, sent, linkTime },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },

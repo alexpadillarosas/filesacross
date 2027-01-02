@@ -81,6 +81,7 @@ class WordsCheckTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE",
         "FORM_TO_SIGN"
@@ -341,6 +342,7 @@ class WordsCheckTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE",
         "FORM_TO_SIGN"

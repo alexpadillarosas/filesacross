@@ -1006,7 +1006,6 @@
       "INVITATION": "Emails that were sent already still name the old time, even if their link ends sooner now.",
       "RESET_LINK": "Emails that were sent already still name the old time, even if their link ends sooner now.",
       "EMAILED_CODE": "Emails that were sent already still name the old time, even if their code ends sooner now.",
-      "UPLOAD_LINK": "Links that were sent already keep their end.",
       "REMEMBERED_BROWSER": "The privacy page and the security page of the website name the standard time. They don't change by themselves.",
       "UNSIGNED_REQUEST_KEPT": "Requests that are closed already keep the day of their deletion. The privacy page of the website names the standard time. It doesn't change by itself.",
       "WHO_MAY_CONFIRM": "Calls that wait for FilesAcross still wait after you change this back. Then a second person in the practice can decide too.",
@@ -1089,6 +1088,8 @@
       "TIME_TO_UNDO": "Time to undo sending",
       "SENDINGS_PER_DAY": "How often one Request can be sent within 24 hours",
       "UPLOAD_LINK": "How long the link for an Old Practice works",
+      "UPLOAD_LINK_EXTENSION": "How much time a press of \"Extend\" gives a link",
+      "UPLOAD_LINK_WARNING": "Warning before the link for an Old Practice ends",
       "REQUEST_WARNING": "Warning before a signed Request closes",
       "UNSIGNED_REQUEST_KEPT": "How long an unsigned Request stays after it closes",
       "PASSKEY_CHALLENGE": "Time to use a passkey",
@@ -1178,6 +1179,8 @@
       "REQUEST_TO_SEND": "It starts with the signature. A signed Request that nobody has sent by then is closed.",
       "TIME_TO_UNDO": "After somebody presses \"Send\", the email waits this long, and they can still stop it.",
       "SENDINGS_PER_DAY": "Each press of \"Send\" counts, also when it is undone. Far more than anybody needs.",
+      "UPLOAD_LINK_EXTENSION": "The link for an Old Practice can be extended as often as somebody wants, up to the longest time that one link can work.",
+      "UPLOAD_LINK_WARNING": "An email goes to the Reply Inbox of the practice so long before the end, and the list shows the day from then on. It is the address that FilesAcross checked last, also when the practice has a newer one. When this is longer than half of the time of a link, the email goes halfway.",
       "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record. FilesAcross can set a shorter limit for all practices. A new link then works only until that limit.",
       "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end. It is the one that FilesAcross checked last, also when the practice has a newer one.",
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
@@ -1245,9 +1248,11 @@
       "FILES_NEED_ANSWER": "Some files weren't accepted, and the Old Practice must answer",
       "FILES_NOT_ACCEPTED": "No file was accepted, for the Old Practice",
       "FILES_DELETED": "Files were deleted and must be sent again, for the Old Practice",
+      "FILES_GONE": "Files were deleted after the time of a Request, for the Old Practice",
       "CHECK_DELAYED": "The check of files takes long, for the Old Practice",
       "CHECK_DELAYED_FOR_PRACTICE": "The check of files takes long, for the practice",
       "REQUEST_ENDS_SOON": "A signed Request closes soon",
+      "LINK_ENDS_SOON": "The link of a Request ends soon",
       "REQUEST": "Request to an Old Practice",
       "REQUEST_ENDED": "The end of a Request, for the Old Practice",
       "UPLOAD_CODE": "Code that opens a Request for an Old Practice",
@@ -2009,6 +2014,8 @@
     "hasNotes": "Has notes",
     "pausedUntil": "Paused until {{day}}",
     "askedOn": "Old practice asked for a reminder on {{day}}",
+    "linkEndsOn": "The link ends on {{day}}",
+    "linkOver": "The link has ended",
     "hideNames": "Hide names",
     "old": "This may be out of date, because the server doesn't answer. This page keeps trying by itself.",
     "oldPaused": "This may be out of date, because the server doesn't answer. Check again in a moment.",
@@ -2365,6 +2372,7 @@
       "PAUSE_ENDED": "The pause of the reminders was ended early.",
       "REMINDER_CHOSEN": "The Old Practice asked for a reminder on a day that it chose.",
       "LINK_EXTENDED": "The link of the Old Practice was extended.",
+      "LINK_END_WARNED": "Your practice was told by email that the time of the link is nearly over.",
       "SIGNING_LINK_EMAILED": "The form was emailed to whoever signs it.",
       "SIGNING_LINK_RETURNED": "There is a problem with the email that brought the form.",
       "FILES_CONFIRMED": "The Old Practice said whose its files are.",
@@ -2452,6 +2460,9 @@
       },
       "LINK_EXTENDED": {
         "changed": "The link of the Old Practice was extended. It worked until {{before}}, and works now until {{after}}."
+      },
+      "LINK_END_WARNED": {
+        "first": "Your practice was told by email that the link ends on {{after}}."
       }
     },
     "notSent": "The Request wasn't sent. {{why}}",
@@ -2585,6 +2596,34 @@
       "not-found": "This Request wasn't found in your practice."
     }
   },
+  "linkTime": {
+    "title": "How long the link works",
+    "until": "The link of the Old Practice works until {{moment}}.",
+    "onHold": "While it is on hold, this day moves on.",
+    "last": "After that, nobody can extend it again.",
+    "extend": "Extend until {{day}}",
+    "busy": "Please wait",
+    "done": "The link works until {{day}} now. It is the same link, so the Old Practice doesn't need a new email.",
+    "why": {
+      "LONGEST": "This link can't work any longer. To give the Old Practice more time, close this Request, open it again and send it again. That needs a signature that isn't too old. Otherwise prepare a new Request.",
+      "FINISHING": "The link's time is over. The Old Practice began to send files before that, and can still finish. If nothing comes, this Request closes by itself.",
+      "OVER": "The link's time is over. This Request closes by itself within about an hour.",
+      "NO_LINK": "The link doesn't work any more. Send the Request again before {{day}}, or it closes by itself."
+    },
+    "notLoaded": "This page couldn't load the Request again, so what you see here can be out of date.",
+    "again": "Try again",
+    "refused": {
+      "failed": "We can't say whether the link works longer now, because the server didn't answer. Please try again: nothing happens twice.",
+      "request-changed": "Nothing was changed, because something about this Request changed meanwhile. This is how it stands now.",
+      "repeated": "This Request changed meanwhile, perhaps because of your first press. This is how it stands now.",
+      "link-ended": "Nothing was changed, because the link has ended.",
+      "link-longest": "Nothing was changed, because this link works as long as one link can.",
+      "request-ended": "Nothing was changed, because this Request has ended. Its status says how.",
+      "temporarily-unavailable": "Nothing was changed, because it took too long. Please try again.",
+      "practice-suspended": "Nothing was changed, because your practice is suspended.",
+      "not-found": "This Request wasn't found in your practice."
+    }
+  },
   "sending": {
     "title": "Send this Request",
     "sentTitle": "Sending",
@@ -2676,7 +2715,8 @@
         "ON_HOLD": "No reminder is sent now, because the link is on hold.",
         "SUSPENDED": "No reminder is sent now, because your practice is suspended.",
         "ADDRESS": "No reminder is sent, because the link that was sent doesn't work any more.",
-        "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}."
+        "NOT_POSSIBLE": "No reminder can be sent with this link. Phone the Old Practice: {{phone}}.",
+        "LINK_OVER": "No reminder is sent, because the link's time is over."
       }
     }
   },

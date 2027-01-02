@@ -124,6 +124,8 @@ const START: LinkView = {
   kept: undefined,
 };
 
+const canBeOpened = ({ state, visit }: ShownLink) => state === 'WORKS' && !visit;
+
 /** After these, nobody can send files with this link any more. The server ends it. */
 const ENDS_LINK: readonly AnswerKind[] = ['NOT_A_PATIENT', 'CANNOT_SEND'];
 
@@ -447,7 +449,7 @@ export function createLink() {
       return;
     }
     if (answer?.result === 'shown') {
-      if (!reopens && answer.link.state === 'WORKS' && !answer.link.visit) {
+      if (!reopens && canBeOpened(answer.link)) {
         go({ at: 'closed' });
       } else {
         show(answer.link, asked, false);
@@ -546,13 +548,13 @@ export function createLink() {
       return;
     }
     const { link: shown } = answer;
-    if (shown.state === 'WORKS' && !shown.visit && shown.codeOpen) {
+    if (canBeOpened(shown) && shown.codeOpen) {
       set({ place: { ...place, link: shown } });
       later();
       return;
     }
     show(shown, asked, false);
-    if (shown.state === 'WORKS' && !shown.visit) {
+    if (canBeOpened(shown)) {
       set({ problem: { about: 'sending', why: { result: 'gone' } } });
     }
   }

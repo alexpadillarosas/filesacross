@@ -107,6 +107,7 @@ class SuspendedActionsTest {
           REMIND_OLD_PRACTICES,
           EMAIL_ABOUT_UPLOADS,
           EMAIL_REQUEST_ENDS_SOON,
+          EMAIL_LINK_ENDS_SOON,
           EMAIL_REQUEST_ANSWERED,
           END_OVERDUE_REQUESTS,
           EMAIL_FORM,

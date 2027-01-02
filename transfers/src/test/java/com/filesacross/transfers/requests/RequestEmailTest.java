@@ -432,6 +432,31 @@ class RequestEmailTest {
             """);
   }
 
+  /** The link doesn't open any more, so it isn't named. */
+  @Test
+  void theEmailThatFilesAreGoneReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_GONE, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Records request 7KQ-4TX: your files didn't reach us");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            Hello,
+
+            The files that you sent for our records request with the reference 7KQ-4TX \
+            didn't reach us, and they were deleted. The time for this request is over, so \
+            you can't add them again.
+
+            If you still want to send them, please phone us on (02) 5550 1199.
+
+            Not sure this is genuine? Phone us on (02) 5550 1199. You can check that number \
+            on our website.
+
+            Thank you,
+            Invented Harbour Practice\
+            """);
+    assertThat(letter.body()).doesNotContainIgnoringCase("link").doesNotContain("secure.");
+  }
+
   @Test
   void theEmailAboutALongCheckReadsAsAgreed() {
     var letter = aboutFiles(Template.CHECK_DELAYED, "Invented Harbour Practice");
@@ -485,6 +510,7 @@ class RequestEmailTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE"
       })

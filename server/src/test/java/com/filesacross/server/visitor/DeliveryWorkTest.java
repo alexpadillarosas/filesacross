@@ -69,6 +69,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.FieldSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -1884,6 +1885,11 @@ class DeliveryWorkTest {
         refuse(files.get(1));
       }
       case "FILES_DELETED" -> clock.forward(TO_CHECK);
+      case "FILES_GONE" -> {
+        helper.asAdministrator(SignInHelper.endingLink());
+        refuse(files.get(0));
+        refuse(files.get(1));
+      }
       default -> clock.forward(Duration.ofHours(4));
     }
     deliveries.runDue();
@@ -1893,7 +1899,7 @@ class DeliveryWorkTest {
   }
 
   private static final String TO_SENDER =
-      "FILES_NEED_ANSWER,FILES_NOT_ACCEPTED,FILES_DELETED,CHECK_DELAYED";
+      "FILES_NEED_ANSWER,FILES_NOT_ACCEPTED,FILES_DELETED,FILES_GONE,CHECK_DELAYED";
 
   static Stream<Arguments> stopped() {
     return Stream.of(TO_SENDER.split(","))
@@ -1931,7 +1937,13 @@ class DeliveryWorkTest {
 
   @ParameterizedTest
   @ValueSource(
-      strings = {"FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "CHECK_DELAYED"})
+      strings = {
+        "FILES_NEED_ANSWER",
+        "FILES_NOT_ACCEPTED",
+        "FILES_DELETED",
+        "FILES_GONE",
+        "CHECK_DELAYED"
+      })
   void duringAHoldOrASuspensionTheEmailWaits(String template) {
     waitingEmail(template);
     practices.proposeAddress(practice, CLINIC.entry(), "new@middle.example");
@@ -1960,13 +1972,20 @@ class DeliveryWorkTest {
     assertThat(waiting()).isEmpty();
   }
 
+  /** About what is still being checked. */
+  static final List<String> CAN_BE_FINISHED = List.of("FILES_NEED_ANSWER", "CHECK_DELAYED");
+
   /** It says that the link of the Request is the way to go on, and that one never opens again. */
   @ParameterizedTest
   @ValueSource(
       strings = {"FILES_NEED_ANSWER", "FILES_NOT_ACCEPTED", "FILES_DELETED", "CHECK_DELAYED"})
   void noEmailPointsToALinkThatIsOver(String template) {
     waitingEmail(template);
-    helper.asAdministrator(SignInHelper.endingLink());
+    helper.asAdministrator(
+        CAN_BE_FINISHED.contains(template)
+            ? "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED'"
+                + " WHERE purpose = 'UPLOAD'"
+            : SignInHelper.endingLink());
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
     assertThat(waiting()).isEmpty();
@@ -1983,6 +2002,124 @@ class DeliveryWorkTest {
     }
     // Who can send it again is as before.
     assertThat(shown.getMap("sending")).isNull();
+  }
+
+  /** While what was sent is being checked, the link opens after its time, too (Story 5.3). */
+  @ParameterizedTest
+  @FieldSource("CAN_BE_FINISHED")
+  void whoeverCanStillFinishHearsOfIt(String template) {
+    waitingEmail(template);
+    helper.asAdministrator(SignInHelper.endingLink());
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(1);
+  }
+
+  private void close(ClosedReason reason) {
+    transactions.run(
+        PracticeScope.of(practice.id()),
+        connection -> {
+          PracticeLock.hold(connection);
+          lifecycle.change(
+              connection, Actor.JOB, UUID.fromString(opened.request()), Status.CLOSED, reason);
+          return null;
+        });
+  }
+
+  /**
+   * Whoever sent files in time hears that they are gone, although nothing can be added any more
+   * (Story 5.3). The Request is closed within the hour, perhaps before the email leaves.
+   */
+  @ParameterizedTest
+  @CsvSource({
+    "ALL_REFUSED, false",
+    "ALL_REFUSED, true",
+    "NO_ANSWER, true",
+    "NOT_CHECKED, false",
+    "NOT_CHECKED, true"
+  })
+  void afterTheTimeOfTheLinkTheyHearOnceThatTheirFilesAreGone(String why, boolean isClosed) {
+    var files = sent("a.pdf", NAME);
+    helper.asAdministrator(SignInHelper.endingLink());
+    switch (why) {
+      case "ALL_REFUSED" -> files.forEach(this::refuse);
+      case "NO_ANSWER" -> {
+        pass(files.get(0));
+        refuse(files.get(1));
+        clock.forward(TO_ANSWER);
+      }
+      default -> clock.forward(TO_CHECK);
+    }
+    deliveries.runDue();
+    assertThat(delivery()).isEqualTo("DRAFT " + why);
+    assertThat(waiting())
+        .contains("FILES_GONE")
+        .doesNotContain("FILES_DELETED", "FILES_NOT_ACCEPTED");
+    if (isClosed) {
+      close(ClosedReason.EXPIRED);
+    }
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .filteredOn(email -> email.to().equals(address))
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.subject()).endsWith(": your files didn't reach us");
+          assertThat(email.text())
+              .contains("please phone us on (02) 5550 1199")
+              .doesNotContain("a.pdf", NAME, "link", "password", "secure.");
+        });
+    if (!isClosed) {
+      var told = page();
+      assertThat(
+              why.equals("ALL_REFUSED")
+                  ? told.getString("notAccepted.told")
+                  : told.getString("deleted.told"))
+          .isEqualTo("EMAILED");
+      close(ClosedReason.EXPIRED);
+    }
+    SentEmails.clear();
+    clock.forward(Duration.ofDays(1));
+    deliveries.runDue();
+    emails.sendDue();
+    assertThat(SentEmails.all()).noneMatch(email -> email.to().equals(address));
+  }
+
+  /** They hear that the Request ended, and nothing of what they could still do. */
+  @ParameterizedTest
+  @EnumSource(names = {"WITHDRAWN", "CLOSED_BY_STAFF"})
+  void whoeverHearsOfAnotherEndHearsNothingOfTheirFiles(ClosedReason reason) {
+    waitingEmail("FILES_GONE");
+    close(reason);
+    assertThat(waiting()).doesNotContain("FILES_GONE");
+    // Also when one was left behind.
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email (id, template, about_id, recipient, subject, body, sender_name,
+          reply_to, valid_until, due_at, practice_id)
+        VALUES (gen_random_uuid(), 'FILES_GONE', '%s', '%s', 'Left behind', 'Invented', 'Invented',
+          'reply@clinic.example', '%s', '-infinity', '%s')\
+        """
+            .formatted(
+                opened.request(), address, clock.instant().plusSeconds(3600), practice.id()));
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).noneMatch(email -> email.subject().equals("Left behind"));
+    assertThat(waiting()).doesNotContain("FILES_GONE");
+  }
+
+  /** What was never sent ends with the time of the link, and the page said so. */
+  @Test
+  void aDraftThatEndsAfterTheTimeOfTheLinkBringsNoEmail() {
+    upload("a.pdf");
+    helper.asAdministrator(SignInHelper.endingLink());
+    emails.sendDue();
+    SentEmails.clear();
+    clock.forward(Duration.ofDays(2));
+    removals.runDue();
+    deliveries.runDue();
+    close(ClosedReason.EXPIRED);
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
   }
 
   /** One that is only locked opens again, once somebody of the practice unlocks it. */
@@ -2032,7 +2169,7 @@ class DeliveryWorkTest {
     // Staff still read how many there were, and why.
     assertThat(page().getList("notAccepted.reasons.count")).containsExactly(2);
     emails.sendDue();
-    assertThat(page().getString("notAccepted.told")).isEqualTo("NOT_TOLD");
+    assertThat(page().getString("notAccepted.told")).isEqualTo(isReplaced ? "NOT_TOLD" : "EMAILED");
   }
 
   /** The check of a draft goes on after the address was replaced. */
@@ -2053,6 +2190,7 @@ class DeliveryWorkTest {
         "FILES_NEED_ANSWER",
         "FILES_NOT_ACCEPTED",
         "FILES_DELETED",
+        "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE"
       })

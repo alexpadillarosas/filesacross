@@ -252,6 +252,8 @@ public enum Action implements Gate.Rule {
   EMAIL_SCANS_LATE(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
+  /** As above, about a link that was sent. Afterwards the practice is warned again. */
+  EMAIL_LINK_ENDS_SOON(Who.WORKER, Work.OPEN),
   /** As above, but it waits for the end of the suspension until it is too old. */
   EMAIL_REQUEST_ANSWERED(Who.WORKER, Work.OPEN),
   /** What was sent is something open. While the practice is suspended, the email waits. */
