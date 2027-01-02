@@ -22,7 +22,8 @@ export function useLimitText(
     | 'record.limit'
     | 'pause.limit'
     | 'needsYou.limit'
-    | 'publicPage.limit',
+    | 'publicPage.limit'
+    | 'paper.limit',
 ) {
   const { t, i18n } = useTranslation();
   const timeZone = useContext(TimeZone);

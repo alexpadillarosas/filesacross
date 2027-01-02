@@ -23,15 +23,18 @@ interface SendFormProps {
   view: UploadView;
   store: UploadStore;
   people: People;
+  /** Then the two choices are about what is asked for now, and not about the whole record. */
+  isForMore: boolean;
 }
 
 /** Who sends the files, and what they are. Then they become one delivery. */
-export function SendForm({ view, store, people }: SendFormProps) {
+export function SendForm({ view, store, people, isForMore }: SendFormProps) {
   const { t } = useTranslation();
   const { practice } = people;
   const { sending, problems, kind, known } = view;
   const isTimeOver = typeof known !== 'string' && known.timeOver;
   const id = useId();
+  const words = isForMore ? 'upload.forMore' : 'upload';
   const confirmed = view.files.filter(({ state }) => state === 'confirmed');
   return (
     <form
@@ -85,17 +88,21 @@ export function SendForm({ view, store, people }: SendFormProps) {
               className="size-5 shrink-0 accent-act"
             />
             <span className="grid">
-              <span className="font-semibold">{t(`upload.${one}`)}</span>
-              <span>{t(`upload.what.${one}`)}</span>
+              <span className="font-semibold">{t(`${words}.${one}`)}</span>
+              <span>{t(`${words}.what.${one}`, practice)}</span>
             </span>
           </label>
         ))}
         <Notice
           id={`${id}-problem`}
-          text={problems.includes('kind-missing') ? t('upload.problem.kind-missing') : undefined}
+          text={
+            problems.includes('kind-missing')
+              ? t(isForMore ? 'upload.forMore.kind-missing' : 'upload.problem.kind-missing')
+              : undefined
+          }
         />
         <p id={`${id}-summary`} aria-live="polite">
-          {kind === 'SUMMARY' && t('upload.summary', practice)}
+          {kind === 'SUMMARY' && t(`${words}.summary`, practice)}
         </p>
       </div>
       {confirmed.length > 0 && (

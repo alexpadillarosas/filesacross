@@ -180,8 +180,12 @@ for (const mode of MODES) {
     await test.step('an address is checked by a second person', async () => {
       await link(page, 'Everything (1)').press('Enter');
       await link(page, 'Check the address').press('Enter');
-      await expectHeading(page, 'Old Practices');
-      await expect(page.getByRole('main')).toContainText(`Antechinus Waits ${label}`);
+      // The one Old Practice with the decision about its address, not the search.
+      await expectHeading(page, 'Old Practice');
+      await expect(
+        page.getByRole('heading', { name: `belong to Antechinus Waits ${label} in Dubbo?` }),
+      ).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Yes, such a page shows/ })).toBeVisible();
     });
 
     expect(mistakes).toEqual([]);

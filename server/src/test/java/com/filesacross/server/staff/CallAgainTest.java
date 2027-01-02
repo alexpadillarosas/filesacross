@@ -326,7 +326,7 @@ class CallAgainTest {
   @Test
   void anotherProblemBringsBackNoCallThatWasPutOff() {
     helper.asAdministrator(
-        "SET LOCAL session_replication_role = replica; UPDATE transfers.signing_pack SET patient_email = NULL WHERE id = '%s'"
+        "SET LOCAL session_replication_role = replica; UPDATE transfers.signing_pack SET patient_email = NULL, patient_phone = '0491570156' WHERE id = '%s'"
             .formatted(all.one().signingPack()));
     var which = all.opened();
     all.move(which, Status.REFUSED);
@@ -596,7 +596,8 @@ class CallAgainTest {
         SET LOCAL session_replication_role = replica;
         DELETE FROM transfers.signer WHERE pack_id = '%1$s';
         UPDATE transfers.signing_pack SET someone_else_signs = true,
-          signed_at = coalesce(signed_at, prepared_at), patient_phone = '0491570157'
+          signed_at = coalesce(signed_at, prepared_at),
+          frozen_at = coalesce(frozen_at, prepared_at), patient_phone = '0491570157'
         WHERE id = '%1$s'\
         """
             .formatted(all.one().signingPack()));

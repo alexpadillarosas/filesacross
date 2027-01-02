@@ -217,9 +217,10 @@ class ReopenRequestTest {
     // The page shows when, and by whom.
     var page = all.page(which);
     assertThat(page.getString("since")).isEqualTo("2026-12-25T01:00:10Z");
-    assertThat(page.getString("history[0].at")).isEqualTo("2026-12-25T01:00:10Z");
-    assertThat(page.getString("history[0].from")).isEqualTo("CLOSED");
-    assertThat(page.getString("history[0].to")).isEqualTo("READY_TO_SEND");
+    // Beside it, at the same moment, stands that the email about the problem isn't needed.
+    var opening = "history[0..1].find { it.from == 'CLOSED' }";
+    assertThat(page.getString(opening + ".at")).isEqualTo("2026-12-25T01:00:10Z");
+    assertThat(page.getString(opening + ".to")).isEqualTo("READY_TO_SEND");
     assertThat(statuses(which).getLast())
         .isEqualTo(
             "PERSON %s CLOSED READY_TO_SEND".formatted(practices.person(all.one(), "STAFF").id()));

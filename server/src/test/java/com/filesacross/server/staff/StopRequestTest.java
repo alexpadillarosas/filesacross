@@ -74,6 +74,8 @@ class StopRequestTest {
     helper.startEmpty();
     both = practices.add();
     practices.nothingIsSigned();
+    // Nobody must phone yet.
+    helper.asAdministrator("TRUNCATE transfers.patient_call");
     practices.check(both.one(), "0255501199");
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
@@ -344,7 +346,7 @@ class StopRequestTest {
     assertThat(placesOf(NOTE)).containsExactly("transfers.request.closed_note");
     var page = open(first);
     assertThat(page.getString("closedNote")).isEqualTo(NOTE);
-    assertThat(page.getString("history[0].choice")).isEqualTo("OTHER");
+    assertThat(page.getString("history.find { it.choice != null }.choice")).isEqualTo("OTHER");
     assertThat(page.prettify().split(NOTE, -1)).hasSize(2);
     var history =
         postIn(
@@ -524,7 +526,9 @@ class StopRequestTest {
     for (var answer : same) {
       assertThat(answer.get().statusCode()).isEqualTo(204);
     }
-    assertThat(entries()).hasSize(2);
+    // Each of the two Requests ended once, and the Patient hears of each once.
+    assertThat(entries()).hasSize(4);
+    assertThat(entries()).filteredOn(one -> one.startsWith("REQUEST_STATUS_CHANGED")).hasSize(2);
   }
 
   /** The page showed that it waits, and then it was signed. Whoever pressed must know that. */
@@ -591,7 +595,9 @@ class StopRequestTest {
 
   /** The rows of the status table aren't what this is about. */
   private void isNow(String request, Status status) {
-    helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+    helper.asAdministrator(
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_status,"
+            + " DISABLE TRIGGER check_signed_request");
     try {
       helper.asAdministrator(
           """
@@ -600,7 +606,9 @@ class StopRequestTest {
           """
               .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", request));
     } finally {
-      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+      helper.asAdministrator(
+          "ALTER TABLE transfers.request ENABLE TRIGGER check_status,"
+              + " ENABLE TRIGGER check_signed_request");
     }
   }
 
@@ -812,7 +820,10 @@ class StopRequestTest {
         .containsExactly("NOT_POSSIBLE");
     assertThat(helper.asAdministrator("SELECT count(*) FROM transfers.signed_form"))
         .containsExactly("0");
-    assertThat(entries().getLast()).startsWith("SIGNING_ENDED PERSON " + staff.id());
+    // The last two: the form is over, and the Patient hears of the third one.
+    assertThat(entries().get(entries().size() - 2))
+        .startsWith("SIGNING_ENDED PERSON " + staff.id());
+    assertThat(entries().getLast()).isEqualTo(emailed(third, "WITHDRAWN"));
   }
 
   /** LAST_ONE: a code that nobody scanned yet opens nothing either. */

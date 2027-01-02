@@ -20,6 +20,7 @@ public interface FileCheck {
    * @param inside the kinds that can be in it
    * @param searchedPages of a PDF, and the letters of one page, that are read for the comparison.
    *     With no pages, no PDF is searched, and everything else is compared
+   * @param dots that a picture can have
    * @param wanted whom all of it must be about, or null when that isn't compared
    */
   record Question(
@@ -34,6 +35,7 @@ public interface FileCheck {
       Duration time,
       int searchedPages,
       int searchedLetters,
+      long dots,
       Wanted wanted) {
 
     /** Nothing that names the file or the person. */

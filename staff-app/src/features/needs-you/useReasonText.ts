@@ -20,6 +20,8 @@ type WithoutScript =
   | 'DECIDE_CHANGE';
 /** These are about an entry of the Directory, and so never on the page of a Request. */
 type OfAddress = 'SECOND_CALL' | 'DECIDE_CHANGE';
+/** What helps is that the Old Practice sends files again. */
+type WithNewLink = 'RECORD_BLOCKED' | 'NOT_COLLECTED' | 'FILE_BLOCKED';
 type WithScript = Exclude<TaskReason, WithoutScript>;
 
 /** The words for each reason. None of them has a name or a number in it, and none is ever a code. */
@@ -34,11 +36,13 @@ export function useReasonText() {
       ? t(`needsYou.reason.${reason}`, { day: day && longDate(day, i18n.language) })
       : t('needsYou.reason.unknown');
   };
-  /** What helps. */
-  const help = ({ reason }: Need): string | undefined =>
-    i18n.exists(`needsYou.help.${reason}`)
-      ? t(`needsYou.help.${reason as Exclude<TaskReason, OfAddress>}`)
-      : undefined;
+  /** What helps. Only with a new link can an Old Practice send anything after its files came. */
+  const help = ({ reason }: Need, canAskForMore: boolean): string | undefined =>
+    canAskForMore && i18n.exists(`needsYou.helpAsking.${reason}`)
+      ? t(`needsYou.helpAsking.${reason as WithNewLink}`)
+      : i18n.exists(`needsYou.help.${reason}`)
+        ? t(`needsYou.help.${reason as Exclude<TaskReason, OfAddress>}`)
+        : undefined;
   /** What to say on the phone to an Old Practice. It has the Reference, and never whom it is about. */
   const script = ({ reason }: Need, practice: string, reference: string): string | undefined =>
     i18n.exists(`needsYou.script.${reason}`)

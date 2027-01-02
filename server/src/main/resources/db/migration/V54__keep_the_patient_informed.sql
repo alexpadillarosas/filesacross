@@ -66,7 +66,7 @@ ALTER TABLE core.email
 CREATE INDEX email_to_person ON core.email (practice_id, address_hash, id) WHERE address_hash IS NOT NULL;
 
 -- A Request that nobody signed can have been closed with such a message. Without these two, nothing of it could ever be
--- deleted. The list of V51, and PERSON_EMAILED and PERSON_NOT_EMAILED.
+-- deleted. The list of V53, and PERSON_EMAILED and PERSON_NOT_EMAILED.
 DROP POLICY disposal_only_unsigned ON core.history;
 CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
   TO filesacross_disposal
@@ -78,5 +78,6 @@ CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
       'PRIVATE_PERSON_NOT_BELIEVED', 'NOTE_DELETED', 'RECIPIENT_MERGED',
       'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
       'CALL_AGAIN_CHOSEN', 'PERSON_TOLD',
+      'FORM_PRINTED', 'PAPER_FORM_ATTACHED', 'PAPER_FORM_OPENED',
       'PERSON_EMAILED', 'PERSON_NOT_EMAILED')
     AND transfers.may_be_forgotten(subject_id));

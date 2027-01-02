@@ -553,10 +553,10 @@ describe('the store of incoming files', () => {
     });
   });
 
-  it('takes parts from a browser only on our visitor pages', () => {
+  it('takes parts from a browser only on our own pages', () => {
     expect(Incoming.Properties.CorsConfiguration.CorsRules).toEqual([
       {
-        AllowedOrigins: ['Sub:https://${VisitorHost}'],
+        AllowedOrigins: ['Sub:https://${StaffHost}', 'Sub:https://${VisitorHost}'],
         AllowedMethods: ['PUT'],
         AllowedHeaders: ['x-amz-checksum-sha256'],
         MaxAge: 3000,
@@ -758,6 +758,13 @@ describe('the store of incoming files', () => {
     ]);
   });
 
+  it('offers no form on paper, whatever the settings of the server say', () => {
+    const lines = read('infra/server/bin/run-java').split('\n');
+    expect(lines.filter((line) => line.includes('PAPER_FORM'))).toEqual([
+      'export FILESACROSS_PAPER_FORM_ENABLED=',
+    ]);
+  });
+
   it('needs an address with encryption before practices can send files', () => {
     const start = (/** @type {Record<string, string>} */ settings, what = 'server') =>
       spawnSync('/bin/bash', ['infra/server/bin/run-java', what], {
@@ -921,6 +928,44 @@ describe('the store of incoming files', () => {
     expect(program).toMatch(/^SECONDS = 60$/m);
     expect(unit).toContain('\nDynamicUser=yes\n');
     expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User)=/m);
+  });
+
+  it('reads scans of paper forms through a program of its own, which ends before the server gives up', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3ScanStore.java');
+    const unit = read('infra/server/units/filesacross-papers@.service');
+    const program = read('infra/server/bin/paper-one');
+    const socket = read('infra/server/units/filesacross-papers.socket');
+    const most = Number((/RuntimeMaxSec=(\d+)/.exec(unit) ?? [])[1]);
+    const waits = Number((/LONGEST_COPY = Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [])[1]);
+    const alarm = Number((/^LONGEST = (\d+)/m.exec(program) ?? [])[1]);
+    expect(alarm).toBeGreaterThan(0);
+    // The time for what goes out to a browser grows with the scan, on both sides alike.
+    const speed = Number((/^BYTES_A_SECOND = ([\d_]+)/m.exec(program) ?? [])[1]?.replace('_', ''));
+    expect(store).toContain('BYTES_A_SECOND = 100_000;');
+    expect(speed).toBe(100_000);
+    const longest = Math.floor((30 * 1024 * 1024) / speed);
+    expect(program).toMatch(/^MOST = 30 \* 1024 \* 1024$/m);
+    expect(most).toBeGreaterThan(alarm + longest);
+    expect(waits + longest).toBeGreaterThan(most);
+    // Both apps, and the proxy on the way, wait longer than that.
+    const staff = read('staff-app/src/api/paperForms.ts');
+    const visitor = read('secure-app/src/api/sentRequest.ts');
+    for (const app of [staff, visitor]) {
+      const gives = Number((/WHOLE_SCAN = (\d+) \* 60_000;/.exec(app) ?? [])[1]) * 60;
+      expect(gives).toBeGreaterThan(waits + longest + 20);
+    }
+    const proxy = Number((/^\t\t\twrite (\d+)m$/m.exec(read('infra/caddy/Caddyfile')) ?? [])[1]);
+    expect(proxy * 60).toBeGreaterThan(waits + longest + 20);
+    // Those that go out, one that is compared or kept, and one that is just ending.
+    const atOnce = Number((/AT_ONCE = (\d+)/.exec(store) ?? [])[1]);
+    expect(Number((/MaxConnections=(\d+)/.exec(socket) ?? [])[1])).toBe(atOnce + 2);
+    expect(socket).toContain('\nSocketUser=filesacross\nSocketMode=0600\n');
+    expect(read('infra/server/units/filesacross.service')).toMatch(
+      /^ExecStopPost=.*systemctl stop .*filesacross-papers@\*\.service/m,
+    );
+    expect(unit).toContain('\nMemoryMax=40M\n');
+    expect(unit).toContain('\nDynamicUser=yes\n');
+    expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User|RuntimeDirectory)=/m);
   });
 });
 

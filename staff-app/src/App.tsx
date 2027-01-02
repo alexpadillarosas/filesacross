@@ -32,6 +32,7 @@ import { VisitList } from './features/practice-help/VisitList';
 import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
 import { forgetMap, forgetPanel, forgetPanelOfOthers } from './features/map/keptMap';
 import { CALLS, EVERYTHING, forgetTask } from './features/needs-you/keptTask';
+import { PaperPrint } from './features/requests/PaperPrint';
 import { forgetPlace } from './features/requests/keptPlace';
 import { forgetSearch, keepSearchOnlyOf } from './features/requests/keptSearch';
 import { ChangePassword } from './features/security/ChangePassword';
@@ -94,6 +95,7 @@ export function App() {
       <Route path="/requests" element={<Start screen="requests" />} />
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
+      <Route path="/requests/:request/form" element={<Start screen="paper-form" />} />
       <Route path="/people" element={<Start screen="team" />} />
       <Route path="/people/history" element={<Start screen="team-history" />} />
       <Route path="/practice-help" element={<Start screen="visits" />} />
@@ -138,7 +140,8 @@ type ScreenName =
   | 'map'
   | 'requests'
   | 'finished'
-  | 'request';
+  | 'request'
+  | 'paper-form';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -251,6 +254,7 @@ interface ScreenProps {
 /** What is shown depends only on what the server says, never on where the browser has been. */
 function Screen({ screen, found, onLeft }: ScreenProps) {
   const { t, i18n } = useTranslation();
+  const { request } = useParams();
   const { session, isPracticeAdmin, practice, problem, endsAt } = found;
   const { askNow, changeTimeZone, mode, palette } = found;
   const signedOut = () => {
@@ -561,6 +565,24 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
             status={status}
             onSessionChanged={checkAgain}
           />
+        );
+      }
+      if (screen === 'paper-form' && practice && request && found.email) {
+        return (
+          <Page
+            // As above, and each form is a page of its own.
+            key={`${practice} ${found.email} ${request}`}
+            isPoster
+            title={t('paper.pageTitle')}
+            {...status}
+          >
+            <PaperPrint
+              practice={practice}
+              request={request}
+              email={found.email}
+              onSessionChanged={checkAgain}
+            />
+          </Page>
         );
       }
       if (screen === 'practices' && isSuperAdmin) {

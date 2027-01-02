@@ -46,7 +46,9 @@ public enum SettingGroup {
           SIGNING_WARNING,
           EMAILED_FORM,
           FORM_EMAILS_PER_DAY,
-          FORM_EMAILS_PER_PRACTICE ->
+          FORM_EMAILS_PER_PRACTICE,
+          PAPER_SIZE,
+          PAPER_SCANS_PER_DAY ->
           SIGNING;
       case RECIPIENTS_PER_FORM,
           NEW_REQUESTS_PER_DAY,

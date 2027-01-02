@@ -85,6 +85,48 @@ public class History {
     }
   }
 
+  /** Whether this person did this with this file. */
+  public static boolean has(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, UUID file)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND actor_id = ?
+              AND details ->> 'FILE' = ? LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, file.toString());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /** When this person did this the last time with this number. */
+  public static Optional<Instant> last(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, int number)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT max(happened_at) FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ? AND details ->> 'NUMBER' = ?\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, Integer.toString(number));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Optional.ofNullable(answer.getObject(1, OffsetDateTime.class))
+            .map(OffsetDateTime::toInstant);
+      }
+    }
+  }
+
   /** When the last entry of this kind with one of these reasons was written. */
   public static Optional<Instant> lastWith(
       Connection connection,

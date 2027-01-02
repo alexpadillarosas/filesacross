@@ -136,7 +136,10 @@ public class DeliveryReceipts implements ModuleEmails {
         end);
   }
 
-  /** The newest Delivery of a Request that was there when its files were confirmed. */
+  /**
+   * The newest Delivery of a Request that was there when its files were confirmed. It asks only for
+   * the kind that a confirmation makes.
+   */
   static Optional<UUID> newest(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(

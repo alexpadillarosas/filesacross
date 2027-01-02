@@ -55,6 +55,7 @@ import java.util.UUID;
  * @param told what somebody told the Patient, or whoever signed, on the phone, or what an email to
  *     them said or was to say, or null
  * @param notTold why that email told nobody, or null
+ * @param version that stands on the form on paper that it is about, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -94,7 +95,8 @@ public record RequestHistoryEntry(
     Integer blocked,
     CallAbout callTo,
     PatientMessage told,
-    PatientMessages.NotTold notTold) {
+    PatientMessages.NotTold notTold,
+    Integer version) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -150,6 +152,7 @@ public record RequestHistoryEntry(
         event == RequestEvent.FILES_RECEIVED
                 || event == RequestEvent.FILE_DOWNLOADED
                 || isEndOfFiles(event)
+                || isAboutAVersion(event)
             ? null
             : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
@@ -169,7 +172,8 @@ public record RequestHistoryEntry(
             : null,
         event == RequestEvent.PERSON_NOT_EMAILED
             ? Known.of(PatientMessages.NotTold.class, reason)
-            : null);
+            : null,
+        isAboutAVersion(event) ? entry.number() : null);
   }
 
   private static boolean isEmailToPerson(RequestEvent event) {
@@ -186,6 +190,10 @@ public record RequestHistoryEntry(
     return entry.choice() == null
         ? ReceiptKind.SENDING
         : Known.of(ReceiptKind.class, entry.choice());
+  }
+
+  private static boolean isAboutAVersion(RequestEvent event) {
+    return event == RequestEvent.FORM_PRINTED || event == RequestEvent.PAPER_FORM_CONFIRMED;
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

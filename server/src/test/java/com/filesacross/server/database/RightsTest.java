@@ -172,6 +172,15 @@ class RightsTest {
         "DELETE FROM transfers.signer",
         "UPDATE transfers.signer_check SET pack_id = gen_random_uuid()",
         "DELETE FROM transfers.signer_check",
+        "UPDATE transfers.paper_print SET number = 2",
+        "UPDATE transfers.paper_print SET fingerprint = 'A'",
+        "DELETE FROM transfers.paper_print",
+        "UPDATE transfers.paper_form SET file_id = gen_random_uuid()",
+        "UPDATE transfers.paper_form SET signed_on = '2027-01-01'",
+        "UPDATE transfers.paper_form SET signer_name = 'A'",
+        "DELETE FROM transfers.paper_form",
+        "UPDATE transfers.paper_signer_check SET request_id = gen_random_uuid()",
+        "DELETE FROM transfers.paper_signer_check",
         "UPDATE transfers.patient_check SET pack_id = gen_random_uuid()",
         "DELETE FROM transfers.patient_check",
         "UPDATE core.visitor_session SET grant_id = gen_random_uuid()",
@@ -291,6 +300,9 @@ class RightsTest {
         "UPDATE transfers.patient_call SET request_id = gen_random_uuid()",
         "DELETE FROM transfers.patient_call",
         "ALTER TABLE transfers.patient_call DISABLE TRIGGER check_patient_call",
+        "UPDATE transfers.files_asked SET message = 'A'",
+        "UPDATE transfers.files_asked SET after_round = 9",
+        "DELETE FROM transfers.files_asked",
         "ALTER TABLE transfers.request DISABLE TRIGGER check_status",
         "SET ROLE filesacross_lookup"
       })
@@ -457,8 +469,12 @@ class RightsTest {
             "transfers.directory_call INSERT SELECT",
             "transfers.directory_entry INSERT SELECT",
             "transfers.file_confirmation INSERT SELECT",
+            "transfers.files_asked INSERT SELECT",
             "transfers.form_email INSERT SELECT",
             "transfers.form_spam_report INSERT SELECT",
+            "transfers.paper_form INSERT SELECT",
+            "transfers.paper_print INSERT SELECT",
+            "transfers.paper_signer_check INSERT SELECT",
             "transfers.patient_call INSERT SELECT",
             "transfers.patient_check INSERT SELECT",
             "transfers.receipt INSERT SELECT",
@@ -535,6 +551,7 @@ class RightsTest {
             "transfers.directory_call decided_by decided_by_platform ended_at state",
             "transfers.directory_entry is_rejected needs_approval same_as",
             "transfers.form_email is_outdated problem problem_at",
+            "transfers.paper_signer_check checked_at checked_by seen version",
             "transfers.patient_call told_at told_by",
             "transfers.patient_check checked_at checked_by kind known_before state version",
             "transfers.request address_noted closed_choice closed_note closed_reason delete_at entry_id"
@@ -545,7 +562,7 @@ class RightsTest {
                 + " sent_mark sent_to sent_urgent sign_by status status_since warned_at",
             "transfers.request_reminder never_left_at",
             "transfers.signer_check checked_at checked_by seen version",
-            "transfers.signing_pack appointment_date correction date_of_birth patient_email patient_name"
+            "transfers.signing_pack appointment_date correction date_of_birth frozen_at patient_email patient_name"
                 + " patient_phone previous_name signed_at someone_else_signs version");
   }
 
@@ -1347,6 +1364,31 @@ class RightsTest {
     helper.asAdministrator(update + "signed_at = now()");
     assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
     helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+  }
+
+  /** The same from the first form on paper on. The others can still be signed on a screen, once. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "patient_name = 'Other'",
+        "date_of_birth = '1960-01-01'",
+        "previous_name = 'Other'",
+        "patient_email = 'other@patient.example'",
+        "patient_phone = '0491570006'",
+        "someone_else_signs = NOT someone_else_signs",
+        "frozen_at = now() + interval '1 day'",
+        "frozen_at = NULL"
+      })
+  void whatWasSignedOnPaperStays(String change) {
+    practices.add();
+    var update = "UPDATE transfers.signing_pack SET ";
+    helper.asAdministrator(update + "frozen_at = now()");
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+    helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+    helper.asAdministrator(update + "signed_at = now()");
+    assertRefusedBy(
+        "signing_pack_signed", () -> helper.asAdministrator(update + "signed_at = NULL"));
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
   }
 
   /** One form names an Old Practice once. When its Request is closed, it can be chosen again. */

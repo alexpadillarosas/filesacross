@@ -1014,7 +1014,7 @@ class ReleaseWorkTest {
     assertThat(told())
         .singleElement()
         .asString()
-        .contains("2 files that Old Practices uploaded should have been deleted");
+        .contains("2 uploaded files should have been deleted");
     store.comeBack();
     clock.forward(Duration.ofHours(1));
     removals.runDue();

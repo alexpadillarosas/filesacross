@@ -206,8 +206,8 @@ final class PracticeTables {
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
-   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
-   *       what. One person could otherwise propose another address and approve it
+   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, what was asked for,
+   *       and who looked at what. One person could otherwise propose another address and approve it
    *   <li>stored_file: signed forms
    *   <li>incoming_file, incoming_part, upload_start: Records that somebody sends, with the names
    *       of their files
@@ -263,7 +263,11 @@ final class PracticeTables {
           "transfers.signer",
           "transfers.signer_check",
           "transfers.signing_pack",
-          "transfers.typed_recipient");
+          "transfers.typed_recipient",
+          "transfers.files_asked",
+          "transfers.paper_print",
+          "transfers.paper_form",
+          "transfers.paper_signer_check");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
@@ -314,6 +318,7 @@ final class PracticeTables {
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>request_answer.press: made by the browser for one answer
    *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
+   *   <li>files_asked.press: made by the browser each time that somebody asks for more files
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id, address_change.form_id: made by the browser for one form
    *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark,
@@ -392,7 +397,8 @@ final class PracticeTables {
           "core.page_confirmation.visit_id",
           "core.page_confirmation.form_id",
           "core.page_confirmation.pack_id",
-          "core.page_confirmation.code_id");
+          "core.page_confirmation.code_id",
+          "transfers.files_asked.press");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 
