@@ -30,9 +30,11 @@ import java.time.OffsetDateTime;
 import java.time.Period;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.jboss.logging.Logger;
 
 /**
@@ -179,11 +181,46 @@ public class Sendings {
     return status == Status.READY_TO_SEND ? Action.SEND_REQUEST : Action.SEND_REQUEST_AGAIN;
   }
 
+  /** The later end of both limits: of pressing, which stops programs, and of what has left. */
   private Optional<Instant> waitUntil(Connection connection, UUID request) throws SQLException {
-    var most = SettingValues.count(connection, Setting.SENDINGS_PER_DAY);
-    return History.nthLast(connection, request, List.of(HistoryEvent.SENDING_STARTED), most)
+    var pressed =
+        History.nthLast(
+            connection,
+            request,
+            List.of(HistoryEvent.SENDING_STARTED),
+            SettingValues.count(connection, Setting.SENDINGS_PER_DAY));
+    var left =
+        nthLastSent(connection, request, SettingValues.count(connection, Setting.SENT_PER_DAY));
+    return Stream.of(pressed, left)
+        .flatMap(Optional::stream)
+        .max(Comparator.naturalOrder())
         .map(last -> last.plus(DAY))
         .filter(next -> clock.instant().isBefore(next));
+  }
+
+  /**
+   * Whatever it was sent for: first, to another address, after an answer, or opened again. One
+   * whose email was removed before it left, or that the provider never tried, doesn't count. One
+   * that failed does, because it can have arrived all the same.
+   */
+  private static Optional<Instant> nthLastSent(Connection connection, UUID request, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT s.sent_at FROM transfers.request_sending s
+              JOIN core.email e ON e.grant_id = s.grant_id AND e.template = 'REQUEST'
+            WHERE s.request_id = ? AND e.report IS DISTINCT FROM 'NOT_TRIED'
+            ORDER BY s.sent_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, request);
+      question.setInt(2, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
   }
 
   /**

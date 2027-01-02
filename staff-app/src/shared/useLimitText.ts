@@ -19,6 +19,7 @@ export function useLimitText(
     | 'patientCheck.limit'
     | 'sending.limit'
     | 'note.limit'
+    | 'record.limit'
     | 'pause.limit'
     | 'publicPage.limit',
 ) {

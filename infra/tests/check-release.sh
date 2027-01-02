@@ -176,6 +176,7 @@ part_1() {
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
     /etc/systemd/system/filesacross-records.socket /etc/systemd/system/filesacross-records@1.service \
+    /etc/systemd/system/filesacross-downloads.socket /etc/systemd/system/filesacross-downloads@1.service \
     /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
     /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
     /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
@@ -1033,6 +1034,55 @@ END
       grep -E 'invented-records|invented-incoming|X-Amz|invented-role-token'\""
   check_not "nor is a file in the log of its helper" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t record-one | grep '$sent'"
+
+  say "" "The download of a received file"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-downloads.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-downloads/' /tmp/ask-files.py >"$work/ask-downloads.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-downloads.py' <"$work/ask-downloads.py"
+  download_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-downloads.py; }
+  # The part above ends with a copy that couldn't be deleted.
+  box rm "/run/invented/records/$sent"
+  check "a file that isn't there is missing" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = missing
+  box sh -c "printf Invented >/run/invented/records/$sent"
+  check "one of another size too" test "$(echo "link $sent 9 7KQ-4TX-1.pdf" | download_one)" = missing
+  signed=$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)
+  check "a whole one gets a signed address" \
+    sh -c "[ '${signed%%\?*}' = 'ok http://127.0.0.1:4566/invented-records/$sent' ]"
+  printf %s "${signed#ok }" | docker exec -i "$BOX" sh -c 'cat >/tmp/signed'
+  check "which gives the file, without any key" \
+    test "$(box sh -c 'curl -sf "$(cat /tmp/signed)"')" = Invented
+  check "and always as something to save" box sh -c \
+    'curl -sf -D - -o /dev/null "$(cat /tmp/signed)" | grep -i "^content-disposition: attachment; filename=\"7KQ-4TX-1.pdf\""'
+  box rm /tmp/signed
+  check "it takes no other name to save it under" \
+    test "$(echo "link $sent 8 Invented.pdf" | download_one)" = failed
+  check "and can't copy" test "$(echo "copy $sent invented 8" | download_one)" = failed
+  check "nor delete" test "$(echo "remove $sent" | download_one)" = failed
+  check "nor can the helper that copies give out an address" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t download-one | grep -q "Amazon S3 refused: 403"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|X-Amz|invented-role-token|7KQ-4TX'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t download-one | grep '$sent'"
+  # Under a name that no other store has.
+  local received=${sent%6}7
+  box sh -c "printf Invented >/run/invented/records/$received"
+  check "the helper of uploads doesn't find a received file" \
+    test "$(echo "find $received" | upload_one)" = missing
+  check "nor give out an address for one" \
+    test "$(echo "link $received 8 7KQ-4TX-1.pdf" | upload_one)" = failed
+  check "nor does the helper of the evidence read one" \
+    test "$(echo "read evidence $received 9" | files_one)" = missing
+  box rm "/run/invented/records/$received"
   box rm -f "/run/invented/incoming/$sent" "/run/invented/records/$sent"
 
   say "" "The check of files"
@@ -1125,7 +1175,18 @@ REFUSED NOT_SCANNABLE" ] || return 1
     "$(echo "fetch $good another $size 1000" | ask_one fetch)" = missing
   check "nor one that is gone" test \
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box sh -c "printf %s '$record' >/run/invented/records/0190c1a0-0000-7000-8000-0000000000f9"
+  check "nor one that was received already" test \
+    "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box rm /run/invented/records/0190c1a0-0000-7000-8000-0000000000f9
   check "none of these left anything" nothing_is_left
+  # Four times what the program may hold in memory. What isn't on the disk yet counts for that too.
+  local large=0190c1a0-0000-7000-8000-0000000000f5 large_size=$((256 * 1024 * 1024))
+  box truncate -s "$large_size" "/run/invented/incoming/$large"
+  check "a file much larger than the memory of the program arrives whole" test \
+    "$(echo "fetch $large invented $large_size 1000" | ask_one fetch) $(box stat -c %s "/var/lib/filesacross-check/$large")" = "ok $large_size"
+  box rm "/run/invented/incoming/$large"
+  check "and is taken away again" test "$(echo empty | ask_one fetch)" = ok
 
   # A check that waits for its question, so that one can look around in it.
   echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
@@ -1322,7 +1383,11 @@ REFUSED NOT_SCANNABLE"
   too_much() {
     [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$trap'")" = TOO_MUCH ]
   }
-  WAIT=90 check "it is refused, too" wait_until too_much
+  # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
+  local since=$SECONDS
+  WAIT=330 check "it is refused, too" wait_until too_much
+  say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
+    ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"
   # The server dies between the fetch and the check, or anywhere else.
   box sh -c 'echo invented >/var/lib/filesacross-check/left'
@@ -1364,6 +1429,8 @@ REFUSED NOT_SCANNABLE"
     "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and a request whose time was over" test \
     "$(echo "add 1 $line 15 $one REQUEST_EXPIRED $about" | log_one)" = ok
+  check "and a request that was opened again" test \
+    "$(echo "add 1 $line 16 $one REQUEST_REOPENED $about" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -1388,6 +1455,7 @@ add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_EXPIRED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_REOPENED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
 add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
@@ -1395,7 +1463,7 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 7
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 8
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

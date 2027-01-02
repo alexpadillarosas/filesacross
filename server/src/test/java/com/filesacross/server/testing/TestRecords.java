@@ -2,6 +2,7 @@ package com.filesacross.server.testing;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.files.RecordStore;
+import com.filesacross.core.files.SavedAs;
 import com.filesacross.core.files.UploadStore.StoredFile;
 import jakarta.annotation.Priority;
 import jakarta.enterprise.inject.Alternative;
@@ -10,6 +11,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeMap;
@@ -38,6 +40,8 @@ public class TestRecords implements RecordStore {
   private final Map<Integer, Runnable> beforeCopy = new TreeMap<>();
   private final Map<Integer, Runnable> afterCopy = new TreeMap<>();
   private final Map<Integer, Runnable> beforeRemoval = new TreeMap<>();
+  private final Map<Integer, Runnable> afterLink = new TreeMap<>();
+  private final List<UUID> linked = new ArrayList<>();
   private final List<UUID> copied = new ArrayList<>();
   private final List<UUID> removed = new ArrayList<>();
   private final Set<UUID> failing = ConcurrentHashMap.newKeySet();
@@ -52,6 +56,8 @@ public class TestRecords implements RecordStore {
     beforeCopy.clear();
     afterCopy.clear();
     beforeRemoval.clear();
+    afterLink.clear();
+    linked.clear();
     copied.clear();
     removed.clear();
     failing.clear();
@@ -88,6 +94,16 @@ public class TestRecords implements RecordStore {
 
   public synchronized void beforeRemoval(int number, Runnable work) {
     beforeRemoval.put(number, work);
+  }
+
+  /** Once the address is signed, and before anybody hears of it. */
+  public synchronized void afterLink(int number, Runnable work) {
+    afterLink.put(number, work);
+  }
+
+  /** In the order of the questions, each one as often as it was asked. */
+  public synchronized List<UUID> linked() {
+    return List.copyOf(linked);
   }
 
   public Set<UUID> names() {
@@ -131,6 +147,11 @@ public class TestRecords implements RecordStore {
     return there.get().size() == size ? Copied.YES : Copied.CHANGED;
   }
 
+  /** For a file that no release here copied. */
+  public void lay(UUID name, long size) {
+    files.put(name, new StoredFile(size, "laid"));
+  }
+
   /** As if a deletion that began long ago arrived only now. */
   public void lose(UUID name) {
     files.remove(name);
@@ -148,6 +169,22 @@ public class TestRecords implements RecordStore {
     }
     var there = files.get(name);
     return there == null ? OptionalLong.empty() : OptionalLong.of(there.size());
+  }
+
+  /** Each address is another one. */
+  @Override
+  public Optional<Link> link(UUID name, long size, SavedAs savedAs) {
+    int number;
+    synchronized (this) {
+      linked.add(name);
+      number = linked.size();
+    }
+    var there = find(name);
+    run(afterLink, number);
+    return there.isPresent() && there.getAsLong() == size
+        ? Optional.of(
+            new Link("https://store.example/" + name + "?as=" + savedAs.name() + "&n=" + number))
+        : Optional.empty();
   }
 
   @Override

@@ -34,6 +34,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -159,7 +160,13 @@ class WebsiteRequestTest {
   void nobodyOfThePracticeCanSendIt(boolean isTyped) {
     var request = isTyped ? typed : listed;
     putTheRestInOrder();
-    var version = open(request).getInt("sending.version");
+    // The page isn't even given one.
+    assertThat(open(request).getString("sending")).isNull();
+    var version =
+        Integer.parseInt(
+            one(
+                "SELECT sending_version FROM transfers.request WHERE id = '%s'"
+                    .formatted(request)));
     var me = staff.email();
     var before = everything();
     var presses = new LinkedHashMap<String, Map<String, Object>>();
@@ -303,11 +310,14 @@ class WebsiteRequestTest {
 
   @Test
   void theLifecycleSendsNeither() {
-    for (var request : List.of(typed, listed)) {
-      for (var to : List.of(Status.SENT, Status.OPENED, Status.RECEIVED)) {
-        assertThatThrownBy(() -> move(request, to)).isInstanceOf(StatusRefusedException.class);
-      }
+    for (var to : List.of(Status.SENT, Status.OPENED, Status.RECEIVED)) {
+      assertThatThrownBy(() -> move(listed, to)).isInstanceOf(StatusRefusedException.class);
     }
+    for (var to : List.of(Status.OPENED, Status.RECEIVED)) {
+      assertThatThrownBy(() -> move(typed, to)).isInstanceOf(StatusRefusedException.class);
+    }
+    // There is nobody to send it to, and that is asked for first.
+    assertThatThrownBy(() -> move(typed, Status.SENT)).isInstanceOf(NoSuchElementException.class);
     // What nobody of the Directory is meant by can't even become ready.
     assertThatThrownBy(() -> move(typed, Status.READY_TO_SEND)).hasStackTraceContaining("violates");
     assertThat(statusOf(typed)).isEqualTo("NEW_FROM_WEBSITE");

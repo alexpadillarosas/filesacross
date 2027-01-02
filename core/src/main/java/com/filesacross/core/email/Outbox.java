@@ -61,6 +61,7 @@ public class Outbox {
       REPLACED_ADDRESS(Template.ADDRESS_REPLACED, "about_id"),
       SIGN_IN_RESET(Template.SIGN_IN_RESET, "person_id"),
       FORM_TO_SIGN(Template.FORM_TO_SIGN, "about_id"),
+      ARRIVED_FILES(Template.RECORD_ARRIVED, "about_id"),
       PAGE_CODE(Template.PAGE_CODE, "about_id"),
       PAGE_FORM_SIGNED(Template.PAGE_FORM_SIGNED, "about_id");
 
@@ -164,6 +165,11 @@ public class Outbox {
      */
     public static Subject sentFiles(UUID id, boolean isComplete) {
       return new Subject(isComplete ? Kind.SENT_FILES : Kind.SENT_FILES_INCOMPLETE, id);
+    }
+
+    /** The same files, for the practice that has them now. */
+    public static Subject arrivedFiles(UUID id) {
+      return new Subject(Kind.ARRIVED_FILES, id);
     }
 
     /** One time that a practice was suspended. */

@@ -175,6 +175,11 @@ public enum Template {
       Action.EMAIL_FORM_TO_SIGN,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK)),
   /**
+   * To the practice, once it has files. It says only for which request. What is in them, from whom
+   * they are and how many there are is only behind the sign-in.
+   */
+  RECORD_ARRIVED(Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE)),
+  /**
    * To whoever fills in the form on a public page, to confirm the address. It comes from us, and
    * anybody can have it sent to anybody, so it holds nothing that was typed.
    */

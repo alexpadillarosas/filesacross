@@ -309,6 +309,11 @@ public enum Setting {
   SENDINGS_PER_DAY(
       "request.sendings-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
+   * Of one request, whatever the reason for each was. One whose email surely never left doesn't
+   * count. So nobody fills the mailbox of another business.
+   */
+  SENT_PER_DAY("request.sent-per-day", Type.COUNT, 3, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
    * For the link with which somebody sends files to the practice. The clock starts when it is sent.
    */
   UPLOAD_LINK(
@@ -589,6 +594,14 @@ public enum Setting {
       50_000,
       ChangedBy.SUPER_ADMIN,
       Behaviour.LIVE),
+  /**
+   * Of the received files of one request, all together. One person gets at most half of them, so
+   * that nobody can use up what the others need. That is three times as many as {@link
+   * #UPLOAD_FILES}, and far more than anybody needs, so it stops only programs. It doesn't limit
+   * how many different files somebody can take with a session that isn't theirs.
+   */
+  DOWNLOADS_PER_DAY(
+      "download.per-day", Type.COUNT, 600, 100, 3000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
    * How long a code for the form on a public page works (G-22). Other codes have a time of their
    * own.

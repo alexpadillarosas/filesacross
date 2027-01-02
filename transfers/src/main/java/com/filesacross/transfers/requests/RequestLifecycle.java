@@ -46,9 +46,8 @@ import org.jboss.logging.Logger;
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
- * ready to be sent or was sent, and only what isn't signed can wait for the signature again. What
- * the story that opens Requests again (FR-23) must still add: that {@code send_by} isn't over, the
- * way back to {@link Status#NEW_FROM_WEBSITE} for one that Staff hadn't checked, and that check.
+ * ready to be sent or was sent, and only what isn't signed can wait for the signature again.
+ * Whether a closed one can be opened again, and to where, only {@link Reopening} says.
  *
  * <p>The end of each clock is stored when the clock starts (AD-11). {@link Deadlines} looks for
  * those that are over.
@@ -283,10 +282,11 @@ public class RequestLifecycle {
     }
     var isReopened = before.status() == Status.CLOSED;
     var isSigned = isSigned(connection, pack);
-    if (isReopened && to == Status.WAITING_FOR_SIGNATURE && isSigned
-        || isReopened && to == Status.READY_TO_SEND && !isSigned
-        || before.status() == Status.COMPLETE && !isSigned) {
+    if (before.status() == Status.COMPLETE && !isSigned) {
       throw new StatusRefusedException(before.status(), to);
+    }
+    if (isReopened) {
+      refuseUnlessOpenedTo(connection, request, to);
     }
     var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
     // The entry is held, so the address stays. Its mark can still change, when somebody confirms
@@ -295,9 +295,6 @@ public class RequestLifecycle {
         to == Status.SENT
             ? Addresses.markOf(connection, RequestRows.entryOf(connection, request).orElseThrow())
             : null;
-    if (isReopened && hasAnother(connection, request)) {
-      throw new NewerRequestException();
-    }
     if (before.status() == Status.WAITING_FOR_SIGNATURE
         && to == Status.READY_TO_SEND
         && !isSigned) {
@@ -326,6 +323,7 @@ public class RequestLifecycle {
               sent_mark = coalesce(?, sent_mark),
               address_noted = CASE WHEN ? = 'SENT' THEN NULL ELSE address_noted END,
               sent_urgent = CASE WHEN ? = 'SENT' THEN is_urgent ELSE sent_urgent END,
+              is_urgent = is_urgent AND NOT ?,
               sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
               sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
               not_sent = NULL,
@@ -360,11 +358,13 @@ public class RequestLifecycle {
       change.setObject(11, mark, Types.OTHER);
       change.setString(12, to.name());
       change.setString(13, to.name());
-      change.setBoolean(14, isRemindedAnew);
-      change.setObject(15, now.atOffset(ZoneOffset.UTC));
-      change.setBoolean(16, isFirstOpening);
-      change.setBoolean(17, isRemindedAnew);
-      change.setObject(18, request);
+      // It was for the time before. Whoever sends it again chooses again.
+      change.setBoolean(14, isReopened);
+      change.setBoolean(15, isRemindedAnew);
+      change.setObject(16, now.atOffset(ZoneOffset.UTC));
+      change.setBoolean(17, isFirstOpening);
+      change.setBoolean(18, isRemindedAnew);
+      change.setObject(19, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
@@ -383,6 +383,11 @@ public class RequestLifecycle {
       endLink(connection, request, false);
       // Of an address that was replaced it stays right: the Request ends on the same day.
       Outbox.remove(connection, Outbox.Subject.endingLink(request));
+      if (to == Status.SENT) {
+        // It was sent, ended and opened before, so what waits would say something wrong. What has
+        // left stays, because it can still come back.
+        outbox.removeWaiting(connection, Outbox.Subject.endedRequest(request));
+      }
     } else if (to == Status.RECEIVED) {
       // Also after files were left out. The story with the missing file (4.13) decides here when
       // the link goes on instead.
@@ -412,6 +417,10 @@ public class RequestLifecycle {
     if (answer != null) {
       details.add(Detail.of(Detail.Name.CHOICE, answer));
     }
+    // Before the History has this end, because it says whether there was one before.
+    var isToldByEmail =
+        (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF)
+            && notices.tellingOf(connection, request) == EndNotices.Telling.EMAIL;
     history.record(
         connection,
         HistoryEvent.REQUEST_STATUS_CHANGED,
@@ -426,8 +435,17 @@ public class RequestLifecycle {
       grants.endFor(connection, pack, actor);
       outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
     }
-    if (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF) {
+    if (to == Status.WAITING_FOR_SIGNATURE) {
+      // The form names one more now, as when somebody adds it, so it must be emailed again.
+      grants.endEmailed(connection, pack, Grants.EndReason.CHANGED, actor);
+      outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
+    }
+    if (isToldByEmail) {
       notices.add(connection, request);
+    }
+    if (isReopened) {
+      // Otherwise a restored database closes it again, or deletes it when nobody had signed.
+      log.add(connection, OutsideEntry.Kind.REQUEST_REOPENED, request);
     }
     if (reason == ClosedReason.WITHDRAWN
         || reason == ClosedReason.CLOSED_BY_STAFF
@@ -442,6 +460,19 @@ public class RequestLifecycle {
             default -> OutsideEntry.Kind.REQUEST_CLOSED;
           },
           request);
+    }
+  }
+
+  /** The same rule as for the page and the button, so nobody gets around it, and no job. */
+  private void refuseUnlessOpenedTo(Connection connection, UUID request, Status to)
+      throws SQLException {
+    switch (Reopening.of(connection, request, clock.instant()).orElseThrow()) {
+      case Reopening.Possible(var right, _) when right == to -> {}
+      case Reopening.Refused(var why, _, _) when why == NotReopened.SIGNATURE_TOO_OLD ->
+          throw new SignatureTooOldException();
+      case Reopening.Refused(var why, _, _) when why == NotReopened.NEWER_REQUEST ->
+          throw new NewerRequestException();
+      default -> throw new StatusRefusedException(Status.CLOSED, to);
     }
   }
 
@@ -790,7 +821,8 @@ public class RequestLifecycle {
     return after(connection, start, Setting.REQUEST_TO_SIGN);
   }
 
-  private static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
+  /** Of a pack that was signed. */
+  static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT signed_at FROM transfers.signing_pack WHERE id = ?")) {
       question.setObject(1, pack);
@@ -1478,18 +1510,6 @@ public class RequestLifecycle {
   private static boolean isSigned(Connection connection, UUID pack) throws SQLException {
     return isTrue(
         connection, "SELECT signed_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?", pack);
-  }
-
-  /** Whether another Request of the pack is to the same Old Practice, and isn't closed. */
-  private static boolean hasAnother(Connection connection, UUID request) throws SQLException {
-    return isTrue(
-        connection,
-        """
-        SELECT EXISTS (SELECT FROM transfers.request other
-          WHERE (other.pack_id, other.entry_id) = (r.pack_id, r.entry_id) AND other.status <> 'CLOSED')
-        FROM transfers.request r WHERE r.id = ?\
-        """,
-        request);
   }
 
   private static boolean isTrue(Connection connection, String sql, UUID id) throws SQLException {

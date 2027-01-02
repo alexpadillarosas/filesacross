@@ -220,9 +220,17 @@ public enum Action implements Gate.Rule {
    * one, it needs no practice that was checked, because it only ends something.
    */
   WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For a reason of the practice. */
+  /** For a reason of the practice. It can be opened again later. */
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
+  /**
+   * One that had closed. It sends nothing, so it needs no practice that was checked. But it is work
+   * that goes on from the beginning, so it stops with what is new.
+   */
+  REOPEN_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /**
+   * For the first time, or after it was opened again. Asked when somebody presses, and again when
+   * it really leaves (FR-1).
+   */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** One that was sent before. Asked twice, as above. */
   SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
@@ -360,6 +368,13 @@ public enum Action implements Gate.Rule {
   SEARCH_FROM_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
   /** What was typed on that page, to show the form with it. Nothing of it is stored. */
   CHECK_PUBLIC_FORM(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /**
+   * Also to read the names of what the practice received, so nobody sees a file that they can't
+   * download. Never the Super Admin, in no mode: what is in a Record is no business of ours.
+   */
+  DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That files are here. It waits for the end of a suspension until it is too old. */
+  EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN),
   /** By email, to confirm the address that stands on that form. */
   ASK_FOR_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
   ENTER_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),

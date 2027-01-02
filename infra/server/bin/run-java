@@ -67,7 +67,7 @@ export FILESACROSS_SENDING_ADDRESS="$SENDING_ADDRESS"
 export FILESACROSS_FILES=aws-s3
 # Practices can send files only when this is "aws-s3": see UPLOADS in infra/README.md. They go to the
 # store of incoming files: see filesacross-uploads.socket. What was received is copied to the store of the
-# Records: see filesacross-records.socket.
+# Records: see filesacross-records.socket. Browsers download it from there: see filesacross-downloads.socket.
 export FILESACROSS_UPLOADS="${UPLOADS:-}"
 # No practice has a public page yet. The server doesn't start with anything else here: see "Public pages"
 # in infra/README.md.

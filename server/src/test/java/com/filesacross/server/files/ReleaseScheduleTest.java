@@ -17,7 +17,7 @@ class ReleaseScheduleTest {
     for (var why : new Throwable[] {new IllegalStateException("x"), new StackOverflowError()}) {
       var schedule =
           new ReleaseSchedule(
-              new ReleaseWork(null, null, null, null, null, null, null, Clock.systemUTC()) {
+              new ReleaseWork(null, null, null, null, null, null, null, null, Clock.systemUTC()) {
                 @Override
                 public void runDue() {
                   if (why instanceof Error error) {

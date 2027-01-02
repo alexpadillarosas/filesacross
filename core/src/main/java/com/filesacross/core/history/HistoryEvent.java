@@ -414,5 +414,16 @@ public enum HistoryEvent {
   /** By the Super Admin, from outside the practice. The earlier ones go on. */
   PUBLIC_PAGE_ADDRESS_ADDED,
   /** Nothing was changed. Only counted, so it doesn't say which one. */
-  PUBLIC_PAGE_ADDRESS_REFUSED
+  PUBLIC_PAGE_ADDRESS_REFUSED,
+  /**
+   * Somebody of the practice got a link to one received file, which works for a minute. Nobody
+   * knows whether all of it arrived. Its number, the round that it came with and its ID are
+   * details, and never its name. Its subject is the request.
+   */
+  FILE_DOWNLOADED,
+  /**
+   * The email that told the practice of new files never arrived. They are there all the same. Its
+   * subject is the request.
+   */
+  ARRIVAL_EMAIL_NOT_DELIVERED
 }

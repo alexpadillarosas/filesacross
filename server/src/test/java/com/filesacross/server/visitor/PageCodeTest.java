@@ -251,6 +251,8 @@ class PageCodeTest {
 
   @Test
   void theFifthTryCanBeTheRightOneAndASixthIsNotCompared() {
+    // Or the page closes before the hour is over.
+    set("signing.longest", 240);
     var code = visitor.code(emails);
     for (var count = 0; count < 4; count++) {
       assertWrong(visitor.enter(otherThan(code)));

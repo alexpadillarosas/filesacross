@@ -165,6 +165,9 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
+  'POST requests/{request}/reopen': {
+    ...{ ...SHORT, in: 'reopenable', press: () => press(words.reopen.open) },
+  },
   'POST signing-packs/{pack}/patient-check': {
     ...LONG,
     in: 'toSign',
@@ -190,6 +193,10 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   },
   'POST signing-packs/{pack}/signed-form/open': {
     ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
+  },
+  'POST requests/{request}/files/{file}/download': {
+    ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
+    answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
   },
   'POST requests/{request}/notes': {
     ...LONG,
@@ -226,7 +233,7 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
 
 const addressOf = (endpoint: string) => {
   const [method = '', path = ''] = endpoint.split(' ');
-  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note' };
+  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note', '{file}': 'file-1' };
   const rest = Object.entries(ids).reduce((now, [name, id]) => now.replace(name, id), path);
   return `${method} practices/${PRACTICE}/${rest}`;
 };
@@ -528,6 +535,8 @@ describe('while names are hidden', () => {
       ...[URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     ],
     finished: [TO_FORM],
+    reopenable: ['button Open it again', TO_FORM],
+    signatureTooOld: ['a Prepare a new Request /prepare/pack/another', TO_FORM],
     complete: [TO_FORM],
     rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
     merged: [TO_FORM, ...DEVICES, ...ENDS],

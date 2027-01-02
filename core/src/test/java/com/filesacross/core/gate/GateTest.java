@@ -407,6 +407,8 @@ class GateTest {
           entry(Action.RELEASE_RECORDS, WORKER),
           entry(Action.REMOVE_RELEASED_ORIGINALS, WORKER),
           entry(Action.EMAIL_SENDING_RECEIPT, WORKER),
+          entry(Action.DOWNLOAD_RECORD, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_RECORD_ARRIVED, WORKER),
           entry(Action.SEE_RELEASE, ANYONE),
           entry(Action.ANSWER_INVITATION, ANYONE),
           entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
@@ -418,6 +420,7 @@ class GateTest {
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.REOPEN_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
           entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
@@ -684,6 +687,35 @@ class GateTest {
     };
   }
 
+  /**
+   * Whoever may open a Request sees the names, sizes and hints of its files, and has the buttons
+   * for them. So nobody may get one without the other.
+   */
+  @Test
+  void whoeverOpensARequestMayDownloadItsFilesAndNobodyElse() {
+    for (var suspended : List.of(false, true)) {
+      var practice = practice(suspended, TRANSFERS);
+      var callers = new ArrayList<>(CALLERS);
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice));
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.STAFF, practice));
+      callers.add(new Caller.Worker(practice));
+      callers.add(signer(practice, true));
+      callers.add(helperOf(practice));
+      // With the product switched off, and before anybody checked the practice.
+      callers.add(new Caller.Person(UUID.randomUUID(), Role.STAFF, practice(suspended)));
+      callers.add(
+          new Caller.Person(
+              UUID.randomUUID(),
+              Role.STAFF,
+              new PracticeState(UUID.randomUUID(), suspended, Set.of(), true, Set.of(TRANSFERS))));
+      for (var caller : callers) {
+        assertThat(gate.decide(caller, Action.DOWNLOAD_RECORD))
+            .as("%s, suspended: %s", caller, suspended)
+            .isEqualTo(gate.decide(caller, Action.SEE_REQUEST));
+      }
+    }
+  }
+
   /** The table of AD-4: normal, product switched off, suspended, and suspended with it off. */
   @ParameterizedTest
   @EnumSource(Work.class)
@@ -729,13 +761,17 @@ class GateTest {
             Action.CHANGE_REQUEST,
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
+            Action.REOPEN_REQUEST,
             Action.CHECK_PRIVATE_PERSON,
             Action.CHECK_SIGNER,
             Action.ADD_NOTE)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
-          .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
+          .isEqualTo(
+              action == Action.PREPARE_REQUEST || action == Action.REOPEN_REQUEST
+                  ? PRODUCT_OFF
+                  : ALLOWED);
     }
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));

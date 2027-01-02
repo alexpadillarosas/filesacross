@@ -1,14 +1,15 @@
 package com.filesacross.core.files;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
  * Where the files lie that a practice received. Only {@link ReleasedFiles} and {@link RemovalWork}
- * use it, and never inside a transaction. Nothing here can read a file or say what is in one. Each
- * of these throws a {@link com.filesacross.core.TemporarilyUnavailableException} when it doesn't
- * know that it worked.
+ * use it, and never inside a transaction. Nothing here can read a file or say what is in one: a
+ * browser gets it from the store itself. Each of these throws a {@link
+ * com.filesacross.core.TemporarilyUnavailableException} when it doesn't know that it worked.
  */
 public interface RecordStore {
 
@@ -34,6 +35,27 @@ public interface RecordStore {
    * nothing about what is in it.
    */
   OptionalLong find(UUID name);
+
+  /**
+   * Where a browser can begin to get one file, for 60 seconds from now on. It is always saved, and
+   * never shown. Whoever has the address needs nothing else, so it is a secret.
+   */
+  record Link(String address) {
+
+    /** Nothing of it. */
+    @Override
+    public String toString() {
+      return "A link to a received file";
+    }
+  }
+
+  /**
+   * Looks first whether the file is there and can be read, because a browser that gets an error
+   * from the store would show that in place of our page.
+   *
+   * @return nothing when there is none of this size
+   */
+  Optional<Link> link(UUID name, long size, SavedAs savedAs);
 
   /** Afterwards no such file is there, also when none was before. */
   void remove(UUID name);

@@ -79,9 +79,10 @@ class UploadStoreProducer {
   @ApplicationScoped
   RecordStore recordStore() {
     return switch (kind) {
-      case AWS, OFF_IN_PRODUCTION -> new S3RecordStore(S3RecordStore.SOCKET);
+      case AWS, OFF_IN_PRODUCTION ->
+          new S3RecordStore(S3RecordStore.SOCKET, S3RecordStore.DOWNLOADS);
       case LOCAL -> new LocalRecordStore(LocalRecordStore.HELPER, uploads);
-      case OFF -> new RecordHelper(NO_STORE, NO_STORE, Duration.ofSeconds(1));
+      case OFF -> new RecordHelper(NO_STORE, NO_STORE, NO_STORE, Duration.ofSeconds(1));
     };
   }
 

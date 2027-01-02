@@ -6005,6 +6005,13 @@ describe('a Request', () => {
     reference,
     status,
     oldPractice,
+    // As the server says it of those that a corrected form can take the place of.
+    ...(status === 'READY_TO_SEND' && {
+      closing: {
+        since: '2026-12-22T13:30:00Z',
+        reopening: { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false },
+      },
+    }),
   });
   const SAVED = {
     id: PACK,
@@ -6754,7 +6761,9 @@ describe('a Request', () => {
       expect(has('Close 222-222, Hill Clinic')).toBe(true);
       expect(asked.some(({ what }) => what.endsWith('/close'))).toBe(false);
       await press(CLOSE);
-      expect(document.activeElement?.textContent).toContain("You can't undo this.");
+      expect(document.activeElement?.textContent).toContain(
+        'You can open it again before 20 June 2027, without a new signature.',
+      );
       await press('Keep it open');
       expect(document.activeElement?.textContent).toBe(CLOSE);
       expect(times(end('7KQ-4TX'))).toBe(0);
@@ -6762,7 +6771,10 @@ describe('a Request', () => {
       answers[end('7KQ-4TX')] = nothing;
       await press('Close this old Request');
       expect(bodies(end('7KQ-4TX'))).toEqual([
-        { status: 'READY_TO_SEND', telling: 'NOBODY', pressedBy: EMAIL, choice: 'WRONG_DETAILS' },
+        {
+          ...{ status: 'READY_TO_SEND', since: '2026-12-22T13:30:00Z', telling: 'NOBODY' },
+          ...{ pressedBy: EMAIL, choice: 'WRONG_DETAILS' },
+        },
       ]);
       expect(document.activeElement?.textContent).toBe('7KQ-4TX is closed.');
       expect(has(CLOSE)).toBe(false);
@@ -6930,6 +6942,7 @@ describe('the Requests', () => {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    rounds: [],
     refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
@@ -6946,6 +6959,7 @@ describe('the Requests', () => {
   /** What the question about its end says. */
   const stoppable = (others: number, keptDays = 30, more: object = {}) => ({
     ...{ others, keptDays, canWithdraw: true, telling: 'EMAIL' },
+    reopening: { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false },
     ...more,
   });
   const SIGNED_FORM = {
@@ -7183,6 +7197,11 @@ describe('the Requests', () => {
       s: { event: 'FILES_RECEIVED', files: 1, leftOut: 2 },
       t: { event: 'FILES_RECEIVED' },
       u: { event: 'RECEIPT_NOT_DELIVERED' },
+      v: { event: 'FILE_DOWNLOADED', file: 3, round: 1 },
+      w: { event: 'FILE_DOWNLOADED', file: 1, round: 2 },
+      // A later server knows more than this page, or an earlier one less.
+      x: { event: 'FILE_DOWNLOADED' },
+      y: { event: 'ARRIVAL_EMAIL_NOT_DELIVERED' },
     };
     answers[OPEN] = one({ history: Object.entries(more).map(([id, what]) => entry(id, what)) });
     await open('/requests/one');
@@ -7212,6 +7231,10 @@ describe('the Requests', () => {
       'Your practice received 1 file from the Old Practice. 2 files were left out.',
       'Your practice received the files.',
       "The email with the receipt couldn't be delivered to the Old Practice. Your practice has the files all the same.",
+      'File 3 was downloaded.',
+      'File 1 of round 2 was downloaded.',
+      'A file was downloaded.',
+      "The email that files have arrived couldn't be delivered to your practice. The files are here all the same.",
     ]);
   });
 
@@ -7259,7 +7282,7 @@ describe('the Requests', () => {
     expect(text()).toContain(
       'Incomplete: 3 files were left out: 2 with a password and 1 with a virus.',
     );
-    // Nothing opens them before Story 4.7.
+    // The server names no file here, so there is nothing to download.
     expect(screen.queryByRole('button', { name: /[Dd]ownload/ })).toBeNull();
   });
 
@@ -8808,7 +8831,10 @@ describe('the Requests', () => {
     ])('change nothing when it %s meanwhile', async (_, code, then, words, shown) => {
       await withdraw(problem(409, code), then);
       expect(bodies(WITHDRAW)).toEqual([
-        { status: 'WAITING_FOR_SIGNATURE', telling: 'NOBODY', pressedBy: EMAIL },
+        {
+          ...{ status: 'WAITING_FOR_SIGNATURE', since: ONE.since },
+          ...{ telling: 'NOBODY', pressedBy: EMAIL },
+        },
       ]);
       expect(reason()).toContain('Nothing was changed');
       expect(reason()).toContain(words);
@@ -8837,7 +8863,7 @@ describe('the Requests', () => {
       answers[CLOSE] = nothing;
       await press('Close this Request');
       expect(bodies(CLOSE).at(-1)).toEqual({
-        ...{ status: 'READY_TO_SEND', telling: 'NOBODY', pressedBy: EMAIL },
+        ...{ status: 'READY_TO_SEND', since: ONE.since, telling: 'NOBODY', pressedBy: EMAIL },
         ...{ choice: 'OTHER', note: 'Moved to an island' },
       });
     });
@@ -8924,14 +8950,18 @@ describe('the Requests', () => {
           ...{ status: 'CLOSED', closedReason: 'WITHDRAWN', told: 'WAITING', sentOthers: OTHERS },
         });
         await press(NOW);
-        expect(bodies(WITHDRAW)).toEqual([{ status, telling: 'EMAIL', pressedBy: EMAIL }]);
+        expect(bodies(WITHDRAW)).toEqual([
+          { status, since: ONE.since, telling: 'EMAIL', pressedBy: EMAIL },
+        ]);
         expect(document.activeElement?.textContent).toBe(said.doneSent.withdraw);
         expect(text()).toContain(fill(said.told.WAITING));
         expect(screen.getByRole('link', { name: /^222-333/ })).toBeTruthy();
       },
     );
 
-    const NO_EMAIL = ['PHONE', 'PHONE_UNSURE', 'PHONE_EARLIER', 'NOBODY'] as const;
+    const NO_EMAIL = [
+      ...(['PHONE', 'PHONE_UNSURE', 'PHONE_EARLIER', 'PHONE_NOT_TOLD', 'NOBODY'] as const),
+    ];
     it.each(NO_EMAIL)('says that no email leaves: %s', async (telling) => {
       answers[OPEN] = sentOne({ stop: stoppable(0, 30, { telling }) });
       await open('/requests/one');
