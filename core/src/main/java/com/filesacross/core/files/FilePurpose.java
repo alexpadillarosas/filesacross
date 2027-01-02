@@ -6,7 +6,9 @@ package com.filesacross.core.files;
  */
 public enum FilePurpose {
   /** Made by the server itself, so nothing in it has to be scanned. */
-  SIGNED_FORM(Place.EVIDENCE);
+  SIGNED_FORM(Place.EVIDENCE),
+  /** The same, for what somebody got who sent files. */
+  RECEIPT(Place.EVIDENCE);
 
   /** Each is a store with its own key and its own rules. */
   public enum Place {

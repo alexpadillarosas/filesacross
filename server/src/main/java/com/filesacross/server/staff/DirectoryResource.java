@@ -89,6 +89,41 @@ public class DirectoryResource {
     }
   }
 
+  /**
+   * The Old Practice of a Request. As above, but it can also be what the Patient wrote on the
+   * public page. That has no state, phone number or listing, and nothing can be sent there.
+   */
+  @Schema(
+      name = "AskedOldPractice",
+      requiredProperties = {"id", "name", "suburb", "emailState"})
+  public record AskedOldPracticeAnswer(
+      UUID id,
+      String name,
+      String suburb,
+      AustralianState state,
+      String phone,
+      String listing,
+      OldPracticeEmail emailState,
+      String email,
+      UUID sameAs,
+      Boolean rejected) {
+
+    static AskedOldPracticeAnswer of(DirectoryEntry entry) {
+      var all = OldPracticeAnswer.of(entry);
+      return new AskedOldPracticeAnswer(
+          all.id(),
+          all.name(),
+          all.suburb(),
+          all.state(),
+          all.phone(),
+          all.listing(),
+          all.emailState(),
+          all.email(),
+          all.sameAs(),
+          all.rejected());
+    }
+  }
+
   @Schema(requiredProperties = {"text"})
   public record OldPracticeSearch(String text) {}
 

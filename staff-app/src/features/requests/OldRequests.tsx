@@ -2,10 +2,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { endRequest, type StopResult } from '../../api/requestStops';
+import type { SigningPack } from '../../api/requests';
 import { MainButton } from '../../shared/MainButton';
 import { News } from '../../shared/News';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { useUndoText } from './useUndoText';
 
 /** One that a corrected form takes the place of. It says nothing about the Patient. */
 export interface OldRequest {
@@ -13,6 +15,8 @@ export interface OldRequest {
   reference: string;
   /** Of the Old Practice. */
   name: string;
+  /** What the server said about closing it. Without it, only its own page can. */
+  closing?: SigningPack['requests'][number]['closing'] | undefined;
 }
 
 interface OldRequestsProps {
@@ -36,6 +40,7 @@ const GONE: readonly Refusal[] = ['request-ended', 'request-received', 'not-foun
 export function OldRequests(props: OldRequestsProps) {
   const { practice, email, requests, onGone, onSessionChanged } = props;
   const { t } = useTranslation();
+  const undoText = useUndoText();
   const [asked, setAsked] = useState<string>();
   /** Its button is there again, and gets the focus back. */
   const [kept, setKept] = useState<string>();
@@ -48,13 +53,15 @@ export function OldRequests(props: OldRequestsProps) {
     return null;
   }
 
-  async function close({ id, reference }: OldRequest) {
+  async function close({ id, reference }: OldRequest, since: string) {
     setBusy(true);
     setRefusal(undefined);
     const ending = { kind: 'close', choice: 'WRONG_DETAILS', note: '' } as const;
-    const answer = await endRequest(practice, id, email, 'READY_TO_SEND', 'NOBODY', ending).catch(
-      () => ({ result: 'failed' }) as const,
-    );
+    const answer = await endRequest(
+      ...([practice, id, email] as const),
+      { status: 'READY_TO_SEND', since, telling: 'NOBODY' },
+      ending,
+    ).catch(() => ({ result: 'failed' }) as const);
     setBusy(false);
     switch (answer.result) {
       case 'done':
@@ -95,7 +102,7 @@ export function OldRequests(props: OldRequestsProps) {
       />
       {requests.length > 0 && <p>{t('correct.oldHelp')}</p>}
       <ul className="grid gap-3">
-        {requests.map((one) => (
+        {requests.map(({ closing, ...one }) => (
           <li key={one.id} className="grid gap-1 wrap-anywhere">
             <Link
               to={`/requests/${one.id}`}
@@ -105,13 +112,16 @@ export function OldRequests(props: OldRequestsProps) {
             >
               {t('correct.old', { ...one })}
             </Link>
-            {sent.includes(one.id) ? (
+            {!closing || sent.includes(one.id) ? (
               <p>{t('correct.sent')}</p>
             ) : asked === one.id ? (
               <Question
-                text={t('correct.question', { ...one })}
+                text={t('correct.question', {
+                  ...one,
+                  undo: undoText(closing.reopening, false),
+                })}
                 busy={busy}
-                onClose={() => void close(one)}
+                onClose={() => void close(one, closing.since)}
                 onKeep={() => {
                   setAsked(undefined);
                   setKept(one.id);
@@ -145,7 +155,7 @@ interface QuestionProps {
   onKeep: () => void;
 }
 
-/** It can't be undone, so it asks first. */
+/** It says first whether it can be undone. */
 function Question({ text, busy, onClose, onKeep }: QuestionProps) {
   const { t } = useTranslation();
   const place = useRef<HTMLParagraphElement>(null);

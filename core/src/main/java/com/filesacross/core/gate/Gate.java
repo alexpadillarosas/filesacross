@@ -42,6 +42,7 @@ public class Gate {
                   case Caller.Person person -> person.practice();
                   case Caller.Worker worker -> worker.practice();
                   case Caller.GrantHolder holder -> holder.practice();
+                  case Caller.PageVisitor visitor -> visitor.practice();
                   case Caller.Helper helper -> helper.practice();
                   case Caller.Visitor _,
                       Caller.Unfinished _,
@@ -49,7 +50,13 @@ public class Gate {
                       Caller.ServerCommand _ ->
                       null;
                 });
-    var mayKnowWhy = !(caller instanceof Caller.GrantHolder holder) || holder.isConfirmed();
+    var mayKnowWhy =
+        switch (caller) {
+          case Caller.GrantHolder holder -> holder.isConfirmed();
+          // Anybody can try addresses, so this one never learns it.
+          case Caller.PageVisitor _ -> false;
+          default -> true;
+        };
     return condition == Decision.ALLOWED || mayKnowWhy ? condition : Decision.NOT_POSSIBLE_NOW;
   }
 
@@ -91,6 +98,10 @@ public class Gate {
               hasLink(caller)
                   && caller instanceof Caller.GrantHolder holder
                   && holder.isConfirmed());
+      case PAGE_VISITOR -> withSession(caller, caller instanceof Caller.PageVisitor);
+      case CONFIRMED_PAGE_VISITOR ->
+          withSession(
+              caller, caller instanceof Caller.PageVisitor visitor && visitor.isConfirmed());
       case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
   }

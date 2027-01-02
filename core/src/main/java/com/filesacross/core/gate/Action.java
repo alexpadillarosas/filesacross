@@ -220,9 +220,17 @@ public enum Action implements Gate.Rule {
    * one, it needs no practice that was checked, because it only ends something.
    */
   WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For a reason of the practice. */
+  /** For a reason of the practice. It can be opened again later. */
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
+  /**
+   * One that had closed. It sends nothing, so it needs no practice that was checked. But it is work
+   * that goes on from the beginning, so it stops with what is new.
+   */
+  REOPEN_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /**
+   * For the first time, or after it was opened again. Asked when somebody presses, and again when
+   * it really leaves (FR-1).
+   */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** One that was sent before. Asked twice, as above. */
   SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
@@ -252,6 +260,8 @@ public enum Action implements Gate.Rule {
   EMAIL_SCANS_LATE(Who.WORKER),
   /** For the practice itself, so nothing leaves while it is suspended. */
   EMAIL_REQUEST_ENDS_SOON(Who.WORKER, Work.OPEN),
+  /** As above, about a link that was sent. Afterwards the practice is warned again. */
+  EMAIL_LINK_ENDS_SOON(Who.WORKER, Work.OPEN),
   /** As above, but it waits for the end of the suspension until it is too old. */
   EMAIL_REQUEST_ANSWERED(Who.WORKER, Work.OPEN),
   /** What was sent is something open. While the practice is suspended, the email waits. */
@@ -320,7 +330,76 @@ public enum Action implements Gate.Rule {
    */
   OPEN_EMAILED_FORM(Who.ANYONE),
   /** What was sent is something open. While the practice is suspended, the email waits. */
-  EMAIL_FORM_TO_SIGN(Who.WORKER, Work.OPEN);
+  EMAIL_FORM_TO_SIGN(Who.WORKER, Work.OPEN),
+  /**
+   * With its address. Whether the practice allows it is asked with {@link #USE_PUBLIC_PAGE}, as
+   * soon as the address says which practice it is.
+   */
+  OPEN_PUBLIC_PAGE(Who.ANYONE),
+  /**
+   * Everything on the page. Whether the page is on, and whether this server has pages at all, isn't
+   * asked here but in {@code PublicPages}.
+   */
+  USE_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  SEE_OWN_PUBLIC_PAGE(Who.PRACTICE_ADMIN_OR_SUPPORT, Work.OPEN),
+  /** All checks must count now, as for everything that leaves the practice. */
+  SWITCH_PUBLIC_PAGE_ON(Who.PRACTICE_ADMIN, Work.SENDING),
+  SWITCH_PUBLIC_PAGE_OFF(Who.PRACTICE_ADMIN, Work.OPEN),
+  SEE_PUBLIC_PAGE_OF_PRACTICE(Who.SUPER_ADMIN),
+  /** Beside the one that the practice chose, which goes on. */
+  ADD_PUBLIC_PAGE_ADDRESS(Who.SUPER_ADMIN),
+  /**
+   * To the practice, once all that was sent together passed its checks. A product that is off or a
+   * check of the practice that is missing doesn't stop it, and a suspension does.
+   */
+  RELEASE_RECORDS(Who.WORKER, Work.OPEN),
+  /** Where they arrived, once the practice has them. Also while it is suspended. */
+  REMOVE_RELEASED_ORIGINALS(Who.WORKER, Work.CLEAN_UP),
+  /** The receipt for what was sent. It waits for the end of a suspension until it is too old. */
+  EMAIL_SENDING_RECEIPT(Who.WORKER, Work.OPEN),
+  /**
+   * After a release the link is over, and nothing is open any more. Only the browser that entered
+   * its code hears that it happened, and when. Everybody else hears no.
+   */
+  SEE_RELEASE(Who.ANYONE),
+  /** That one can also say once that it wants to hear of FilesAcross. */
+  ANSWER_INVITATION(Who.ANYONE),
+  /** Of those who are asked, only what everybody may know, for the form on that page. */
+  SEARCH_FROM_PUBLIC_PAGE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** What was typed on that page, to show the form with it. Nothing of it is stored. */
+  CHECK_PUBLIC_FORM(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /**
+   * Also to read the names of what the practice received, so nobody sees a file that they can't
+   * download. Never the Super Admin, in no mode: what is in a Record is no business of ours.
+   */
+  DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That files are here. It waits for the end of a suspension until it is too old. */
+  EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN),
+  /** By email, to confirm the address that stands on that form. */
+  ASK_FOR_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  ENTER_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** That form. Everything that it makes waits for the practice, and nothing is sent. */
+  SIGN_ON_PUBLIC_PAGE(Who.CONFIRMED_PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** Without a page that can be used, nobody can type it any more, so it ends. */
+  SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
+  /** That the practice has the form. It waits for the end of a suspension. */
+  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN),
+  /**
+   * That all received files belong to the right person. Then every copy is deleted for good. As
+   * with downloading, never the Super Admin, in no mode.
+   */
+  CONFIRM_FILES(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * Received files that nobody confirmed in time, and the warnings before. Not while the practice
+   * is suspended, because then nobody of it can do anything about it, and the time stands still.
+   */
+  END_UNCONFIRMED_RECORDS(Who.WORKER, Work.OPEN),
+  /** These warnings, and the receipts after a confirmation. They wait as the one above. */
+  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN),
+  /** Puts off a call about something open, for everybody of the practice. It sends nothing. */
+  CHOOSE_CALL_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That somebody told a private person on the phone what no email could. */
+  END_PATIENT_CALL(Who.PERSON_OF_PRACTICE, Work.OPEN);
 
   public enum Who {
     /** Visitors, with a grant or without, and signed-in people. */
@@ -354,6 +433,10 @@ public enum Action implements Gate.Rule {
     LINK_HOLDER,
     /** That one, after the right code. */
     CONFIRMED_LINK_HOLDER,
+    /** A visitor with the public page of a practice open, and nothing else. */
+    PAGE_VISITOR,
+    /** That one, after the right code for the address on the form that it is about. */
+    CONFIRMED_PAGE_VISITOR,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER
