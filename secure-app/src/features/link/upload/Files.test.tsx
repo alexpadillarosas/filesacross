@@ -243,9 +243,26 @@ function answer(what: string, body: Record<string, unknown>): Response {
 }
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
-/** Checksums are calculated outside the clock of the test. */
+/** How many checksums are being calculated at this moment. */
+let calculating = 0;
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+function countChecksums() {
+  calculating = 0;
+  vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...given) => {
+    calculating += 1;
+    try {
+      return await digest(...given);
+    } finally {
+      calculating -= 1;
+    }
+  });
+}
+/**
+ * Checksums are calculated outside the clock of the test, and a busy computer takes its time. So no
+ * turn counts while one is on its way.
+ */
 async function settle(until: () => boolean) {
-  for (let i = 0; !until(); i++) {
+  for (let i = 0; !until(); i += calculating === 0 ? 1 : 0) {
     if (i > 200) {
       throw new Error(`It didn't get there: ${document.body.textContent}`);
     }
@@ -299,6 +316,7 @@ beforeEach(() => {
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'],
   });
   vi.stubGlobal('XMLHttpRequest', Call);
+  countChecksums();
   files = [];
   refused = [];
   sent = undefined;
@@ -3289,6 +3307,17 @@ describe('the page once the practice has the files', () => {
     expect(text()).not.toMatch(/Nguyễn|1961|0491|7KQ|Left out/);
     // Nothing of it is kept in the browser.
     expect(JSON.stringify([localStorage, sessionStorage])).not.toMatch(/letters|Zoë|Priya/);
+  });
+
+  /** An empty list beside "has Zoë's record now" would look as if nothing had come. */
+  it('shows no list when the practice has confirmed the files and none is kept', async () => {
+    await send();
+    end(() => released([]));
+    await pass(5000);
+    await says(TITLE);
+    expect(text()).toContain('You can close this page.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|letters|scan|deleted/);
   });
 
   it('has no way to open, download, change or remove a file', async () => {

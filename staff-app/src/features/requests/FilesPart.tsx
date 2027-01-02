@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import type { OpenedRequest } from '../../api/requests';
+import { isolated } from '../../shared/isolated';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
+import { useEndedText } from './useEndedText';
 import { useRefusedText } from './useRefusedText';
 
 type Told = NonNullable<OpenedRequest['notAccepted']>['told'];
@@ -13,7 +15,8 @@ const ABOUT_PEOPLE = ['OTHER_PERSON', 'SEVERAL_PEOPLE'] as const;
 
 /**
  * What the practice must know of files: that they are checked, that it has them and what is missing,
- * that none was accepted, that they were deleted or taken back, or that this Request may be wrong.
+ * that none was accepted, that they were deleted or taken back, or that this Request may be wrong. Also
+ * how it ended with them: somebody confirmed them, or nobody did in time.
  * Never a name of one, because nobody has confirmed yet that they are for this practice.
  */
 export function FilesPart(props: {
@@ -25,8 +28,14 @@ export function FilesPart(props: {
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
+  const endedText = useEndedText();
   const received = isRecordShown ? undefined : request.received;
   const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
+  const { confirmed, status, since } = request;
+  const isNotCollected = status === 'NOT_COLLECTED';
+  const [last] = request.ended;
+  // The page shows them where the files are, as long as there are any.
+  const ended = isRecordShown || isNotCollected ? [] : request.ended;
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
   if (
@@ -35,6 +44,9 @@ export function FilesPart(props: {
     !notAccepted &&
     !deleted &&
     !takenBack &&
+    !confirmed &&
+    !isNotCollected &&
+    ended.length === 0 &&
     perhapsWrong.length === 0
   ) {
     return null;
@@ -59,6 +71,35 @@ export function FilesPart(props: {
         <p>{t('files.received', { count: received.files, moment: momentText(received.at) })}</p>
       )}
       {received && <Incomplete leftOut={received.leftOut} />}
+      {confirmed && (
+        <p>
+          {t(confirmed.by === undefined ? 'files.confirmed' : 'files.confirmedBy', {
+            person: isolated(confirmed.by ?? ''),
+            moment: momentText(confirmed.at),
+          })}
+        </p>
+      )}
+      {isNotCollected && (
+        <p>
+          {t(
+            last && last.blocked === last.files
+              ? 'files.notCollectedBlocked'
+              : 'files.notCollected',
+            {
+              moment: momentText(since),
+              practice: isolated(oldPractice.name),
+              phone: groupPhone(oldPractice.phone),
+            },
+          )}
+          {last &&
+            last.blocked > 0 &&
+            last.blocked < last.files &&
+            ` ${t('files.blockedOfThem', { count: last.blocked })}`}
+        </p>
+      )}
+      {ended.map((one) => (
+        <p key={one.round}>{endedText(one)}</p>
+      ))}
       {takenBack && (
         <p>
           {t(`files.takenBack.${takenBack}`)}

@@ -1,18 +1,29 @@
 import { useEffect, useReducer, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { TooManyCalls } from '../../api/calls';
-import { checkPublicForm } from '../../api/publicForms';
+import type { Signature } from '../../api/forms';
 import {
+  askForPageCode,
+  checkPublicForm,
+  enterPageCode,
+  signPublicForm,
+  type WrongInForm,
+} from '../../api/publicForms';
+import {
+  addressOf,
   change,
   freshForm,
   isAnythingTyped,
-  PLACES,
+  isConfirmed,
+  placeOf,
   stepAfter,
   stepOf,
   toSend,
   wrongIn,
+  type Doing,
   type Place,
   type Step,
+  type Trouble,
   type Typed,
 } from './form';
 
@@ -36,7 +47,9 @@ function entryIn(state: unknown, form: string): Entry {
     : { form, place: 0, isCorrecting: false };
 }
 
-const WHOLE = PLACES.indexOf('whole');
+const WHOLE = placeOf('whole');
+
+const minutesOf = (e: TooManyCalls) => Math.ceil(e.wait / 60_000);
 
 /**
  * The form on the public page. What somebody types is here and nowhere else, so it is gone with the
@@ -50,12 +63,14 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
   const isTyped = isAnythingTyped(typed);
   /** Goes up with everything that makes an answer of the server one about something else. */
   const turn = useRef(0);
+  /** What is typed by now, for an answer that comes late. */
+  const newest = useRef(typed);
   /** Which entries of the browser's history belong to this form. */
   const own = useRef('');
 
   const remember = (step: Step, correcting = false) => {
     const entry: Entry = {
-      ...{ form: own.current, place: PLACES.indexOf(step), isCorrecting: correcting },
+      ...{ form: own.current, place: placeOf(step), isCorrecting: correcting },
     };
     window.history.pushState(entry, '');
   };
@@ -70,15 +85,25 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
     window.history.replaceState(entry, '');
   };
 
+  /** Once more when the page was only opened anew meanwhile. Nothing was done the first time. */
+  async function twice<T>(ask: () => Promise<T | 'not-available'>) {
+    const answer = await ask();
+    return answer === 'not-available' && (await isStillOpen()) ? ask() : answer;
+  }
+
+  function mustCorrect(wrong: readonly WrongInForm[], from: Place) {
+    const to = wrong[0] ? stepOf(wrong[0].field) : 'person';
+    if (to !== from) {
+      remember(to, true);
+    }
+    dispatch({ is: 'correct', wrong, to });
+  }
+
   async function check(now: Typed, from: Place = at) {
     const mine = ++turn.current;
     dispatch({ is: 'send' });
-    const ask = () => checkPublicForm(page, toSend(now));
     try {
-      let answer = await ask();
-      if (answer === 'not-available' && (await isStillOpen())) {
-        answer = await ask();
-      }
+      const answer = await twice(() => checkPublicForm(page, toSend(now)));
       if (mine !== turn.current) {
         return;
       }
@@ -89,25 +114,154 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
         remember('whole');
         dispatch({ is: 'ready', ready: answer.ready });
       } else {
-        const to = answer.wrong[0] ? stepOf(answer.wrong[0].field) : 'person';
-        if (to !== from) {
-          remember(to, true);
-        }
-        dispatch({ is: 'correct', wrong: answer.wrong, to });
+        mustCorrect(answer.wrong, from);
       }
     } catch (e) {
       if (mine === turn.current) {
-        const failed = e instanceof TooManyCalls ? { wait: Math.ceil(e.wait / 60_000) } : {};
+        const failed = e instanceof TooManyCalls ? { wait: minutesOf(e) } : {};
         dispatch({ is: 'fail', failed });
       }
     }
+  }
+
+  /**
+   * Something after the whole form.
+   *
+   * @param take the answer, and whether somebody still waits for it. Not called for another form
+   * @param unknown what is said when nobody knows what became of it
+   */
+  async function ask<T>(
+    doing: Doing,
+    work: () => Promise<T | 'not-available'>,
+    take: (answer: T, isHere: boolean) => void,
+    unknown: Trouble,
+  ) {
+    const mine = ++turn.current;
+    const whose = own.current;
+    const fail = (trouble: Trouble) => {
+      if (mine === turn.current) {
+        dispatch({ is: 'trouble', trouble });
+      }
+    };
+    dispatch({ is: 'send', doing });
+    try {
+      const answer = await twice(work);
+      if (answer === 'not-available') {
+        // The page says so itself, unless it is open again by now.
+        fail(unknown);
+      } else if (whose === own.current) {
+        take(answer, mine === turn.current);
+      }
+    } catch (e) {
+      fail(
+        e instanceof TooManyCalls ? { is: 'too-busy', about: doing, wait: minutesOf(e) } : unknown,
+      );
+    }
+    if (doing === 'sign' && whose === own.current) {
+      dispatch({ is: 'heard' });
+    }
+  }
+
+  function askForCode() {
+    const email = addressOf(typed);
+    void ask(
+      'ask',
+      () => askForPageCode(page, typed.form, email),
+      (answer, isHere) => {
+        if (answer === 'limit') {
+          if (isHere) {
+            dispatch({ is: 'trouble', trouble: { is: 'limit' } });
+          }
+        } else if (answer === 'wrong-address') {
+          if (!isHere) {
+            return;
+          }
+          const field = typed.whom === 'other' ? 'SIGNER_EMAIL' : 'EMAIL';
+          mustCorrect([{ field, fault: 'WRONG' }], at);
+        } else {
+          if (isHere && at !== 'code') {
+            remember('code');
+          }
+          dispatch({ is: 'asked', email, code: answer, isHere });
+        }
+      },
+      { is: 'not-asked' },
+    );
+  }
+
+  function enterCode(code: string) {
+    const digits = code.replace(/\s/g, '');
+    if (!/^\d{6}$/.test(digits)) {
+      // It can't be right, so it isn't one of the few tries.
+      dispatch({ is: 'trouble', trouble: { is: 'not-a-code' } });
+      return;
+    }
+    const email = addressOf(typed);
+    void ask(
+      'enter',
+      () => enterPageCode(page, typed.form, email, digits),
+      (answer, isHere) => {
+        if (answer === 'right') {
+          if (isHere) {
+            // There is nothing to go back to: the code is used up.
+            const entry: Entry = {
+              ...{ form: own.current, place: placeOf('confirm'), isCorrecting: false },
+            };
+            window.history.replaceState(entry, '');
+          }
+          // Also for whoever went on meanwhile, because it doesn't work a second time.
+          dispatch({ is: 'confirmed', email, isHere });
+        } else if (isHere) {
+          const trouble: Trouble =
+            answer === 'wrong' ? { is: 'wrong-code' } : { is: 'blocked', minutes: answer.blocked };
+          dispatch({ is: 'trouble', trouble });
+        }
+      },
+      { is: 'not-entered' },
+    );
+  }
+
+  function sign(signature: Signature) {
+    const { ready } = state;
+    if (!ready || isBusy) {
+      return;
+    }
+    const sent = toSend(typed);
+    void ask(
+      'sign',
+      () => signPublicForm(page, sent, ready.fingerprint, signature),
+      (answer, isHere) => {
+        if (answer === 'signed' || answer === 'signed-before') {
+          // Also for whoever went back meanwhile, because the practice has it now. What they
+          // corrected since isn't in it.
+          const isSame = JSON.stringify(sent) === JSON.stringify(toSend(newest.current));
+          beginEntries();
+          dispatch({ is: 'signed', as: answer === 'signed' && isSame ? 'now' : 'before' });
+        } else if (!isHere) {
+          return;
+        } else if (answer === 'code-needed') {
+          remember('address');
+          dispatch({ is: answer });
+        } else if (answer === 'too-many-tries') {
+          dispatch({ is: 'trouble', trouble: { is: answer } });
+        } else if ('changed' in answer) {
+          remember('whole');
+          dispatch({ is: 'changed', now: answer.changed });
+        } else if ('wrong' in answer) {
+          mustCorrect(answer.wrong, at);
+        } else {
+          dispatch({ is: 'trouble', trouble: { is: 'missing', missing: answer.missing } });
+        }
+      },
+      { is: 'unsure' },
+    );
   }
 
   /** The browser went back or forward. */
   const onMove = (event: PopStateEvent) => {
     turn.current++;
     const { place, isCorrecting: correcting } = entryIn(event.state, own.current);
-    if (place === WHOLE && !state.ready && at !== 'start' && at !== 'whole') {
+    if (place >= WHOLE && !state.ready && at !== 'start' && placeOf(at) < WHOLE) {
       // What was corrected since then is checked first, so nobody lands on another step instead.
       remember(at, true);
       void check(typed);
@@ -118,6 +272,7 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
   // The newest ones, without listening anew after each letter.
   const now = useRef({ onMove, beginEntries, forget });
   useEffect(() => {
+    newest.current = typed;
     now.current = { onMove, beginEntries, forget };
   });
 
@@ -189,8 +344,26 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
     },
     /** @param part what changes with it */
     next: (part: Partial<Typed> = {}) => {
-      if (isBusy || at === 'start') {
+      if (isBusy) {
         return;
+      }
+      switch (at) {
+        case 'whole':
+          go(isConfirmed(state) ? 'confirm' : 'address');
+          return;
+        case 'address':
+          if (isConfirmed(state)) {
+            go('confirm');
+          } else {
+            askForCode();
+          }
+          return;
+        case 'start':
+        case 'code':
+        case 'confirm':
+        case 'sign':
+          // They have buttons of their own.
+          return;
       }
       const all = { ...typed, ...part };
       if (Object.keys(part).length > 0) {
@@ -217,7 +390,33 @@ export function useForm(page: string, isStillOpen: () => Promise<boolean>) {
     back: () => {
       window.history.back();
     },
+    toWhole: () => {
+      go('whole');
+    },
+    /** One that was asked for before. */
+    toCode: () => {
+      go('code');
+    },
+    sendAnotherCode: () => {
+      if (!isBusy) {
+        askForCode();
+      }
+    },
+    enterCode: (code: string) => {
+      if (!isBusy) {
+        enterCode(code);
+      }
+    },
+    /** The name and the date of birth are right. */
+    confirm: () => {
+      go('sign');
+    },
+    sign,
     askToClear: () => {
+      if (state.onTheirWay > 0) {
+        // The practice can have it by now, so nobody may believe that all of it is gone.
+        return;
+      }
       // An answer that comes meanwhile is for nobody.
       turn.current++;
       dispatch({ is: 'ask-to-clear' });

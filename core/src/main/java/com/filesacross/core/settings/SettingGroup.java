@@ -10,7 +10,8 @@ public enum SettingGroup {
   SENDING,
   LINKS,
   OLD_PRACTICES,
-  UPLOADS;
+  UPLOADS,
+  PUBLIC_PAGES;
 
   public static SettingGroup of(Setting setting) {
     return switch (setting) {
@@ -56,7 +57,10 @@ public enum SettingGroup {
           UNSIGNED_REQUEST_KEPT,
           OPEN_LIST_REFRESH,
           NOTES_PER_DAY,
-          DOWNLOADS_PER_DAY ->
+          DOWNLOADS_PER_DAY,
+          UNCONFIRMED_RECORD,
+          UNCONFIRMED_WARNING,
+          UNCONFIRMED_LAST_WARNING ->
           REQUESTS;
       case TIME_TO_UNDO,
           SENDINGS_PER_DAY,
@@ -117,6 +121,19 @@ public enum SettingGroup {
           SEARCHED_PAGES,
           SEARCHED_LETTERS ->
           UPLOADS;
+      case PAGE_CODE,
+          PAGE_CODES_PER_BROWSER,
+          PAGE_CODES_PER_NETWORK,
+          PAGE_CODES_PER_WIDE_NETWORK,
+          PAGE_CODES_PER_PAGE,
+          PAGE_CODES_OF_ALL,
+          PAGE_CODES_PER_ADDRESS,
+          PAGE_CODES_PER_ADDRESS_PER_DAY,
+          WRONG_PAGE_CODES,
+          WRONG_PAGE_CODES_BY_NETWORK,
+          WRONG_PAGE_CODES_BY_WIDE_NETWORK,
+          PAGE_CODE_BLOCK ->
+          PUBLIC_PAGES;
     };
   }
 }

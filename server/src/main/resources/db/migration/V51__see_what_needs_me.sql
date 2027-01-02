@@ -2,7 +2,6 @@
 -- stored nowhere. Stored are only the day until which somebody put a call off, and the calls to Patients, which nothing
 -- but Staff can end. Going back to the release before is possible without undoing this: it reads neither table. Until
 -- this one runs again, chosen days count for nothing and calls to Patients aren't shown. Then both are there again.
--- V49 and V50 belong to stories that were built at the same time.
 
 -- Nobody who helps a practice sees either of them, so no policy opens them for the Super Admin.
 CREATE TABLE transfers.call_again (

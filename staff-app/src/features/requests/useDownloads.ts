@@ -82,6 +82,11 @@ export function useDownloads(props: DownloadsProps) {
   const [states, setStates] = useState<ReadonlyMap<string, FileState & { byAll: boolean }>>(
     () => new Map(),
   );
+  /**
+   * Whose last download didn't start, or the browser said that it couldn't save it. An earlier one can
+   * have worked, but nobody here knows which of them somebody opened.
+   */
+  const [notHere, setNotHere] = useState<ReadonlySet<string>>(() => new Set());
   const [isAllRunning, setAllRunning] = useState(false);
   /** The files of the last "all", once it is over. */
   const [all, setAll] = useState<{ files: readonly string[]; isStoreDown: boolean }>();
@@ -115,6 +120,19 @@ export function useDownloads(props: DownloadsProps) {
         }
         return after;
       });
+      if (state?.is === 'started' || state?.is === 'failed' || state?.is === 'limit') {
+        setNotHere((before) => {
+          const after = new Set(before);
+          for (const file of files) {
+            if (state.is === 'started') {
+              after.delete(file);
+            } else {
+              after.add(file);
+            }
+          }
+          return after;
+        });
+      }
     },
     [],
   );
@@ -219,6 +237,11 @@ export function useDownloads(props: DownloadsProps) {
   const started = all?.files.filter((file) => states.get(file)?.is === 'started').length ?? 0;
   return {
     stateOf: (file: string) => states.get(file),
+    /** Whether it must be downloaded again, or for the first time, as far as this page knows. */
+    isMissing: (file: string) => {
+      const is = states.get(file)?.is;
+      return is === 'waiting' || is === 'asking' || notHere.has(file);
+    },
     /** Whether one wasn't there any more, and isn't among these. */
     isGone: (shown: readonly string[]) =>
       [...states].some(

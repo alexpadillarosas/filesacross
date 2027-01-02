@@ -2,6 +2,7 @@ package com.filesacross.core.pages;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.Grants.TimeLeft;
+import com.filesacross.core.access.LinkTries;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.Lookups.PageOfPractice;
@@ -104,6 +105,7 @@ public class PublicPages {
    * @param phone as people write it
    * @param colour that the practice chose, or null
    * @param mostRecipients how many one form can name
+   * @param codesPerHour how many codes one email address can get
    */
   public record Shown(
       UUID page,
@@ -112,6 +114,7 @@ public class PublicPages {
       String phone,
       String colour,
       int mostRecipients,
+      int codesPerHour,
       TimeLeft time) {}
 
   /**
@@ -271,6 +274,96 @@ public class PublicPages {
         });
   }
 
+  /** A page on which a visitor changes something, as long as the transaction lasts. */
+  public final class OpenPage {
+    private final Connection connection;
+    private final Visit visit;
+    private final Caller.PageVisitor caller;
+    private boolean stays;
+
+    private OpenPage(Connection connection, Visit visit, Caller.PageVisitor caller) {
+      this.connection = connection;
+      this.visit = visit;
+      this.caller = caller;
+    }
+
+    /** Whether the gate allows it to somebody who confirmed the address on the form. */
+    public boolean allowsWhenConfirmed(Action action) {
+      return gate.decide(new Caller.PageVisitor(caller.page(), caller.practice(), true), action)
+          == Decision.ALLOWED;
+    }
+
+    /**
+     * From here on the visit is held, and it counts as doing something. When it ended meanwhile,
+     * everything is undone.
+     *
+     * <p>{@link #change} does it at the end. Work that holds something that comes after the visit
+     * does it before that.
+     */
+    public void stay() throws SQLException {
+      if (!stays && !PageVisits.stay(connection, visit.id(), clock.instant())) {
+        throw new NotOpenException();
+      }
+      stays = true;
+    }
+
+    /** Undoes everything. Whoever asked hears the same as for every page that can't be used. */
+    public RuntimeException close() {
+      return new NotOpenException();
+    }
+  }
+
+  /** So that nothing of the same transaction stays. */
+  private static final class NotOpenException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    NotOpenException() {
+      super("The page isn't open any more", null, false, false);
+    }
+  }
+
+  /** What changes something. */
+  @FunctionalInterface
+  public interface Change<T> {
+    T run(Connection connection, OpenPage page) throws SQLException;
+  }
+
+  /**
+   * As {@link #use}, for something that is stored. Either all of it is, or there is no answer. The
+   * page is held, so that whoever switches it off waits for what began before, and nothing begins
+   * afterwards. Many visitors can hold it at the same moment. Nobody holds the practice.
+   *
+   * @return nothing as above
+   */
+  public <T> Optional<T> change(Visit visit, String browser, Action action, Change<T> work) {
+    try {
+      return LimitedTime.run(
+          transactions,
+          visit.scope(),
+          "The public page",
+          connection -> {
+            var page = visit.caller().page();
+            LinkTries.shareText(connection, lockOf(page));
+            var usable = usable(connection, page);
+            if (usable.isEmpty()
+                || gate.decide(usable.get().caller(), action) != Decision.ALLOWED
+                || PageVisits.open(connection, page, browser, clock.instant()).isEmpty()) {
+              return Optional.empty();
+            }
+            var open = new OpenPage(connection, visit, usable.get().caller());
+            var done = work.run(connection, open);
+            open.stay();
+            return Optional.of(done);
+          });
+    } catch (NotOpenException _) {
+      return Optional.empty();
+    }
+  }
+
+  private static String lockOf(UUID page) {
+    return "filesacross public page " + page;
+  }
+
   /** A page that visitors can use at this moment, with what they see of it. */
   private record Usable(Caller.PageVisitor caller, String name, String phone, String colour) {}
 
@@ -321,6 +414,7 @@ public class PublicPages {
         usable.phone(),
         usable.colour(),
         SettingValues.count(connection, Setting.RECIPIENTS_PER_FORM),
+        SettingValues.count(connection, Setting.PAGE_CODES_PER_ADDRESS),
         new TimeLeft(
             untilEnd, untilWarning.isNegative() ? Duration.ZERO : untilWarning, visit.canStay()));
   }
@@ -388,11 +482,21 @@ public class PublicPages {
         });
   }
 
-  /** What visitors have open stops at its next use. Nobody waits for them. */
+  /**
+   * What visitors have open stops at its next use. What one of them changes at this moment is
+   * finished first, and whoever comes later waits for this, see {@link #change}. The practice is
+   * held only after that, so nobody waits for strangers.
+   */
   public PublicPageResult switchOff(PracticeScope own, SignedIn who, UUID practice, int version) {
-    return transactions.run(
+    return LimitedTime.run(
+        transactions,
         own,
+        "Switching a public page off",
         connection -> {
+          var before = page(connection);
+          if (before.isPresent()) {
+            LinkTries.holdText(connection, lockOf(before.get().id()));
+          }
           PracticeLock.hold(connection, clock, who, Action.SWITCH_PUBLIC_PAGE_OFF);
           var page = page(connection);
           if (page.isEmpty() || !page.get().isOn()) {

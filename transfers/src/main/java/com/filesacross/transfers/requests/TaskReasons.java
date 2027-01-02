@@ -103,7 +103,7 @@ final class TaskReasons {
     if (facts.status() != null && !facts.isAboutToLeave() && is(reason, facts)) {
       found.add(
           switch (reason) {
-            case REFUSED, CANNOT_UPLOAD -> Need.call(reason, facts.since());
+            case REFUSED, CANNOT_UPLOAD, NOT_COLLECTED -> Need.call(reason, facts.since());
             case LOCKED -> Need.call(reason, facts.lockedAt());
             case CHANGE_PROPOSED -> Need.call(reason, facts.heldSince());
             case ADDRESS_REPLACED, CONFIRMED_AGAIN ->
@@ -160,6 +160,7 @@ final class TaskReasons {
               && !isEmailReturned(facts)
               && !hasRunOut(facts);
       case RECORD_BLOCKED -> status == Status.RECEIVED && facts.blocked() > 0 && !facts.hasRecord();
+      case NOT_COLLECTED -> status == Status.NOT_COLLECTED;
       case FORM_RETURNED -> status == Status.WAITING_FOR_SIGNATURE && facts.isFormReturned();
       case FORM_ADDRESS -> status == Status.WAITING_FOR_SIGNATURE && facts.form().problem() != null;
       case FORM_LOCKED -> status == Status.WAITING_FOR_SIGNATURE && facts.form().isLocked();

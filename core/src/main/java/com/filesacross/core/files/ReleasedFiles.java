@@ -12,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -296,32 +297,95 @@ public class ReleasedFiles {
   /**
    * From now on the practice has these, and {@link RemovalWork} removes the originals later. They
    * are what {@link #ready} says in this transaction, and what was copied. Each gets its number, in
-   * the order in which their sender added them. Nothing deletes them after a time yet: the story
-   * with the confirmation (4.8) decides from when that counts, also for those that were released
-   * before it.
+   * the order in which their sender added them.
+   *
+   * @param end when they have been there for long enough. Nothing here acts on it: whoever calls
+   *     this warns first, and then calls {@link #remove}
    */
-  public static void release(Connection connection, List<Ready> files, Instant now)
+  public static void release(Connection connection, List<Ready> files, Instant now, Instant end)
       throws SQLException {
     var together = files.stream().map(Ready::id).toArray();
     for (var file : files) {
       try (var change =
           connection.prepareStatement(
               """
-              UPDATE core.incoming_file f SET state = 'PASSED', passed_at = ?, next_try = ?, number = (
-                SELECT count(*) FROM core.incoming_file o
-                WHERE o.id = ANY (?) AND (o.started_at, o.id) <= (f.started_at, f.id))
+              UPDATE core.incoming_file f SET state = 'PASSED', passed_at = ?, next_try = ?,
+                delete_at = ?, number = (SELECT count(*) FROM core.incoming_file o
+                  WHERE o.id = ANY (?) AND (o.started_at, o.id) <= (f.started_at, f.id))
               WHERE id = ? AND state = 'CLEARED' AND stored_name = ? AND etag = ? AND size = ?\
               """)) {
         change.setObject(1, now.atOffset(ZoneOffset.UTC));
         change.setObject(2, now.plus(RemovalWork.ORIGINAL_KEPT).atOffset(ZoneOffset.UTC));
-        change.setArray(3, connection.createArrayOf("uuid", together));
-        change.setObject(4, file.id());
-        change.setObject(5, file.storedName());
-        change.setString(6, file.tag());
-        change.setLong(7, file.size());
+        change.setObject(3, end.atOffset(ZoneOffset.UTC));
+        change.setArray(4, connection.createArrayOf("uuid", together));
+        change.setObject(5, file.id());
+        change.setObject(6, file.storedName());
+        change.setString(7, file.tag());
+        change.setLong(8, file.size());
         if (change.executeUpdate() != 1) {
           throw new IllegalStateException("A file isn't the one that was copied: " + file.id());
         }
+      }
+    }
+  }
+
+  /**
+   * One file that the practice has, without its name.
+   *
+   * @param isBlocked as in {@link Received}
+   * @param wasDownloaded whether somebody ever got a link to it
+   */
+  public record Held(UUID id, UUID subject, boolean isBlocked, boolean wasDownloaded) {}
+
+  /**
+   * All that the practice has of these subjects, in the order of their IDs. They stay as they are
+   * until the end of the transaction.
+   */
+  public static List<Held> holdAll(Connection connection, Collection<UUID> subjects)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT id, subject_id, virus_found_at IS NOT NULL, first_downloaded_at IS NOT NULL
+            FROM core.incoming_file WHERE subject_id = ANY (?) AND state = 'PASSED'
+            ORDER BY id FOR NO KEY UPDATE\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Held>();
+        while (answer.next()) {
+          found.add(
+              new Held(
+                  answer.getObject(1, UUID.class),
+                  answer.getObject(2, UUID.class),
+                  answer.getBoolean(3),
+                  answer.getBoolean(4)));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
+   * From the end of the transaction on, nobody of the practice gets these any more. {@link
+   * RemovalWork} then deletes every copy, and goes on until there is none. That can't be undone,
+   * and the trigger "check_incoming_file" empties their names at the same moment.
+   *
+   * @param files what {@link #holdAll} said in this transaction
+   */
+  public static void remove(Connection connection, List<Held> files, Instant now)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET state = 'REMOVING', removing_since = ?, next_try = ?
+            WHERE id = ANY (?) AND state = 'PASSED'\
+            """)) {
+      change.setObject(1, now.atOffset(ZoneOffset.UTC));
+      change.setObject(2, now.atOffset(ZoneOffset.UTC));
+      change.setArray(3, connection.createArrayOf("uuid", files.stream().map(Held::id).toArray()));
+      if (change.executeUpdate() != files.size()) {
+        throw new IllegalStateException("The practice doesn't have every file that should go");
       }
     }
   }

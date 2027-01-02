@@ -559,6 +559,8 @@ class RecordDownloadTest {
   @Test
   void theFileOfAnotherRequestIsNotFoundEvenInTheOwnPractice() {
     var file = receiveOne();
+    // The other one has files too, or nobody would even look for this one among them.
+    receive(other, Compared.MATCHED);
     var answer =
         postIn(session, path(practice, other.request(), file), Map.of("openedBy", admin.email()));
     assertRefused(answer, 404, "not-found");
@@ -1134,15 +1136,9 @@ class RecordDownloadTest {
         PracticeScope.of(practice.id()),
         connection -> {
           try {
-            var tell =
-                ArrivalNotices.class.getDeclaredMethod(
-                    "tell", Connection.class, UUID.class, UUID.class);
+            var tell = ArrivalNotices.class.getDeclaredMethod("tell", Connection.class, UUID.class);
             tell.setAccessible(true);
-            tell.invoke(
-                ClientProxy.unwrap(arrivals),
-                connection,
-                UUID.fromString(opened.request()),
-                delivery);
+            tell.invoke(ClientProxy.unwrap(arrivals), connection, delivery);
           } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(e);
           }

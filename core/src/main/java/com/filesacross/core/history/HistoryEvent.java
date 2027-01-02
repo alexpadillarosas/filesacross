@@ -427,6 +427,22 @@ public enum HistoryEvent {
    */
   ARRIVAL_EMAIL_NOT_DELIVERED,
   /**
+   * By the person: all received files of a request belong to the right person, so every copy was
+   * deleted. How many files is a detail, and how many more nobody could confirm, because a virus
+   * was found in them. Its subject is the request, as of the two below.
+   */
+  RECEIVED_FILES_CONFIRMED,
+  /**
+   * By the server: nobody confirmed files that were received together, and their time was over. How
+   * many, how many of those had a virus, and with which time they came, are details.
+   */
+  UNCONFIRMED_FILES_DELETED,
+  /**
+   * The email that warned the practice of that never arrived, or the files were deleted without the
+   * last one having left, because none could for too long.
+   */
+  DELETION_WARNING_NOT_DELIVERED,
+  /**
    * By somebody of the practice, until a day, which is a detail. So everybody can see who took a
    * call off the list of all. Whom to phone is the choice. Its subject is the request.
    */

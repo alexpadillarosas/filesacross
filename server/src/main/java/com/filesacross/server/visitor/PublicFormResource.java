@@ -98,7 +98,23 @@ public class PublicFormResource {
       String phone,
       String helper,
       TypedSignerRequest signer,
-      List<NamedOldPracticeRequest> oldPractices) {}
+      List<NamedOldPracticeRequest> oldPractices) {
+
+    PublicForms.Typed typed() {
+      return new PublicForms.Typed(
+          ProblemException.unlessPresent(form),
+          name,
+          dateOfBirth,
+          previousName,
+          email,
+          phone,
+          FormResource.who(helper, signer),
+          ProblemException.unlessPresent(oldPractices).stream()
+              .map(ProblemException::unlessPresent)
+              .map(one -> new PublicForms.TypedPractice(one.name(), one.suburb(), one.state()))
+              .toList());
+    }
+  }
 
   /**
    * What the form says, word for word, as for every other form.
@@ -147,7 +163,7 @@ public class PublicFormResource {
       String agreement,
       String ownSignature) {
 
-    private static PublicFormAnswer of(PublicForms.Answer.Ready ready) {
+    static PublicFormAnswer of(PublicForms.Answer.Ready ready) {
       var text = ready.text();
       return new PublicFormAnswer(
           ready.isUnder18(),
@@ -298,38 +314,27 @@ public class PublicFormResource {
               schema = @Schema(implementation = Problem.class)))
   public Response checkPublicForm(
       @PathParam("page") UUID page, @Context HttpServerRequest http, PublicFormRequest request) {
-    var sent = ProblemException.unlessPresent(request);
-    var typed =
-        new PublicForms.Typed(
-            ProblemException.unlessPresent(sent.form()),
-            sent.name(),
-            sent.dateOfBirth(),
-            sent.previousName(),
-            sent.email(),
-            sent.phone(),
-            FormResource.who(sent.helper(), sent.signer()),
-            ProblemException.unlessPresent(sent.oldPractices()).stream()
-                .map(ProblemException::unlessPresent)
-                .map(one -> new PublicForms.TypedPractice(one.name(), one.suburb(), one.state()))
-                .toList());
+    var typed = ProblemException.unlessPresent(request).typed();
     var answer =
         forms
             .check(visitor.visit(), visitor.token(), typed, VisitorAddress.of(http))
             .orElseThrow(() -> new ProblemException(ProblemCode.PAGE_NOT_AVAILABLE));
     return switch (answer) {
       case PublicForms.Answer.Ready ready -> Response.ok(PublicFormAnswer.of(ready)).build();
-      case PublicForms.Answer.Wrong(var wrong) -> {
-        var problem = ProblemCode.PUBLIC_FORM_WRONG;
-        yield Response.status(problem.status())
-            .type(Problem.MEDIA_TYPE)
-            .entity(
-                new PublicFormProblem(
-                    "about:blank",
-                    problem.status(),
-                    problem.code(),
-                    wrong.stream().map(WrongAnswer::of).toList()))
-            .build();
-      }
+      case PublicForms.Answer.Wrong(var wrong) -> wrong(wrong);
     };
+  }
+
+  static Response wrong(List<WrongPublicForm> wrong) {
+    var problem = ProblemCode.PUBLIC_FORM_WRONG;
+    return Response.status(problem.status())
+        .type(Problem.MEDIA_TYPE)
+        .entity(
+            new PublicFormProblem(
+                "about:blank",
+                problem.status(),
+                problem.code(),
+                wrong.stream().map(WrongAnswer::of).toList()))
+        .build();
   }
 }

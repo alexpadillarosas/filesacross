@@ -4,6 +4,7 @@ import { Link, type LinkProps } from 'react-router';
 import type { Task } from '../../api/needsYou';
 import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
+import { usePlaceText } from '../../shared/usePlaceText';
 import { useReasonText } from './useReasonText';
 
 interface TaskListProps {
@@ -35,6 +36,7 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
   const { task, today, areHidden, linkOf, onOpen } = props;
   const { t, i18n } = useTranslation();
   const { why } = useReasonText();
+  const placeText = usePlaceText();
   const about = useId();
   const { step, call, reference, patient, entry, reasons, urgent, appointment, signer } = task;
   const { callName, phone } = task;
@@ -89,7 +91,7 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
           <p key={`${need.reason} ${String(index)}`}>{why(need)}</p>
         ))}
         {oldPractice && (
-          <p className="wrap-anywhere text-soft">{t('directory.place', oldPractice)}</p>
+          <p className="wrap-anywhere text-soft">{placeText(oldPractice)}</p>
         )}
         {isToPatient && signer && callName && !areHidden && (
           <p className="wrap-anywhere">{t('needsYou.signedFor', { name: callName, patient })}</p>

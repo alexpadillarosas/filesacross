@@ -1253,6 +1253,22 @@ describe('the list in a narrow window', () => {
   });
 });
 
+describe('an Old Practice that a patient wrote', () => {
+  it('has its own island for each form, and nobody looks for it in the Directory', async () => {
+    const oldPractice = { id: 'typed', name: 'Old Quay Clinic', suburb: 'Geelong' };
+    const other = requestIn('fromWebsite', { id: 'two', pack: 'other', oldPractice });
+    answers[ON_MAP] = map('m1', rowOf(requestIn('fromWebsite')), rowOf(other));
+    await open('/map');
+    await press(document.getElementById('island-other_typed'));
+    expect(window.location.pathname).toBe('/map/old-practice/other_typed');
+    expect(title()).toBe('Old Quay Clinic');
+    expect(panel()?.textContent).toContain(words.directory.asWritten);
+    expect(panel()?.textContent).not.toContain(words.map.island.notFound);
+    expect(inPanel().getAllByRole('listitem')).toHaveLength(1);
+    expect(asked.some(({ what }) => what.includes('directory/entries'))).toBe(false);
+  });
+});
+
 describe('an island that', () => {
   const NOBODY = `GET ${P}/directory/entries/nobody`;
   const island = words.map.island;

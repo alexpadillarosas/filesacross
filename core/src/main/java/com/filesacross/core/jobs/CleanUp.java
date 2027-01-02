@@ -16,6 +16,7 @@ import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.pages.PageCodes;
 import com.filesacross.core.pages.PageSearches;
 import com.filesacross.core.pages.PageVisits;
 import com.filesacross.core.practices.PracticeLock;
@@ -29,6 +30,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -164,6 +166,20 @@ public class CleanUp {
     } catch (RuntimeException e) {
       LOG.errorf("Old counts of searches couldn't be removed: %s", ErrorSummary.of(e));
     }
+    var endOfCodes = clock.instant().plus(LONGEST_FOR_VISITS);
+    try {
+      int removed;
+      do {
+        removed =
+            LimitedTime.run(
+                transactions,
+                PracticeScope.NONE,
+                "Removing old counts",
+                connection -> PageCodes.deleteOldTries(connection, clock.instant()));
+      } while (removed == PageCodes.MOST_AT_ONCE && clock.instant().isBefore(endOfCodes));
+    } catch (RuntimeException e) {
+      LOG.errorf("Old counts of codes couldn't be removed: %s", ErrorSummary.of(e));
+    }
   }
 
   /**
@@ -193,6 +209,27 @@ public class CleanUp {
         LOG.errorf(
             "Old visits of practice %s couldn't be removed: %s", one.id(), ErrorSummary.of(e));
       }
+      removeCodes(one, part);
+    }
+  }
+
+  /** The same for the codes of those visits, and for what was confirmed with them. */
+  private void removeCodes(Lookups.Due one, Instant end) {
+    try {
+      int removed;
+      do {
+        removed =
+            LimitedTime.run(
+                transactions,
+                one.scope(),
+                "Removing old codes",
+                connection -> {
+                  checkMayRemove(connection);
+                  return PageCodes.deleteOld(connection, clock.instant());
+                });
+      } while (removed == PageCodes.MOST_AT_ONCE && clock.instant().isBefore(end));
+    } catch (RuntimeException e) {
+      LOG.errorf("Old codes of practice %s couldn't be removed: %s", one.id(), ErrorSummary.of(e));
     }
   }
 

@@ -334,6 +334,10 @@ class TaskReasonsTest {
     assertThat(given.reasons()).containsExactly(TaskReason.RECORD_ARRIVED, TaskReason.FILE_BLOCKED);
     given.hasRecord = false;
     assertThat(given.reasons()).containsExactly(TaskReason.RECORD_BLOCKED);
+    // Their time was over, and then there is no file any more.
+    given.status = Status.NOT_COLLECTED;
+    given.blocked = 0;
+    assertThat(given.reasons()).containsExactly(TaskReason.NOT_COLLECTED);
     given.status = Status.COMPLETE;
     assertThat(given.reasons()).isEmpty();
   }

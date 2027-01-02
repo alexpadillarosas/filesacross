@@ -252,6 +252,29 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
         ? t('history.laterFileDownloaded', { number: file, round })
         : t('history.fileDownloaded', { number: file });
     }
+    if (event === 'RECEIVED_FILES_CONFIRMED' && files) {
+      const all = t('history.rightPatient', { count: files, patient });
+      return entry.blocked ? `${all} ${t('history.blockedToo', { count: entry.blocked })}` : all;
+    }
+    if (event === 'UNCONFIRMED_FILES_DELETED' && files) {
+      const isBlocked = entry.blocked === files;
+      const all =
+        round && round > 1
+          ? t(isBlocked ? 'history.laterBlockedDeleted' : 'history.laterUnconfirmedDeleted', {
+              count: files,
+              round,
+            })
+          : t(isBlocked ? 'history.blockedDeleted' : 'history.unconfirmedDeleted', {
+              count: files,
+            });
+      return entry.blocked && !isBlocked
+        ? `${all} ${t('files.blockedOfThem', { count: entry.blocked })}`
+        : all;
+    }
+    const receipt = `history.receiptNotDelivered.${entry.receipt ?? ''}`;
+    if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {
+      return t(receipt as 'history.receiptNotDelivered.DELIVERY');
+    }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {
       return t(signed as 'history.signed.PATIENT.DRAWN', { device });

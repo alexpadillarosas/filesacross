@@ -375,6 +375,27 @@ public enum Action implements Gate.Rule {
   DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** That files are here. It waits for the end of a suspension until it is too old. */
   EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN),
+  /** By email, to confirm the address that stands on that form. */
+  ASK_FOR_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  ENTER_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** That form. Everything that it makes waits for the practice, and nothing is sent. */
+  SIGN_ON_PUBLIC_PAGE(Who.CONFIRMED_PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** Without a page that can be used, nobody can type it any more, so it ends. */
+  SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
+  /** That the practice has the form. It waits for the end of a suspension. */
+  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN),
+  /**
+   * That all received files belong to the right person. Then every copy is deleted for good. As
+   * with downloading, never the Super Admin, in no mode.
+   */
+  CONFIRM_FILES(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * Received files that nobody confirmed in time, and the warnings before. Not while the practice
+   * is suspended, because then nobody of it can do anything about it, and the time stands still.
+   */
+  END_UNCONFIRMED_RECORDS(Who.WORKER, Work.OPEN),
+  /** These warnings, and the receipts after a confirmation. They wait as the one above. */
+  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN),
   /** Puts off a call about something open, for everybody of the practice. It sends nothing. */
   CHOOSE_CALL_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** That somebody told a private person on the phone what no email could. */
@@ -414,6 +435,8 @@ public enum Action implements Gate.Rule {
     CONFIRMED_LINK_HOLDER,
     /** A visitor with the public page of a practice open, and nothing else. */
     PAGE_VISITOR,
+    /** That one, after the right code for the address on the form that it is about. */
+    CONFIRMED_PAGE_VISITOR,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER

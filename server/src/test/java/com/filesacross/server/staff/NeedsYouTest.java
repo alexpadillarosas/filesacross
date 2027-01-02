@@ -406,6 +406,20 @@ class NeedsYouTest {
     assertThat(seen.ids(all.one())).isEmpty();
   }
 
+  /** Nobody can confirm a blocked file, so its time is over one day, and that is another reason. */
+  @Test
+  void filesThatNobodyConfirmedAreANewCall() {
+    ways.begin();
+    var which = all.opened();
+    ways.receive(which, "record.pdf");
+    ways.block(which, 1);
+    assertThat(reasonsOf(which)).containsExactly("RECORD_BLOCKED");
+    ways.letFilesEnd(which);
+    assertThat(reasonsOf(which)).containsExactly("NOT_COLLECTED");
+    all.close(which);
+    assertThat(reasonsOf(which)).isEmpty();
+  }
+
   /**
    * Somebody phoned already, so the next step is the one of the second person. It is about what
    * went out before, so a practice that may send nothing new can do it too.
@@ -1135,7 +1149,8 @@ class NeedsYouTest {
                                 var real =
                                     ((java.sql.PreparedStatement) made)
                                         .unwrap(org.postgresql.PGStatement.class)
-                                        .toString();
+                                        .toString()
+                                        .replaceAll("unnest\\((\\('\\{[^']*\\}'\\)|'\\{[^']*\\}')\\)", "unnest(($1)::uuid[])");
                                 var start = System.nanoTime();
                                 try (var plain = connection.createStatement();
                                     var lines =

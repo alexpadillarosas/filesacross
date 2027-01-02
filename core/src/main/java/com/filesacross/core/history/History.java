@@ -269,6 +269,71 @@ public class History {
   }
 
   /**
+   * Who did something last, and when.
+   *
+   * @param actorName as it is now, also of somebody who left. Null when there is none
+   */
+  public record Done(Instant at, String actorName) {}
+
+  /** The last entry of this kind, or nothing when there is none. */
+  public static Optional<Done> newest(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.happened_at, p.name FROM core.history h
+              LEFT JOIN core.person p ON p.id = h.actor_id
+            WHERE h.subject_id = ? AND h.type = ? ORDER BY h.happened_at DESC, h.id DESC LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Done(
+                    answer.getObject(1, OffsetDateTime.class).toInstant(), answer.getString(2)))
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Files that came together and ended.
+   *
+   * @param round with which time they came
+   * @param files how many
+   * @param blocked how many of those nobody could open, because of a virus
+   */
+  public record EndedFiles(Instant at, int round, int files, int blocked) {}
+
+  /** What every entry of this kind says, the newest first. Only for one that has all of this. */
+  public static List<EndedFiles> endedFiles(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at, (details ->> 'ROUND')::integer, (details ->> 'FILES')::integer,
+              (details ->> 'NUMBER')::integer
+            FROM core.history WHERE subject_id = ? AND type = ? ORDER BY happened_at DESC, id DESC\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<EndedFiles>();
+        while (answer.next()) {
+          found.add(
+              new EndedFiles(
+                  answer.getObject(1, OffsetDateTime.class).toInstant(),
+                  answer.getInt(2),
+                  answer.getInt(3),
+                  answer.getInt(4)));
+        }
+        return found;
+      }
+    }
+  }
+
+  /**
    * What entries are about.
    *
    * @param whole what the subject is a part of

@@ -154,6 +154,9 @@ class ChangeKindsTest {
               "RECEIPT_NOT_DELIVERED",
               "FILE_DOWNLOADED",
               "ARRIVAL_EMAIL_NOT_DELIVERED",
+              "RECEIVED_FILES_CONFIRMED",
+              "UNCONFIRMED_FILES_DELETED",
+              "DELETION_WARNING_NOT_DELIVERED",
               "CALL_AGAIN_CHOSEN",
               "PATIENT_TOLD"));
 

@@ -9,6 +9,7 @@ import { forgetNotes } from './features/requests/keptNote';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { longDate } from './shared/dates';
+import { isolated } from './shared/isolated';
 import { PRIMEREACT } from './shared/primereact';
 import {
   answersIn,
@@ -98,6 +99,9 @@ const end = async (kind: 'withdraw' | 'close') => {
     await fill(words.stop.reason, 'NOT_NEEDED');
   }
   await press(words.stop[`${kind}Now`]);
+};
+const rightWords = {
+  yes: words.right.yes_other.replace('{{patient}}', isolated(requestIn('toConfirm').patient)),
 };
 const patientCheck = {
   ...{ version: 5, state: 'RECORDED', kind: 'MATCHED', by: 'Robin' },
@@ -215,6 +219,14 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/files/{file}/download': {
     ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
     answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
+  },
+  'POST requests/{request}/right-patient': {
+    ...LONG,
+    in: 'toConfirm',
+    press: async () => {
+      await press(rightWords.yes);
+      await press(words.right.now);
+    },
   },
   'POST requests/{request}/notes': {
     ...LONG,
@@ -445,10 +457,11 @@ describe('everything that can be pressed or filled in', () => {
     'a All requests /requests',
     'a Back to Home /',
   ];
-  const ONLY_HERE = [
-    'button Close',
-    'a Open its own page /requests/one',
-    'a All open Requests to Harbour Medical /map/old-practice/harbour',
+  const onlyHere = (now: Situation) => [
+    ...['button Close', 'a Open its own page /requests/one'],
+    now === 'fromWebsite'
+      ? 'a All open Requests to Old Wharf Clinic /map/old-practice/pack_typed'
+      : 'a All open Requests to Harbour Medical /map/old-practice/harbour',
   ];
 
   it.each(
@@ -456,15 +469,18 @@ describe('everything that can be pressed or filled in', () => {
       (['PRACTICE_ADMIN', 'STAFF'] as const).map((role) => [now, role] as const),
     ),
   )('is the same when it is %s, for %s', async (now, role) => {
+    const isToCheck = () => document.body.textContent.includes(words.requests.fromWebsite);
     await open(PAGE, now, role);
     const onPage = controls('main');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     await open(PANEL, now, role);
     const inPanel = controls('[data-panel]');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     for (const all of [onPage, inPanel]) {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }
     expect(onPage.slice(-4)).toEqual(ONLY_THERE);
-    expect(inPanel.slice(0, 3)).toEqual(ONLY_HERE);
+    expect(inPanel.slice(0, 3)).toEqual(onlyHere(now));
     expect(inPanel.slice(3)).toEqual(onPage.slice(0, -4));
     expect(onPage.length).toBeGreaterThan(5);
   });
@@ -531,7 +547,7 @@ describe('while names are hidden', () => {
   /** Everything that somebody can do there without seeing whose it is. */
   const WITHOUT_NAMES: Record<Situation, string[]> = {
     toSign: [TO_FORM, ...DEVICES, ...ENDS],
-    fromWebsite: [TO_FORM, ...ENDS],
+    fromWebsite: [TO_FORM],
     toSend: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     notChecked: [
       ...[TO_FORM, 'button Go to the check of the patient', 'button Go to the check of who signed'],
@@ -549,6 +565,7 @@ describe('while names are hidden', () => {
     toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
+    toConfirm: [TO_FORM],
     notCollected: [TO_FORM, ...ENDS],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],

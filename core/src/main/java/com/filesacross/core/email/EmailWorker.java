@@ -85,7 +85,11 @@ public class EmailWorker {
           Template.SENDING_RECEIPT,
           Template.SENDING_RECEIPT_INCOMPLETE,
           Template.CHECK_DELAYED_FOR_PRACTICE,
-          Template.RECORD_ARRIVED);
+          Template.RECORD_ARRIVED,
+          Template.PAGE_FORM_SIGNED,
+          Template.DELIVERY_RECEIPT,
+          Template.DELIVERY_RECEIPT_COPY,
+          Template.FILES_DELETED_SOON);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -301,7 +305,8 @@ public class EmailWorker {
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
-          switch (validity == Validity.WAIT && email.code() != null ? Validity.NO : validity) {
+          var isCode = email.code() != null || template == Template.PAGE_CODE;
+          switch (validity == Validity.WAIT && isCode ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }
@@ -321,6 +326,10 @@ public class EmailWorker {
             return Optional.empty();
           }
         }
+        var words =
+            email == null
+                ? Optional.<Letter>empty()
+                : moduleOf(template).wordsNow(connection, email);
         take(connection, due.id(), tries, now.plus(CLAIM));
         return Optional.of(
             new Claimed(
@@ -331,8 +340,8 @@ public class EmailWorker {
                 template.audience() == Audience.REPLY_INBOX
                     ? Identities.inboxForNotices(connection).orElse(null)
                     : answer.getString(2),
-                answer.getString(3),
-                answer.getString(4),
+                words.isPresent() ? words.get().subject() : answer.getString(3),
+                words.isPresent() ? words.get().body() : answer.getString(4),
                 closed == null ? null : new ClosedSecret(due.id(), closed),
                 email,
                 isLinkMade ? new Link(grant, answer.getInt(12)) : null,

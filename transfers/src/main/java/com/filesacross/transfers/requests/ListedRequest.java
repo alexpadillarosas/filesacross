@@ -9,6 +9,7 @@ import java.util.UUID;
 /**
  * One Request in short form.
  *
+ * @param pack what one signature is for, which can hold more Requests
  * @param patient only the name
  * @param namedAs the entry that the Signed Form names, when it was merged with that of the Old
  *     Practice afterwards, or null

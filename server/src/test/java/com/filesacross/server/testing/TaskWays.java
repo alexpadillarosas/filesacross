@@ -20,13 +20,13 @@ import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.testing.RemindedRequests.Sent;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.PatientCalls;
 import com.filesacross.transfers.requests.PatientMessage;
 import com.filesacross.transfers.requests.ReleaseWork;
-import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.TaskReason;
 import io.restassured.response.Response;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -75,6 +75,8 @@ public class TaskWays {
   private final TestSender sender;
   private final TestRecords records;
   private final ReleaseWork releases;
+  private final CleanUp cleanUp;
+  private final EmailWorker emails;
   private final PatientCalls patientCalls;
   private final Transactions transactions;
   private final Outbox outbox;
@@ -94,6 +96,8 @@ public class TaskWays {
       TestSender sender,
       TestRecords records,
       ReleaseWork releases,
+      CleanUp cleanUp,
+      EmailWorker emails,
       PatientCalls patientCalls,
       Transactions transactions,
       Outbox outbox,
@@ -111,6 +115,8 @@ public class TaskWays {
     this.sender = sender;
     this.records = records;
     this.releases = releases;
+    this.cleanUp = cleanUp;
+    this.emails = emails;
     this.patientCalls = patientCalls;
     this.transactions = transactions;
     this.outbox = outbox;
@@ -221,8 +227,19 @@ public class TaskWays {
         var which = all.opened();
         receive(which, "record.pdf");
         block(which, 1);
-        // As below.
-        yield waiting(which, () -> all.move(which, Status.COMPLETE));
+        // Nobody can confirm them, so only their time ends it. That is a reason of its own.
+        yield waiting(
+            which,
+            () -> {
+              letFilesEnd(which);
+              all.close(which);
+            });
+      }
+      case NOT_COLLECTED -> {
+        var which = all.opened();
+        receive(which, "record.pdf");
+        letFilesEnd(which);
+        yield waiting(which, () -> all.close(which));
       }
       case TELL_PATIENT -> {
         var which = all.opened();
@@ -243,15 +260,14 @@ public class TaskWays {
       case FILE_OF_SEVERAL -> ofFile(RefusedWhy.SEVERAL_PEOPLE);
       case RECORD_ARRIVED -> {
         var which = all.opened();
-        receive(which, "record.pdf");
-        // No button of this release says yet that the files are the right ones.
-        yield waiting(which, () -> all.move(which, Status.COMPLETE));
+        var files = receive(which, "record.pdf");
+        yield waiting(which, () -> confirmFiles(which, files));
       }
       case FILE_BLOCKED -> {
         var which = all.opened();
-        receive(which, "record.pdf", "letter.pdf");
+        var files = receive(which, "record.pdf", "letter.pdf");
         block(which, 1);
-        yield waiting(which, () -> all.move(which, Status.COMPLETE));
+        yield waiting(which, () -> confirmFiles(which, files));
       }
       case LINK_ENDS -> {
         var which = all.opened();
@@ -381,15 +397,19 @@ public class TaskWays {
         .post("/code", Map.of("token", which.link().token(), "codesSent", codesSent(which)))
         .then()
         .statusCode(200);
-    var body = Map.<String, Object>of("token", which.link().token(), "code", "000000", "remember", false);
+    var body =
+        Map.<String, Object>of("token", which.link().token(), "code", "000000", "remember", false);
+    var said = new ArrayList<String>();
     for (var time = 0; time < 20; time++) {
       // Five from one network would only block that network.
       var network = helper.otherAddress();
       // The first answer only gives it the cookie that tells it from others.
       var cookies = enter(which, network, Map.of(), body).getCookies();
-      enter(which, network, cookies, body);
+      var answer = enter(which, network, cookies, body);
+      assertThat(answer.statusCode()).as("%s: %s", time, answer.asString()).isIn(409, 422, 429);
+      said.add(answer.asString());
     }
-    assertThat(all.page(which).getString("sent.lockedAt")).isNotNull();
+    assertThat(all.page(which).getString("sent.lockedAt")).as("%s", said).isNotNull();
   }
 
   private static Response enter(
@@ -527,12 +547,62 @@ public class TaskWays {
   }
 
   /** What was asked for arrives, and it is about the right person. */
-  public void receive(Sent which, String... names) {
+  public List<String> receive(Sent which, String... names) {
     var files = Stream.of(names).map(name -> sender.upload(which.link(), name)).toList();
     ok(TestSender.send(which.link(), files.toArray(String[]::new)));
     files.forEach(file -> sender.check(file, Compared.MATCHED));
     releases.runDue();
     assertThat(all.statusOf(which)).isEqualTo("RECEIVED");
+    return files;
+  }
+
+  /** Somebody downloads each one that isn't blocked, and then says that they are the right ones. */
+  public void confirmFiles(Sent which, List<String> files) {
+    var staff = practices.person(which.practice(), "STAFF");
+    var blocked =
+        helper.asAdministrator(
+            "SELECT id FROM core.incoming_file WHERE virus_found_at IS NOT NULL AND id::text = ANY ('{%s}')"
+                .formatted(String.join(",", files)));
+    for (var file : files) {
+      if (!blocked.contains(file)) {
+        post(
+            which.practice(),
+            staff,
+            "requests/%s/files/%s/download".formatted(which.request(), file),
+            Map.of("openedBy", staff.email()));
+      }
+    }
+    var newest =
+        all.ask(
+            "SELECT subject_id FROM core.incoming_file WHERE id = '%s'"
+                .formatted(files.getFirst()));
+    post(
+        which.practice(),
+        staff,
+        "requests/%s/right-patient".formatted(which.request()),
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "newest",
+            newest,
+            "files",
+            files,
+            "blocked",
+            blocked,
+            "confirmed",
+            true));
+    assertThat(all.statusOf(which)).isEqualTo("COMPLETE");
+  }
+
+  /** The practice is warned, nobody confirms anything, and then the files are deleted. */
+  public void letFilesEnd(Sent which) {
+    for (var days = 0; days < 40 && !all.statusOf(which).equals("NOT_COLLECTED"); days++) {
+      clock.forward(Duration.ofDays(1));
+      helper.asAdministrator("UPDATE core.job SET due_at = '-infinity' WHERE type = 'CLEAN_UP'");
+      cleanUp.runDue();
+      emails.sendDue();
+    }
+    assertThat(all.statusOf(which)).isEqualTo("NOT_COLLECTED");
   }
 
   /** A virus is found in so many of its files that had none. */

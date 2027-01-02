@@ -1902,9 +1902,9 @@ describe('a day for a reminder', () => {
 });
 
 describe('after the practice received what was sent', () => {
-  const yes = (leftOut: string[] = []) =>
+  const yes = (leftOut: string[] = [], files = ['one']) =>
     Response.json({
-      ...{ released: true, at: '2026-12-24T01:20:00Z', files: ['one'], leftOut },
+      ...{ released: true, at: '2026-12-24T01:20:00Z', files, leftOut },
       address: 'records@possum.example',
     });
 
@@ -1922,6 +1922,16 @@ describe('after the practice received what was sent', () => {
     expect(document.title).not.toContain('Sent');
     // Loaded again, it says the same.
     expect(here()).toBe(`/upload#open=${ONE}`);
+  });
+
+  it('says the same when the practice has confirmed them and none is kept any more', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes([], []);
+    await visit(`/upload#open=${ONE}`);
+    expect(heading()).toBe('Sent. No USB, no post office.');
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|Left out|0 files|deleted/);
   });
 
   it('also says what is missing, without a name', async () => {

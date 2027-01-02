@@ -73,6 +73,9 @@ public enum RequestEvent {
   RECEIPT_NOT_DELIVERED,
   FILE_DOWNLOADED,
   ARRIVAL_EMAIL_NOT_DELIVERED,
+  RECEIVED_FILES_CONFIRMED,
+  UNCONFIRMED_FILES_DELETED,
+  DELETION_WARNING_NOT_DELIVERED,
   CALL_AGAIN_CHOSEN,
   PATIENT_TOLD;
 
@@ -143,6 +146,9 @@ public enum RequestEvent {
           RECEIPT_NOT_DELIVERED,
           FILE_DOWNLOADED,
           ARRIVAL_EMAIL_NOT_DELIVERED,
+          RECEIVED_FILES_CONFIRMED,
+          UNCONFIRMED_FILES_DELETED,
+          DELETION_WARNING_NOT_DELIVERED,
           CALL_AGAIN_CHOSEN,
           PATIENT_TOLD ->
           false;
@@ -159,7 +165,9 @@ public enum RequestEvent {
           FILES_CONFIRMED,
           FILE_NOT_THEIRS,
           SENT_FILE_REMOVED,
-          FILES_RECEIVED ->
+          FILES_RECEIVED,
+          RECEIVED_FILES_CONFIRMED,
+          UNCONFIRMED_FILES_DELETED ->
           true;
       default -> false;
     };

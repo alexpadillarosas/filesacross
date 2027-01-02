@@ -13,6 +13,7 @@ import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
 import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
@@ -261,7 +262,15 @@ public class Requests {
               sent(connection, request, now),
               one.status() == Status.BEING_CHECKED ? checked(connection, request, now) : null,
               one.status() == Status.RECEIVED ? received(connection, request) : null,
-              RecordDownloads.rounds(connection, request),
+              RecordDownloads.rounds(connection, request, clock.instant()),
+              one.status() == Status.COMPLETE
+                  ? History.newest(connection, request, HistoryEvent.RECEIVED_FILES_CONFIRMED)
+                      .map(entry -> new OpenedRequest.Confirmed(entry.at(), entry.actorName()))
+                      .orElse(null)
+                  : null,
+              one.status() == Status.COMPLETE
+                  ? List.of()
+                  : History.endedFiles(connection, request, HistoryEvent.UNCONFIRMED_FILES_DELETED),
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -383,13 +392,14 @@ public class Requests {
   /** Only how many. {@link RecordDownloads#rounds} has the files themselves. */
   private static OpenedRequest.Received received(Connection connection, UUID request)
       throws SQLException {
-    var released = ReleaseRows.released(connection, request);
-    return released.isEmpty()
-        ? null
-        : new OpenedRequest.Received(
-            released.get().at(),
-            ReleasedFiles.of(connection, released.get().delivery()).size(),
-            countOf(released.get().leftOut()));
+    for (var round : ReleaseRows.rounds(connection, request)) {
+      var files = ReleasedFiles.of(connection, round.delivery());
+      // One whose files were deleted is over, also when it is the newest: each has its own time.
+      if (!files.isEmpty()) {
+        return new OpenedRequest.Received(round.at(), files.size(), countOf(round.leftOut()));
+      }
+    }
+    return null;
   }
 
   /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */

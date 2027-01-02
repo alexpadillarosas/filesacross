@@ -24,6 +24,8 @@ public enum TaskReason {
   NOT_OPENED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   /** Every file that came was blocked, so there is nothing to open. */
   RECORD_BLOCKED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
+  /** They were deleted, because nobody confirmed them in time. */
+  NOT_COLLECTED(TaskStep.PHONE_OLD_PRACTICE, Action.CHOOSE_CALL_AGAIN),
   /** A call to the Patient, or to whoever signed. One for each {@link PatientMessage}. */
   TELL_PATIENT(TaskStep.PHONE_PATIENT, Action.END_PATIENT_CALL),
   // About the form, and so about every Request of it.

@@ -52,6 +52,7 @@ public class AccessFilter {
           Action.PAUSE_REMINDERS,
           Action.EXTEND_LINK,
           Action.DOWNLOAD_RECORD,
+          Action.CONFIRM_FILES,
           Action.CHOOSE_CALL_AGAIN,
           Action.END_PATIENT_CALL);
 

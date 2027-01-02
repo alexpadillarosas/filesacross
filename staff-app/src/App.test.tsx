@@ -6946,6 +6946,7 @@ describe('the Requests', () => {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    ended: [],
     refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
@@ -7586,13 +7587,14 @@ describe('the Requests', () => {
     expect(Object.keys(words.signing.stage).toSorted()).toEqual(
       known('Stage')?.filter((one) => one !== 'NOT_OPEN'),
     );
-    // No code is for a form that is emailed.
-    const withCode = known('SigningDevice')?.filter((one) => one !== 'EMAIL');
+    // No code of the practice is for a form that is emailed, or on the public page.
+    const withCode = known('SigningDevice')?.filter(
+      (one) => one !== 'EMAIL' && one !== 'PUBLIC_PAGE',
+    );
     expect(Object.keys(words.signing.show).toSorted()).toEqual(withCode);
     expect(Object.keys(words.signing.scan).toSorted()).toEqual(withCode);
-    expect(Object.keys(words.signing.device).filter((one) => one !== 'OTHER')).toEqual(
-      known('SigningDevice')?.toReversed(),
-    );
+    const devices = Object.keys(words.signing.device).filter((one) => one !== 'OTHER');
+    expect(devices.toSorted()).toEqual(known('SigningDevice'));
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
     expect(Object.keys(words.stop.choice).toSorted()).toEqual(known('CloseChoice'));

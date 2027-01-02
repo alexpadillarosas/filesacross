@@ -328,11 +328,12 @@ final class RequestRows {
         (SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
         %s, r.sent_mark, %s, %s, %s, %s,
         again.until, again.reasons, later.until, later.reasons,
-        r.send_by, %s, %s
+        r.send_by, %s, %s, t.id, t.name, t.suburb
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
         LEFT JOIN transfers.call_again again
           ON (again.request_id, again.about) = (r.id, 'OLD_PRACTICE')
         LEFT JOIN transfers.call_again later ON (later.request_id, later.about) = (r.id, 'PATIENT')
+        LEFT JOIN transfers.typed_recipient t ON (t.pack_id, t.id) = (r.pack_id, r.typed_id)
         CROSS JOIN (SELECT ?::timestamptz AS moment) given
       """
           .formatted(
@@ -493,13 +494,21 @@ final class RequestRows {
   }
 
   /**
+   * @param entry or null, when its Patient only wrote which Old Practice it is
+   * @param typed that one, or null
    * @param namedAs the entry that its form names, when that is another one, or null
    * @param unsigned its form when that waits for a signature, or null
    * @param asked itself when it perhaps waits for a call to its Old Practice, or null
    * @param make with all four, which are read apart
    */
   private record Row(
-      UUID entry, UUID namedAs, UUID unsigned, Place place, Meanwhile.Asked asked, Make make) {}
+      UUID entry,
+      DirectoryEntry typed,
+      UUID namedAs,
+      UUID unsigned,
+      Place place,
+      Meanwhile.Asked asked,
+      Make make) {}
 
   /** What is read apart, for many at once. */
   @FunctionalInterface
@@ -568,6 +577,7 @@ final class RequestRows {
         rows.add(
             new Row(
                 answer.getObject(4, UUID.class),
+                PackRows.typed(answer, 40),
                 answer.getObject(17, UUID.class),
                 status == Status.WAITING_FOR_SIGNATURE ? pack : null,
                 new Place(day, isComing ? appointment : null, isOpen ? createdAt : since, id),
@@ -719,7 +729,7 @@ final class RequestRows {
         .map(row ->
             row.make()
                 .of(
-                    entries.get(row.entry()),
+                    row.entry() == null ? row.typed() : entries.get(row.entry()),
                     entries.get(row.namedAs()),
                     row.unsigned() == null
                         ? FormNews.NONE
@@ -746,29 +756,55 @@ final class RequestRows {
     }
   }
 
+  /** Whether the practice must still check one of this pack that came from its public page. */
+  static boolean isAnyFromWebsite(Connection connection, UUID pack) throws SQLException {
+    return isFromWebsite(connection, "pack_id", pack);
+  }
+
+  /** The same for one Request. Nothing of it can be sent before that. */
+  static boolean isFromWebsite(Connection connection, UUID request) throws SQLException {
+    return isFromWebsite(connection, "id", request);
+  }
+
+  private static boolean isFromWebsite(Connection connection, String column, UUID id)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            "SELECT FROM transfers.request WHERE %s = ? AND status = 'NEW_FROM_WEBSITE' LIMIT 1"
+                .formatted(column))) {
+      question.setObject(1, id);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   /**
    * As above, but it isn't for ever: {@link RequestLifecycle#moveTo} can give it another one. That
    * holds the practice, so it stays the same for whoever does so too, and it never moves once it
-   * was sent.
+   * was sent. Nothing for one whose Patient only wrote which Old Practice it is, which is never
+   * sent.
    */
   static Optional<UUID> entryOf(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT entry_id FROM transfers.request WHERE id = ?")) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
-        return answer.next() ? Optional.of(answer.getObject(1, UUID.class)) : Optional.empty();
+        return answer.next()
+            ? Optional.ofNullable(answer.getObject(1, UUID.class))
+            : Optional.empty();
       }
     }
   }
 
   /**
    * The entry that its Signed Form names. It is another one than above when that was merged after
-   * the signature.
+   * the signature, and that of the written words when its Patient didn't choose one.
    *
    * @param request one of this practice
    */
   static UUID entryOnForm(Connection connection, UUID request) throws SQLException {
-    return UUID.fromString(textOf(connection, request, "coalesce(named_as, entry_id)"));
+    return UUID.fromString(textOf(connection, request, "coalesce(named_as, typed_id, entry_id)"));
   }
 
   /**

@@ -12,13 +12,16 @@ const PAGE = '0190c1a0-0000-7000-8000-0000000000a1';
 const VISIT = '0190c1a0-0000-7000-8000-0000000000b1';
 const SAYS = {
   ...{ page: PAGE, visit: VISIT, name: 'Red Gum Clinic', phone: '(02) 5550 1234' },
-  ...{ colour: OUR_COLOUR, mostOldPractices: 3 },
+  ...{ colour: OUR_COLOUR, mostOldPractices: 3, codesPerHour: 3 },
   ...{ secondsLeft: 600, secondsUntilWarning: 540, canStay: true },
 };
 const OPEN = 'POST public-pages/open';
 const STAY = `POST public-pages/${PAGE}/continue`;
 const SEARCH = `POST public-pages/${PAGE}/search`;
 const CHECK = `POST public-pages/${PAGE}/form`;
+const ASK = `POST public-pages/${PAGE}/codes`;
+const ENTER = `POST public-pages/${PAGE}/codes/enter`;
+const SIGN = `POST public-pages/${PAGE}/signature`;
 const problem =
   (status: number, code: string, more: object = {}) =>
   () =>
@@ -206,8 +209,10 @@ describe('the form on the public page', () => {
     expect(text()).toContain('The old practice may charge a fee for the copy.');
     expect(text()).toContain('FilesAcross never asks you for money.');
     expect(text()).toContain('Please phone Red Gum Clinic on (02) 5550 1234.');
-    expect(text()).toContain("You can't finish this form yet.");
+    expect(text()).not.toContain("You can't finish this form yet.");
     expect(text()).not.toContain('under 18');
+    await press('Next');
+    expect(heading()).toBe('Your email address');
   });
 
   /** OTHER and CHILD. */
@@ -1050,5 +1055,203 @@ describe('what somebody typed on the public page', () => {
     expect(search().value).toBe('hill');
     await goBack();
     expect(box('Your email address').value).toBe('ada@patient.example');
+  });
+});
+
+describe('the signature on the public page', () => {
+  const YES = 'Yes';
+  const ASKED = { minutes: 10, codesPerHour: 3 };
+  const done = () => new Response(null, { status: 204 });
+  const clear = () => screen.getByRole('button', { name: 'Clear everything' });
+  const name = () => box('Your full name, as it is on this form');
+
+  beforeEach(() => {
+    answers[CHECK] = json({ ...FORM, question: 'Is this right?', yes: YES });
+    answers[ASK] = json(ASKED);
+    answers[ENTER] = done;
+    answers[SIGN] = done;
+  });
+
+  async function toAddress() {
+    await toWhole();
+    await press('Next');
+  }
+  async function toCode() {
+    await toAddress();
+    await press('Send me a code');
+  }
+  async function enter(code = '123456') {
+    type('6-digit code', code);
+    await press('Confirm my address');
+  }
+  async function toSignature() {
+    await toCode();
+    await enter();
+    await press(YES);
+    fireEvent.click(screen.getByRole('radio', { name: 'Type my name' }));
+    fireEvent.change(name(), { target: { value: ME } });
+    fireEvent.click(screen.getByRole('checkbox'));
+  }
+
+  /** SIGNED. */
+  it('comes after the code, and then nothing of the form is left', async () => {
+    await toAddress();
+    expect(heading()).toBe('Your email address');
+    expect(text()).toContain('ada@patient.example');
+    expect(text()).toContain('One address can get 3 codes an hour.');
+    await press('Send me a code');
+    expect(heading()).toBe('Type the code from the email');
+    expect(text()).toContain('The code works for 10 minutes.');
+    await enter('123 456');
+    expect(heading()).toBe('Is this right?');
+    await press(YES);
+    expect(heading()).toBe('Your signature');
+    fireEvent.click(screen.getByRole('radio', { name: 'Type my name' }));
+    fireEvent.change(name(), { target: { value: ME } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    await press('Sign');
+    const { form } = sent(CHECK)[0] as { form: string };
+    const email = 'ada@patient.example';
+    expect(sent(ASK)).toEqual([{ form, email }]);
+    expect(sent(ENTER)).toEqual([{ form, email, code: '123456' }]);
+    expect(sent(SIGN)).toEqual([
+      {
+        ...{ details: sent(CHECK)[0], fingerprint: 'ab12', confirmed: true },
+        ...{ method: 'TYPED', typedName: ME, ticked: true },
+      },
+    ]);
+    expect(heading()).toBe('Thank you. Red Gum Clinic will check your details.');
+    expect(text()).toContain('Nothing has been sent to your old practice yet.');
+    expect(text()).not.toContain(ME);
+    await goBack();
+    expect(text()).not.toContain(ME);
+  });
+
+  /** WRONG_CODE and BLOCKED. */
+  it('needs the right code', async () => {
+    await toCode();
+    await enter('12345');
+    expect(sent(ENTER)).toEqual([]);
+    answers[ENTER] = problem(422, 'wrong-code');
+    await enter();
+    expect(text()).toContain("That code isn't right, or it has expired.");
+    answers[ENTER] = problem(429, 'page-code-blocked', { minutes: 42 });
+    await enter();
+    expect(text()).toContain('Try again in 42 minutes, or phone the practice on (02) 5550 1234.');
+    expect(heading()).toBe('Type the code from the email');
+  });
+
+  it('says so when no code can be sent, and keeps the code box for an earlier one', async () => {
+    await toCode();
+    answers[ASK] = problem(429, 'page-codes-limit');
+    await press('Send another code');
+    expect(text()).toContain("We can't send a code at the moment.");
+    answers[ASK] = json(ASKED);
+    await press('Send another code');
+    expect(text()).toContain('another code is on its way');
+    await enter();
+    expect(heading()).toBe('Is this right?');
+  });
+
+  it('leads back to a code that is on its way', async () => {
+    await toCode();
+    await goBack();
+    expect(heading()).toBe('Your email address');
+    await press('I already have a code');
+    expect(heading()).toBe('Type the code from the email');
+    expect(sent(ASK)).toHaveLength(1);
+  });
+
+  it('keeps a code that was asked for before somebody moved on', async () => {
+    await toAddress();
+    const come = held(ASK);
+    await press('Send me a code');
+    await goBack();
+    expect(heading()).toBe('Please check your form');
+    await come(Response.json(ASKED));
+    expect(heading()).toBe('Please check your form');
+    await press('Next');
+    await press('I already have a code');
+    expect(heading()).toBe('Type the code from the email');
+    expect(sent(ASK)).toHaveLength(1);
+  });
+
+  /** OTHER_ADDRESS. */
+  it('needs another code for another address', async () => {
+    await toCode();
+    await goBack();
+    await press('Correct: Your email address');
+    type('Your email address', 'other@patient.example');
+    await press('Save and go to the whole form');
+    await press('Next');
+    expect(screen.queryByRole('button', { name: 'I already have a code' })).toBeNull();
+    await press('Send me a code');
+    expect(sent(ASK)[1]).toMatchObject({ email: 'other@patient.example' });
+  });
+
+  /** What isn't there comes as nothing, so only the code of the answer counts. */
+  it('asks for a new code when the server no longer knows the address', async () => {
+    answers[SIGN] = () => Response.json({ code: 'page-code-needed', form: null }, { status: 409 });
+    await toSignature();
+    await press('Sign');
+    expect(heading()).toBe('Your email address');
+    expect(text()).toContain('Please confirm your email address once more.');
+  });
+
+  /** CHANGED. */
+  it('shows what came into the form, and what went', async () => {
+    const before = { ...FORM, question: 'Is this right?', yes: YES, know: ['An old sentence.'] };
+    answers[CHECK] = json(before);
+    await toSignature();
+    const form = { ...before, fingerprint: 'cd34', know: ['A new sentence.'] };
+    answers[SIGN] = problem(409, 'public-form-changed', { form });
+    await press('Sign');
+    expect(heading()).toBe('Please check your form');
+    expect(text()).toContain("so it isn't signed yet");
+    const under = (title: string) =>
+      screen.getByRole('heading', { name: title }).parentElement?.textContent;
+    expect(under('What is new in the form')).toContain('A new sentence.');
+    expect(under('What is no longer in the form')).toContain('An old sentence.');
+  });
+
+  /** TWICE. */
+  it('can be sent again when nothing answered, with the same form', async () => {
+    answers[SIGN] = unreachable;
+    await toSignature();
+    await press('Sign');
+    expect(text()).toContain("We don't know whether it arrived. Press Sign again.");
+    answers[SIGN] = done;
+    await press('Sign');
+    expect(sent(SIGN)[1]).toEqual(sent(SIGN)[0]);
+    expect(heading()).toBe('Thank you. Red Gum Clinic will check your details.');
+  });
+
+  it('says that the practice has the form as it was signed first', async () => {
+    answers[SIGN] = problem(409, 'public-form-signed-before', { form: null });
+    await toSignature();
+    await press('Sign');
+    expect(heading()).toBe('Red Gum Clinic already has your form, as you signed it first.');
+    expect(text()).toContain('Your later changes are not in it.');
+    expect(text()).toContain('(02) 5550 1234');
+    expect(text()).not.toContain(ME);
+  });
+
+  /** Whoever corrects something meanwhile must not believe that it was signed like that. */
+  it('says the same to whoever corrected something while it was on its way', async () => {
+    await toSignature();
+    const come = held(SIGN);
+    await press('Sign');
+    expect(clear().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(clear());
+    await pass(0);
+    expect(heading()).toBe('Your signature');
+    await goBack();
+    await goBack();
+    await goBack();
+    await press('Correct: Your details');
+    type('Your full name', 'Invented Cy Quill');
+    await come(done());
+    expect(heading()).toBe('Red Gum Clinic already has your form, as you signed it first.');
+    expect(text()).not.toContain('Quill');
   });
 });
