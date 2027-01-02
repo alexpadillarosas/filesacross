@@ -87,6 +87,8 @@ public enum Running {
           UPLOAD_FILES,
           UPLOAD_SIZE_PER_DAY,
           UPLOADS_PER_DAY,
+          PAPER_SIZE,
+          PAPER_SCANS_PER_DAY,
           ACCEPT_PDF,
           ACCEPT_PNG,
           ACCEPT_JPG,
@@ -137,7 +139,8 @@ public enum Running {
           UNCONFIRMED_WARNING,
           UNCONFIRMED_LAST_WARNING,
           NOT_OPENED_CALL,
-          LATEST_CALL_AGAIN ->
+          LATEST_CALL_AGAIN,
+          PROBLEM_MESSAGES_PER_DAY ->
           NOTHING;
     };
   }

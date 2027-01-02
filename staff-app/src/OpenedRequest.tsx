@@ -21,6 +21,7 @@ import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
 import { SIGNING } from './features/requests/places';
+import { PaperForm } from './features/requests/PaperForm';
 import { RecordPart } from './features/requests/RecordPart';
 import { ReopenRequest } from './features/requests/ReopenRequest';
 import { roundOf } from './features/requests/round';
@@ -30,6 +31,7 @@ import { SignedFormFile } from './features/requests/SignedFormFile';
 import { SendRequest } from './features/requests/SendRequest';
 import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
+import { useStatusText } from './features/requests/useStatusText';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { WithoutNames } from './features/requests/withoutNames';
@@ -286,7 +288,12 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
   if (wasSeen === undefined && of.news && found?.result === 'done' && found.shown.signedForm) {
     setSeen(!isShort && !isUnsure);
   }
-  const words = { form: t('requests.toForm'), corrected: t('request.correctedTitle') };
+  const statusText = useStatusText();
+  const words = {
+    form: t('requests.toForm'),
+    corrected: t('request.correctedTitle'),
+    status: found?.result === 'done' ? statusText(found.shown) : '',
+  };
   const isLoading = !found || (isUnsure && reload === 'loading');
   const hasFailed = found?.result === 'failed' || (isUnsure && reload === 'failed');
   const problem = isLoading
@@ -348,8 +355,8 @@ const WITHOUT_NAMES: ReadonlySet<string> = new Set([
 interface PartsProps extends Required<OpenedPartsProps> {
   shown: OpenedRequest;
   isStopped: boolean;
-  /** Of the two links. */
-  words: { form: string; corrected: string };
+  /** Of the two links, and how it stands. */
+  words: { form: string; corrected: string; status: string };
   /** The Signed Form, when somebody signed it a moment ago. */
   wasSeen: boolean | undefined;
   /** Shows the details after all, while names are hidden. */
@@ -364,7 +371,8 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   const { asksForMore, setAsksForMore } = props;
   const { practice, request, email, onSessionChanged, page } = of;
   const { news, onSigned, onChanged, loadAgain, reload, onPart } = of;
-  const { pack, status, signedForm } = shown;
+  const { pack, status, signedForm, paperForm } = shown;
+  const signed = signedForm ?? paperForm;
   /** What nearly every part needs. */
   const all = { practice, email, onChanged, reload, onSessionChanged };
   const round = roundOf(shown);
@@ -415,6 +423,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           key={round}
           {...all}
           request={shown}
+          status={words.status}
           showFirst={showFirst}
           canAskForMore={!isShort && shown.moreFiles?.missing.length === 0}
         />
@@ -455,6 +464,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           check={shown.patientCheck}
           canCheck={canCheckPatient(shown)}
           isSigned={status !== 'WAITING_FOR_SIGNATURE'}
+          isFrozen={shown.frozen}
           signed={signedForm}
           onChecked={(now) => {
             onPart((before) => withPatientCheck(before, now));
@@ -479,6 +489,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           email={email}
           dateOfBirth={shown.dateOfBirth}
           someoneElseSigns={shown.someoneElseSigns}
+          isFrozen={shown.frozen}
           patientEmail={shown.email}
           lastEmail={shown.lastEmail}
           onEmailed={loadAgain}
@@ -486,6 +497,15 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           isShort={isShort}
           onSessionChanged={onSessionChanged}
           onSigned={onSigned}
+        />
+      ),
+    },
+    {
+      name: 'paperForm',
+      part: (
+        <PaperForm
+          {...{ practice, email, request: shown, onChanged, onSessionChanged }}
+          onOld={loadAgain}
         />
       ),
     },
@@ -505,11 +525,12 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     },
     {
       name: 'whoSigned',
-      part: signedForm && (
+      part: signed && (
         <WhoSigned
           {...all}
           pack={pack}
-          signed={signedForm}
+          signed={signed}
+          {...(paperForm && { onPaper: request })}
           isEnded={isEnded(shown)}
           onChecked={(now) => {
             onPart((before) => withSignerCheck(before, now));

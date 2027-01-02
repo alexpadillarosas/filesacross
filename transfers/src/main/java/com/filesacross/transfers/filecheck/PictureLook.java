@@ -13,9 +13,6 @@ import java.util.Map;
  */
 final class PictureLook {
 
-  /** More than an A0 poster at 600 dots an inch. Drawing it later would need all the memory. */
-  private static final long MOST_DOTS = 1_000_000_000L;
-
   private static final int MOST_PAGES = 10_000;
 
   // Of a TIFF: where the content of a page lies and how long each piece is, in strips or in tiles.
@@ -32,28 +29,31 @@ final class PictureLook {
 
   private PictureLook() {}
 
-  static void look(Path file, Kind kind) {
+  /**
+   * @param most dots that it can have
+   */
+  static void look(Path file, Kind kind, long most) {
     try (var reading = Reading.of(file)) {
       switch (kind) {
-        case PNG -> png(reading);
-        case JPG -> jpg(reading);
-        case TIFF -> tiff(reading);
+        case PNG -> png(reading, most);
+        case JPG -> jpg(reading, most);
+        case TIFF -> tiff(reading, most);
         default -> throw new IllegalArgumentException(kind + " is no picture");
       }
     }
   }
 
-  private static void checkDots(long width, long height) {
+  private static void checkDots(long width, long height, long most) {
     if (width <= 0 || height <= 0) {
       throw new RefusedException(Why.DAMAGED);
     }
-    if (width > MOST_DOTS / height) {
+    if (width > most / height) {
       throw new RefusedException(Why.TOO_MUCH);
     }
   }
 
   /** Chunk after chunk, up to one that says that it is the last, and nothing behind it. */
-  private static void png(Reading reading) {
+  private static void png(Reading reading, long most) {
     reading.goTo(8);
     var isFirst = true;
     var hasContent = false;
@@ -64,7 +64,7 @@ final class PictureLook {
         throw new RefusedException(Why.DAMAGED);
       }
       if (isFirst) {
-        checkDots(reading.four(), reading.four());
+        checkDots(reading.four(), reading.four(), most);
         length -= 8;
         isFirst = false;
       }
@@ -80,7 +80,7 @@ final class PictureLook {
   }
 
   /** Up to the end of the first picture. Phones write more behind it, which programs ignore. */
-  private static void jpg(Reading reading) {
+  private static void jpg(Reading reading, long most) {
     reading.goTo(2);
     var hasSize = false;
     while (true) {
@@ -100,7 +100,7 @@ final class PictureLook {
       if (isSize(marker)) {
         reading.one();
         var height = reading.two();
-        checkDots(reading.two(), height);
+        checkDots(reading.two(), height, most);
         hasSize = true;
       }
       reading.goTo(end);
@@ -145,7 +145,7 @@ final class PictureLook {
   }
 
   /** Every page names the next one, which can lie anywhere. */
-  private static void tiff(Reading reading) {
+  private static void tiff(Reading reading, long most) {
     reading.order(reading.one() == 'I' ? ByteOrder.LITTLE_ENDIAN : ByteOrder.BIG_ENDIAN);
     reading.goTo(4);
     var seen = new HashSet<Long>();
@@ -179,7 +179,7 @@ final class PictureLook {
         }
       }
       var next = reading.at();
-      checkDots(width, height);
+      checkDots(width, height, most);
       pieces += checkPieces(reading, lists, STRIPS, STRIP_LENGTHS);
       pieces += checkPieces(reading, lists, TILES, TILE_LENGTHS);
       if (pieces > MOST_PIECES) {

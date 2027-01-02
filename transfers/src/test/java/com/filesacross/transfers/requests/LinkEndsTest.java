@@ -45,7 +45,7 @@ class LinkEndsTest {
     var ends = endingAt(AustralianState.NSW, "2027-03-07T12:00");
     var lifecycle =
         new RequestLifecycle(
-            null, null, null, null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     assertThatThrownBy(() ->
             lifecycle.extendLink(null, null, null, ends, ends.longestEnd().plusMillis(1), SYDNEY))
         .isInstanceOf(IllegalArgumentException.class)

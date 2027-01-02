@@ -380,6 +380,31 @@
     "noCookies": {
       "title": "This browser blocks cookies",
       "text": "The request needs them to stay open. Please allow cookies for this page, and then open the link in the email again."
+    },
+    "paper": {
+      "heading": "Signed on paper",
+      "alone": "{{practice}} says: signed on paper by {{name}} on {{date}}. {{practice}} checked the scan.",
+      "withHelp": "{{practice}} says: signed on paper by {{name}} on {{date}}, with the help of {{helper}}. {{practice}} checked the scan.",
+      "signedFor": {
+        "PARENT": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as a parent. {{practice}} checked the scan.",
+        "GUARDIAN": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as a guardian. {{practice}} checked the scan.",
+        "ATTORNEY": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as an attorney under a power of attorney. {{practice}} checked the scan.",
+        "OTHER": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}. {{practice}} checked the scan."
+      },
+      "show": "Show the signed form",
+      "savePdf": "Save the signed form",
+      "save": "Save",
+      "coming": "Getting the signed form",
+      "given": "Your browser has the signed form. If you can't find it, save it again. It holds private information, so please keep it safe.",
+      "picture": "Scan of the signed form",
+      "cannotSee": "We can't read this picture, so a screen reader can't say what is on it. If you can't see it, please ask a colleague, or phone {{name}} on {{phone}}.",
+      "larger": "Larger",
+      "turn": "Turn",
+      "place": "The picture, which can be moved",
+      "failed": "This browser can't show the picture. You can still save it.",
+      "limit": "This form was opened too often. You can open it again at {{time}}.",
+      "too-busy": "The signed form wasn't opened, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "not-saved": "We couldn't get the signed form. The server didn't answer, or the connection is too slow. Please try again."
     }
   },
   "upload": {

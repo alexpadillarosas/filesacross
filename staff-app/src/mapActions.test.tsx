@@ -3,8 +3,6 @@ import { PrimeReactProvider } from 'primereact/api';
 import { BrowserRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import type { RequestEndpoint, RequestPathElsewhere } from './api/requestActions';
-import { asServer } from '../../config/asServer';
-import staffApi from '../../server/openapi/staff.json';
 import { App } from './App';
 import { forgetMap } from './features/map/keptMap';
 import { forgetNotes } from './features/requests/keptNote';
@@ -16,10 +14,13 @@ import { PRIMEREACT } from './shared/primereact';
 import {
   answersIn,
   json,
+  PAPER,
   PRACTICE,
   problem,
   requestIn,
   saved,
+  scanFile,
+  scanIn,
   SITUATION_OF,
   SITUATIONS,
   WORDS_ABOUT_PATIENT,
@@ -34,7 +35,7 @@ import {
 
 // The API client keeps the "fetch" that exists when it is first loaded.
 const server = vi.hoisted(() => {
-  const answer = vi.fn<(request: Request) => Promise<Response>>();
+  const answer = vi.fn<(input: Request | string, init?: RequestInit) => Promise<Response>>();
   vi.stubGlobal('fetch', answer);
   return answer;
 });
@@ -86,6 +87,8 @@ type Way =
       in: Situation;
       press: () => Promise<void>;
       answer?: unknown;
+      /** What the server says to other questions then. */
+      also?: Record<string, Answer>;
       isShort: boolean;
     }
   /** The page asks for it by itself. */
@@ -93,7 +96,7 @@ type Way =
   /** It is about all of them, or about new ones, and never about one that is there. */
   | { how: 'list' }
   /** It has a page of its own, and this link leads there. */
-  | { how: 'longer'; in: Situation; link: string };
+  | { how: 'longer'; in: Situation; link: string; to: string };
 
 const end = async (kind: 'withdraw' | 'close') => {
   await press(words.stop[kind]);
@@ -113,11 +116,56 @@ const patientCheck = {
 const SHORT = { how: 'pressed', isShort: true } as const;
 /** About the Patient, so "Show details" comes first then. */
 const LONG = { how: 'pressed', isShort: false } as const;
-const FORM = { how: 'longer', in: 'toSign', link: words.requests.toForm } as const;
+const FORM = {
+  how: 'longer',
+  in: 'toSign',
+  link: words.requests.toForm,
+  to: '/prepare/pack',
+} as const;
 
 type WayOf<Endpoint> = Endpoint extends `${string}{${'request' | 'pack'}}${string}`
   ? Exclude<Way, { how: 'list' }>
   : Way;
+
+const paper = (path: string) => `POST practices/${PRACTICE}/requests/one/paper-form/${path}`;
+const withScan = (file: object, more: object = {}) => ({
+  [PAPER]: json(scanIn({ file: scanFile(file), ...more })),
+});
+const realSetImmediate = setImmediate;
+const realNow = performance.now.bind(performance);
+/** The one that the server knows already, when it has begun to arrive. */
+async function choose() {
+  const input = document.querySelector('input[type=file]');
+  if (!input) {
+    throw new Error('There is no place for a file');
+  }
+  // The checksums are made outside of this thread, so the invented clock can't say when, and a busy
+  // computer takes its time. So only the turns after the last one count.
+  let calculating = 0;
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const counted = vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (...given) => {
+    calculating++;
+    try {
+      return await digest(...given);
+    } finally {
+      calculating--;
+    }
+  });
+  const files = [new File(['scan'], 'scan.pdf', { lastModified: 1 })];
+  fireEvent.change(input, { target: { files } });
+  const start = realNow();
+  for (let turns = 0; turns < 20; turns = calculating === 0 ? turns + 1 : 0) {
+    if (realNow() - start > 8000) {
+      throw new Error(`After 8 seconds, ${calculating} checksums of the scan aren't finished`);
+    }
+    await act(() => new Promise<void>((resolve) => realSetImmediate(resolve)));
+  }
+  counted.mockRestore();
+}
+const begun = (arrived: number[]) => ({
+  ...withScan({ state: 'UPLOADING' }),
+  [paper('files/file-1/continue')]: json({ arrived, whole: false }),
+});
 
 const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/list': { how: 'list' },
@@ -218,6 +266,52 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST signing-packs/{pack}/signed-form/open': {
     ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
   },
+  'GET requests/{request}/paper-form': { how: 'itself', in: 'toSign' },
+  'POST requests/{request}/paper-form/print': {
+    ...{ how: 'longer', in: 'toSign', link: words.paper.printForm, to: '/requests/one/form' },
+  },
+  'POST requests/{request}/paper-form/files/add': {
+    ...LONG,
+    in: 'toSign',
+    press: async () => {
+      await press(words.paper.attach);
+      await choose();
+    },
+    answer: { file: 'file-1' },
+    also: { [paper('files/file-1/part')]: problem(409, 'files-closed') },
+  },
+  'POST requests/{request}/paper-form/files/{file}/continue': {
+    ...{ ...LONG, in: 'toSign', press: choose, answer: { arrived: [1], whole: true } },
+    also: { ...begun([]), [paper('files/add')]: problem(409, 'uploads-off') },
+  },
+  'POST requests/{request}/paper-form/files/{file}/part': {
+    ...{ ...LONG, in: 'toSign', press: choose },
+    answer: { address: 'https://store.example/part' },
+    also: { ...begun([]), 'PUT https://store.example/part': saved },
+  },
+  'POST requests/{request}/paper-form/files/{file}/finish': {
+    ...{ ...LONG, in: 'toSign', press: choose, also: begun([1]) },
+  },
+  'POST requests/{request}/paper-form/files/{file}/remove': {
+    ...{ ...LONG, in: 'toSign', press: () => press(words.paper.remove), also: withScan({}) },
+  },
+  'POST requests/{request}/paper-form/look': {
+    ...{ ...LONG, in: 'toSign', press: () => press(words.paper.save), also: withScan({}) },
+    answer: 'A file',
+  },
+  'POST requests/{request}/paper-form/confirm': {
+    ...{ ...LONG, in: 'toSign', press: () => press(words.paper.confirm) },
+    also: withScan({}, { lookedAt: true }),
+  },
+  'POST requests/{request}/paper-form/signer-check': {
+    ...LONG,
+    in: 'signedOnPaper',
+    press: async () => {
+      await fill(words.signer.field, 'Told us about a passport');
+      await press(words.signer.record);
+    },
+    answer: { version: 1, seen: 'Told us about a passport', at: patientCheck.at },
+  },
   'POST requests/{request}/files/{file}/download': {
     ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
     answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
@@ -280,11 +374,16 @@ const addressOf = (endpoint: string) => {
 };
 const RANDOM = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/g;
 
-async function open(address: string, situation: Situation, role?: string) {
+async function open(
+  address: string,
+  situation: Situation,
+  role?: string,
+  more: Record<string, Answer> = {},
+) {
   cleanup();
   forgetNotes();
   forgetMap();
-  answers = { ...answers, ...answersIn(situation, role) };
+  answers = { ...answers, ...answersIn(situation, role), ...more };
   asked = [];
   window.history.replaceState(null, '', address);
   render(
@@ -294,6 +393,8 @@ async function open(address: string, situation: Situation, role?: string) {
       </BrowserRouter>
     </PrimeReactProvider>,
   );
+  await pass();
+  // What the page asks by itself once it is there.
   await pass();
 }
 /** What went to the server for it, without what is another one each time. */
@@ -337,14 +438,17 @@ beforeEach(() => {
   URL.revokeObjectURL = () => undefined;
   // The link that saves a file goes nowhere here.
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
-  server.mockImplementation(async (request) => {
+  server.mockImplementation(async (input, init) => {
+    // A part of a scan goes to the store, and not through the client of our own server.
+    const isPart = typeof input === 'string';
+    const request = isPart ? new Request(input, { method: init?.method ?? 'GET' }) : input;
     const what = `${request.method} ${request.url.replace(/^.*\/api\/staff\//, '')}`;
-    asked.push({ what, body: request.method === 'GET' ? null : await request.clone().json() });
+    asked.push({ what, body: JSON.parse((await request.clone().text()) || 'null') as unknown });
     const answer = answers[what] ?? answers[what.split('?')[0] ?? ''];
     if (!answer) {
       throw new Error(`Not expected: ${what}`);
     }
-    return asServer(staffApi, request, await answer(request));
+    return answer(request);
   });
 });
 
@@ -369,7 +473,7 @@ describe('the same press asks the server the same', () => {
   it.each(pressed)('%s', async (endpoint, way) => {
     const found: string[][] = [];
     for (const address of [PAGE, PANEL]) {
-      await open(address, way.in);
+      await open(address, way.in, undefined, way.also);
       answers[addressOf(endpoint)] = answerTo(way);
       await way.press();
       found.push(askedFor(endpoint));
@@ -394,13 +498,13 @@ describe('the same press asks the server the same', () => {
 
   it.each(
     rows.flatMap(([endpoint, way]) => (way.how === 'longer' ? [[endpoint, way] as const] : [])),
-  )('%s, on a page of its own', async (_, { in: situation, link }) => {
+  )('%s, on a page of its own', async (_, { in: situation, link, to }) => {
     const found = [];
     for (const address of [PAGE, PANEL]) {
       await open(address, situation);
       found.push(seen('a', link)?.getAttribute('href'));
     }
-    expect(found).toEqual(['/prepare/pack', '/prepare/pack']);
+    expect(found).toEqual([to, to]);
   });
 });
 
@@ -432,7 +536,7 @@ describe('a refusal has the same words', () => {
   ])('%s: %i %s', async (endpoint, status, code, way) => {
     const found = [];
     for (const address of [PAGE, PANEL]) {
-      await open(address, way.in);
+      await open(address, way.in, undefined, way.also);
       answers[addressOf(endpoint)] = problem(status, code);
       const before = sessions();
       await way.press();
@@ -514,7 +618,7 @@ describe('while names are hidden', () => {
 
   it.each(pressed)('%s is offered, at once or after "Show details"', async (endpoint, way) => {
     localStorage.setItem('hide-names', 'yes');
-    await open(PANEL, way.in);
+    await open(PANEL, way.in, undefined, way.also);
     expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
     answers[addressOf(endpoint)] = problem(404, 'not-found');
     if (way.isShort) {
@@ -522,7 +626,7 @@ describe('while names are hidden', () => {
       expect(askedFor(endpoint)).toHaveLength(1);
       // Neither what it asks before, nor that it failed, nor that it went well.
       expect(text()).not.toMatch(WORDS_ABOUT_PATIENT);
-      await open(PANEL, way.in);
+      await open(PANEL, way.in, undefined, way.also);
       answers[addressOf(endpoint)] = answerTo(way);
       await way.press();
       expect(askedFor(endpoint)).toHaveLength(1);
@@ -594,6 +698,7 @@ describe('while names are hidden', () => {
     onHold: [TO_FORM, SHOW, 'button Resume', ...ENDS],
     linkEnded: [TO_FORM, SHOW, 'a Prepare a new Request /prepare/pack/another', ...ENDS],
     child: [TO_FORM, ...DEVICES, ...ENDS],
+    signedOnPaper: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     withOthers: [TO_FORM, ...DEVICES, ...ENDS],
   };
 

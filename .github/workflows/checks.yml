@@ -39,4 +39,4 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='MissingFileTest#theServiceAloneTakesNothingAfterAWaitForTheLink'
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='MissingFileTest,PatientMessagesTest,PaperSentTest,PaperScanTest,PaperFormTest,RequestListTest,OpenRequestsTest,NeedsYouTest,RepeatedListsTest,ReleaseWorkTest,ReleaseNewsTest,RightPatientTest,MoreFilesTest,AddressChangeTest,LockOrderTest,AnsweredRequestTest,SettingsTest,LinkEndsTest,DeliveryWorkTest'

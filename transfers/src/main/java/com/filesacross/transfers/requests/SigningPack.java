@@ -21,10 +21,14 @@ import java.util.stream.Collectors;
  * @param version goes up with each change, so that an older page or form is noticed
  * @param appointment or null. Only for the practice itself: never on a form, in an email or for an
  *     Old Practice
- * @param isSigned from the first signature on, whatever happens to the Requests afterwards
+ * @param isSigned from the signature on a screen on, which is for every Request that waited for it,
+ *     whatever happens to them afterwards
+ * @param isFrozen the same, and also from the first form on paper on, which is for one Request
+ *     alone. Nothing that somebody signed can change then
  * @param patientCheck the last one, also when it doesn't count any more, or null
  * @param wasSent whether anything of it was ever sent, so that what was checked for that stays
- * @param signedForm or null when nobody signed it here
+ * @param signedForm on a screen, or null when nobody signed it there. {@link SignedWith} says what
+ *     counts for a Request
  * @param requests one for each Old Practice, also those that ended
  */
 public record SigningPack(
@@ -34,6 +38,7 @@ public record SigningPack(
     LocalDate appointment,
     Instant preparedAt,
     boolean isSigned,
+    boolean isFrozen,
     PatientCheck patientCheck,
     boolean wasSent,
     SignedForm signedForm,
@@ -46,6 +51,7 @@ public record SigningPack(
    * @param check of whoever signed for the Patient, or null when Staff haven't recorded one
    * @param isNamedLikePatient whether whoever signed for the Patient has the same name
    * @param emailedTo where the link went with which it was signed, or null when it was no link
+   * @param wasSent whether any Request that it is for was ever sent
    */
   public record SignedForm(
       Instant at,
@@ -54,7 +60,8 @@ public record SigningPack(
       WhoSigns who,
       SignerCheck check,
       boolean isNamedLikePatient,
-      EmailedTo emailedTo) {}
+      EmailedTo emailedTo,
+      boolean wasSent) {}
 
   /**
    * @param by who sent it, or null when that person has no name
@@ -70,6 +77,7 @@ public record SigningPack(
    *     Practice afterwards, or null
    * @param staying the entry that this one is going to, when its own was merged and it hasn't moved
    *     yet, or null
+   * @param paper the form that somebody signed on paper for it alone, or null
    * @param closing what to know before somebody closes it for a corrected form, or null when it
    *     isn't ready to send, or nobody asked
    */
@@ -82,14 +90,20 @@ public record SigningPack(
       DirectoryEntry oldPractice,
       DirectoryEntry namedAs,
       DirectoryEntry staying,
+      PaperForm paper,
       Closing closing) {
+
+    boolean isWaiting() {
+      return status == Status.WAITING_FOR_SIGNATURE;
+    }
 
     public boolean isFinished() {
       return status != null && status.isFinished();
     }
 
     Request with(Closing now) {
-      return new Request(id, reference, status, reason, choice, oldPractice, namedAs, staying, now);
+      return new Request(
+          id, reference, status, reason, choice, oldPractice, namedAs, staying, paper, now);
     }
   }
 
@@ -107,6 +121,7 @@ public record SigningPack(
         appointment,
         preparedAt,
         isSigned,
+        isFrozen,
         patientCheck,
         wasSent,
         signedForm,
@@ -117,7 +132,7 @@ public record SigningPack(
   public enum State {
     /** Everything. */
     WAITING_FOR_SIGNATURE,
-    /** Only the appointment. */
+    /** Only the appointment. Some of it can still wait for a signature: {@link #canBeSigned}. */
     SIGNED,
     /** Nothing, because every Request ended. */
     ENDED
@@ -127,26 +142,52 @@ public record SigningPack(
     if (requests.stream().allMatch(Request::isFinished)) {
       return State.ENDED;
     }
-    return isSigned ? State.SIGNED : State.WAITING_FOR_SIGNATURE;
+    return isFrozen ? State.SIGNED : State.WAITING_FOR_SIGNATURE;
   }
 
-  /** Whoever signed for the Patient, or null when that isn't known, or nobody did. */
-  WhoSigns.SomeoneElse signer() {
-    return signedForm != null && signedForm.who() instanceof WhoSigns.SomeoneElse one ? one : null;
+  /** One of its Requests. */
+  Request request(UUID request) {
+    return requests.stream()
+        .filter(one -> one.id().equals(request))
+        .findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("This form has no such Request"));
+  }
+
+  /** Whether somebody signed for one that no longer waits: on its own paper, or on a screen. */
+  boolean isSigned(Request request) {
+    return isSigned || request.paper() != null;
+  }
+
+  /** Whether anything but this Request waits for a signature. */
+  public boolean othersWait(Request request) {
+    return requests.stream().anyMatch(one -> one.isWaiting() && !one.id().equals(request.id()));
   }
 
   /**
-   * What Staff must still do before anything of it can be sent. This is the one rule for it. It
-   * asks what the pack says, so that a signature about which something is missing here is never
-   * taken for the Patient's own. Empty doesn't mean that anybody has signed.
+   * What Staff must still do before this Request can be sent. This is the one rule for it. It asks
+   * what the pack says, so that a signature about which something is missing here is never taken
+   * for the Patient's own. Empty doesn't mean that anybody has signed.
    */
-  public Set<MissingForSending> missing() {
+  public Set<MissingForSending> missing(Request request) {
     var missing = EnumSet.noneOf(MissingForSending.class);
     if (!isPatientChecked()) {
       missing.add(MissingForSending.PATIENT_CHECK);
     }
-    if (patient.someoneElseSigns() && (signer() == null || signedForm.check() == null)) {
+    var with = SignedWith.of(this, request);
+    if (patient.someoneElseSigns()
+        && (with == null || with.signer() == null || with.check() == null)) {
       missing.add(MissingForSending.SIGNER_CHECK);
+    }
+    return missing;
+  }
+
+  /** The same for the whole form: for what is signed already, or else for everything. */
+  public Set<MissingForSending> missing() {
+    var signed =
+        requests.stream().filter(one -> isFrozen && !one.isWaiting() && !one.isFinished()).toList();
+    var missing = EnumSet.noneOf(MissingForSending.class);
+    for (var one : signed.isEmpty() ? requests : signed) {
+      missing.addAll(missing(one));
     }
     return missing;
   }
@@ -175,7 +216,8 @@ public record SigningPack(
    * whoever signed is never missing then, because nobody can take it away.
    */
   private boolean isOnlyForMoreFiles() {
-    return isSigned && requests.stream().anyMatch(request -> request.status() == Status.COMPLETE);
+    return requests.stream()
+        .anyMatch(request -> request.status() == Status.COMPLETE && isSigned(request));
   }
 
   /** Whether Staff must still look at what somebody signed on the public page. */
@@ -188,9 +230,21 @@ public record SigningPack(
     return requests.stream().anyMatch(request -> request.choice() == CloseChoice.NOT_BELIEVED);
   }
 
-  /** Whether Staff can record now whom they checked, or correct it. */
+  /**
+   * Whether Staff can record now whom they checked of those who signed on a screen, or correct it.
+   */
   public boolean canCheckSigner() {
-    return signer() != null && state() != State.ENDED && !isNewFromWebsite() && !wasSent;
+    return signedForm != null
+        && signedForm.who() instanceof WhoSigns.SomeoneElse
+        && state() != State.ENDED
+        && !isNewFromWebsite()
+        && !signedForm.wasSent();
+  }
+
+  /** The same for whoever signed this one on paper. */
+  public boolean canCheckSigner(Request request) {
+    var paper = request.paper();
+    return paper != null && paper.signer() != null && !request.isFinished() && !paper.wasSent();
   }
 
   /** The Old Practices that the form names. A Request that has ended isn't on it. */
@@ -204,6 +258,11 @@ public record SigningPack(
         .filter(request -> !request.isFinished())
         .map(Request::oldPractice)
         .toList();
+  }
+
+  /** Those that the next signature on a screen is for, in the same order. */
+  List<DirectoryEntry> waiting() {
+    return requests.stream().filter(Request::isWaiting).map(Request::oldPractice).toList();
   }
 
   /** Of these, those that can be chosen: not where the Record has arrived already. */
@@ -264,7 +323,7 @@ public record SigningPack(
 
   /** The first Old Practice that the form names and that FilesAcross didn't accept, or nothing. */
   Optional<DirectoryEntry> rejected() {
-    return stillAsked().stream().filter(DirectoryEntry::isRejected).findFirst();
+    return waiting().stream().filter(DirectoryEntry::isRejected).findFirst();
   }
 
   /**
@@ -276,9 +335,10 @@ public record SigningPack(
    */
   record SameTwo(DirectoryEntry merged, DirectoryEntry other) {}
 
-  /** The first two that the form names, or nothing. */
+  /** The first two of which one waits for a signature, or nothing. */
   Optional<SameTwo> twice() {
     var asked = stillAsked();
+    var waiting = waiting();
     // Of two that are the same, at least one was merged.
     return asked.stream()
         .filter(one -> one.sameAs() != null)
@@ -286,6 +346,7 @@ public record SigningPack(
             asked.stream()
                 .filter(other -> !other.id().equals(one.id()))
                 .filter(other -> other.standing().equals(one.standing()))
+                .filter(other -> waiting.contains(one) || waiting.contains(other))
                 .map(other -> new SameTwo(one, other)))
         .findFirst();
   }
@@ -318,8 +379,13 @@ public record SigningPack(
         : Twice.OPEN;
   }
 
-  /** Whether somebody can sign it as it is. Otherwise Staff correct it first. */
-  boolean canBeSigned() {
-    return state() == State.WAITING_FOR_SIGNATURE && rejected().isEmpty() && twice().isEmpty();
+  /** Whether anything of it waits for a signature. */
+  boolean isWaiting() {
+    return !isSigned && !waiting().isEmpty();
+  }
+
+  /** Whether somebody can sign it on a screen as it is. Otherwise Staff correct it first. */
+  public boolean canBeSigned() {
+    return isWaiting() && rejected().isEmpty() && twice().isEmpty();
   }
 }

@@ -91,6 +91,7 @@ const base = {
   ...{ patient: PATIENT, dateOfBirth: '1961-04-03', previousName: 'Earlier Quill' },
   ...{ email: 'quokka@patient.example', phone: '0491570006', someoneElseSigns: true },
   ...{ appointment: '2027-03-01', canCheckPatient: false, notBelieved: false, missing: [] },
+  ...{ frozen: false, othersWait: false },
   ...{
     answers: [],
     sentOthers: [],
@@ -284,6 +285,14 @@ export const SITUATIONS = {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     ...{ dateOfBirth: '2012-04-03', someoneElseSigns: false },
   },
+  signedOnPaper: {
+    ...{ status: 'READY_TO_SEND', patientCheck, signedForm: undefined },
+    paperForm: {
+      ...{ kind: 'PDF', signedOn: '2026-12-19', version: 2, at: AT, by: 'Lee Clinic' },
+      ...{ signer: signedForm.signer, canCheck: true },
+    },
+    sending,
+  },
   withOthers: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     stop: { ...stop, others: 2 },
@@ -351,6 +360,20 @@ export const MARK = `GET ${P}/requests/open/mark`;
 export const LIST = `POST ${P}/requests/list`;
 export const ENTRY = `GET ${P}/directory/entries/harbour`;
 
+export const PAPER = `GET ${P}/requests/one/paper-form`;
+
+/** What the server says about the scan of a form on paper. Without anything more, there is none. */
+export const scanIn = (more: object = {}) => ({
+  ...{ canPrint: true, canAttach: true, lookedAt: false },
+  limits: { size: 20_971_520, partSize: 16_777_216, endings: ['jpeg', 'jpg', 'pdf', 'png'] },
+  ...more,
+});
+export const scanFile = (more: object = {}) => ({
+  ...{ id: 'file-1', kind: 'PDF', size: 4, modified: 1, partSize: 16_777_216 },
+  ...{ state: 'READY', begun: [], late: false },
+  ...more,
+});
+
 export const map = (mark: string, ...requests: object[]): Answer =>
   json({ requests, now: { mark, askAgainSeconds: 15 } });
 export const mark = (value: string): Answer => json({ mark: value, askAgainSeconds: 15 });
@@ -378,6 +401,7 @@ export function answersIn(situation: Situation, role = 'PRACTICE_ADMIN'): Record
     [LIST]: json({ requests: [], next: null, now: { mark: 'm1', askAgainSeconds: 15 } }),
     [OPEN_ONE]: json(shown),
     [ENTRY]: overview(),
+    [PAPER]: json(scanIn()),
     [`GET ${P}/signing-packs/pack/form`]: json({
       ...{ stage: 'NOT_OPEN', canEmail: true, emailed },
     }),

@@ -70,6 +70,9 @@ public class FileVault {
   /** A file that isn't kept yet. */
   public record NewFile(UUID id, Place place, UUID name, byte[] content) {}
 
+  /** The same for one that is copied from another store, and never comes through this server. */
+  public record NewCopy(UUID id, UUID name) {}
+
   /** What a kept file must be. */
   public record KeptFile(UUID id, Place place, UUID name, byte[] hash, int size) {}
 
@@ -96,12 +99,20 @@ public class FileVault {
   public Optional<NewFile> begin(
       Connection connection, FilePurpose purpose, UUID subject, byte[] content)
       throws SQLException {
+    return beginCopy(connection, purpose, subject, hash(content), content.length)
+        .map(copy -> new NewFile(copy.id(), purpose.place(), copy.name(), content));
+  }
+
+  /** The same for a file that {@link Scans} stores. */
+  Optional<NewCopy> beginCopy(
+      Connection connection, FilePurpose purpose, UUID subject, byte[] hash, int size)
+      throws SQLException {
     if (!canBegin(connection, subject)) {
       return Optional.empty();
     }
     var now = clock.instant();
     // The name in the store is only by chance, and says nothing about when.
-    var file = new NewFile(Ids.next(now), purpose.place(), UUID.randomUUID(), content);
+    var file = new NewCopy(Ids.next(now), UUID.randomUUID());
     try (var change =
         connection.prepareStatement(
             """
@@ -113,8 +124,8 @@ public class FileVault {
       change.setString(2, purpose.name());
       change.setObject(3, subject);
       change.setObject(4, file.name());
-      change.setBytes(5, hash(content));
-      change.setInt(6, content.length);
+      change.setBytes(5, hash);
+      change.setInt(6, size);
       change.setObject(7, now.atOffset(ZoneOffset.UTC));
       change.setObject(8, now.plus(UNFINISHED).atOffset(ZoneOffset.UTC));
       change.executeUpdate();
@@ -154,13 +165,22 @@ public class FileVault {
 
   /** The third step. False when that comes too late, and then the caller must undo everything. */
   public boolean keep(Connection connection, NewFile file) throws SQLException {
+    return keep(connection, file.id());
+  }
+
+  /** The same for a file that {@link Scans} stored. */
+  public boolean keep(Connection connection, NewCopy file) throws SQLException {
+    return keep(connection, file.id());
+  }
+
+  private boolean keep(Connection connection, UUID file) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.stored_file SET state = 'STORED', delete_at = NULL
             WHERE id = ? AND state = 'STORING' AND delete_at > ?\
             """)) {
-      change.setObject(1, file.id());
+      change.setObject(1, file);
       change.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
       return change.executeUpdate() == 1;
     }

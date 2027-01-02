@@ -85,6 +85,48 @@ public class History {
     }
   }
 
+  /** Whether this person did this with this file. */
+  public static boolean has(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, UUID file)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND actor_id = ?
+              AND details ->> 'FILE' = ? LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, file.toString());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /** When this person did this the last time with this number. */
+  public static Optional<Instant> last(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, int number)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT max(happened_at) FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ? AND details ->> 'NUMBER' = ?\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, Integer.toString(number));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Optional.ofNullable(answer.getObject(1, OffsetDateTime.class))
+            .map(OffsetDateTime::toInstant);
+      }
+    }
+  }
+
   /** When the last entry of this kind with one of these reasons was written. */
   public static Optional<Instant> lastWith(
       Connection connection,
@@ -107,6 +149,47 @@ public class History {
         return answer.next()
             ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
             : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * An entry about something that somebody chose from a short list, or that we chose.
+   *
+   * @param reason or null when there is none
+   * @param signer which kind of person it is about, or null
+   */
+  public record Chosen(
+      UUID subject, HistoryEvent event, String choice, String reason, String signer, Instant at) {}
+
+  /** Every entry of these kinds about any of these, the oldest first. Only kinds with a choice. */
+  public static List<Chosen> chosen(
+      Connection connection, Collection<UUID> subjects, Collection<HistoryEvent> events)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT subject_id, type, details ->> 'CHOICE', details ->> 'REASON',
+              details ->> 'SIGNER', happened_at
+            FROM core.history WHERE subject_id = ANY (?) AND type = ANY (?)
+            ORDER BY happened_at, id\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      question.setArray(
+          2, connection.createArrayOf("text", events.stream().map(Enum::name).toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Chosen>();
+        while (answer.next()) {
+          found.add(
+              new Chosen(
+                  answer.getObject(1, UUID.class),
+                  HistoryEvent.valueOf(answer.getString(2)),
+                  answer.getString(3),
+                  answer.getString(4),
+                  answer.getString(5),
+                  answer.getObject(6, OffsetDateTime.class).toInstant()));
+        }
+        return found;
       }
     }
   }

@@ -78,7 +78,13 @@ public enum RequestEvent {
   DELETION_WARNING_NOT_DELIVERED,
   CALL_AGAIN_CHOSEN,
   PERSON_TOLD,
-  MORE_FILES_ASKED;
+  MORE_FILES_ASKED,
+  FORM_PRINTED,
+  PAPER_FORM_ATTACHED,
+  PAPER_FORM_OPENED,
+  PAPER_FORM_CONFIRMED,
+  PERSON_EMAILED,
+  PERSON_NOT_EMAILED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -152,7 +158,13 @@ public enum RequestEvent {
           DELETION_WARNING_NOT_DELIVERED,
           CALL_AGAIN_CHOSEN,
           PERSON_TOLD,
-          MORE_FILES_ASKED ->
+          MORE_FILES_ASKED,
+          FORM_PRINTED,
+          PAPER_FORM_ATTACHED,
+          PAPER_FORM_OPENED,
+          PAPER_FORM_CONFIRMED,
+          PERSON_EMAILED,
+          PERSON_NOT_EMAILED ->
           false;
     };
   }

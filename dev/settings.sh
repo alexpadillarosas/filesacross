@@ -29,6 +29,7 @@ export INCOMING_SECRET=dev-only-store-secret
 export FILESACROSS_SENDING_ADDRESS=no-reply@filesacross.com
 # Forms can be emailed to whoever signs them. Not in production yet.
 export FILESACROSS_FORM_BY_EMAIL_ENABLED=${FILESACROSS_FORM_BY_EMAIL_ENABLED:-true}
+export FILESACROSS_PAPER_FORM_ENABLED=${FILESACROSS_PAPER_FORM_ENABLED:-true}
 # Practices can switch their public page on. Not in production yet: there the server doesn't start with it.
 export FILESACROSS_PUBLIC_PAGES=${FILESACROSS_PUBLIC_PAGES-open}
 # Makes the links with which Old Practices send files.

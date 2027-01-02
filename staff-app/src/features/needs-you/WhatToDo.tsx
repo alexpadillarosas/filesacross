@@ -12,6 +12,7 @@ import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { WHAT_TO_DO, WHOM_TO_PHONE } from './places';
 import { useReasonText } from './useReasonText';
+import { useExpectedText, useNumberText, useWhom } from './useWhom';
 
 type Waiting = OpenedRequest['waiting'];
 type Call = Waiting['calls'][number];
@@ -21,6 +22,8 @@ interface WhatToDoProps {
   /** Of whoever is signed in. */
   email: string;
   request: OpenedRequest;
+  /** How it stands, in words. */
+  status: string;
   /** The server knows something newer than this page. */
   onChanged: () => void;
   /** What became of asking again. */
@@ -49,7 +52,7 @@ export function WhatToDo(props: WhatToDoProps) {
 }
 
 function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
-  const { practice, email, request, waiting, onChanged, reload, showFirst } = props;
+  const { practice, email, request, status, waiting, onChanged, reload, showFirst } = props;
   const { canAskForMore, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('needsYou.limit');
@@ -148,7 +151,9 @@ function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
       {reasons.length === 0 && <p>{t('needsYou.nothingHere')}</p>}
       {calls.map((call) => {
         const { about, putOffUntil } = call;
-        const own = reasons.filter((need) => need.about === about);
+        const ofCall = reasons.filter((need) => need.about === about);
+        // Of several news, the last one says how it stands.
+        const own = about === 'PATIENT' ? ofCall.toReversed() : ofCall;
         return (
           <div key={about} className="grid w-full justify-items-start gap-3">
             {own.map((need, index) => (
@@ -158,7 +163,7 @@ function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
               </div>
             ))}
             {about === 'PATIENT' ? (
-              <PatientToPhone {...{ call, practiceName, showFirst }} patient={request.patient} />
+              <PatientToPhone {...{ call, practiceName, showFirst, request, status }} news={own} />
             ) : (
               <OldPracticeToPhone {...{ practiceName, request }} first={own[0]} />
             )}
@@ -258,21 +263,29 @@ function OldPracticeToPhone(props: {
 
 function PatientToPhone(props: {
   call: Call;
-  patient: string;
+  request: OpenedRequest;
+  status: string;
+  /** Each of them is said, the newest first. */
+  news: Waiting['reasons'];
   practiceName: string;
   showFirst: WhatToDoProps['showFirst'];
 }) {
-  const { call, patient, practiceName, showFirst } = props;
+  const { call, request, status, news, practiceName, showFirst } = props;
   const { t } = useTranslation();
-  const { name, phone, signer } = call;
-  const number = phone ? groupPhone(phone) : t('needsYou.noNumber');
+  const whom = useWhom();
+  const expectedText = useExpectedText();
+  const { tell } = useReasonText();
+  const { patient } = request;
+  const { name, phone, signer, stillToSign } = call;
+  const reader = stillToSign ? 'EXPECTED_SIGNER' : signer ? 'SIGNER' : 'PATIENT';
+  const said = news.flatMap((need, index) => tell(need, practiceName, reader, index === 0) ?? []);
+  const number = useNumberText()(call);
   return (
     <>
       {showFirst ? (
         <>
-          <p className="font-semibold">
-            {t(signer ? 'needsYou.phoneSigner' : 'needsYou.phonePatient')}
-          </p>
+          <p className="font-semibold">{whom(call)}</p>
+          {stillToSign && <p>{expectedText(phone, undefined)}</p>}
           <TextButton
             label={t('map.panel.details')}
             onClick={() => {
@@ -282,15 +295,28 @@ function PatientToPhone(props: {
         </>
       ) : (
         <p id={WHOM_TO_PHONE} tabIndex={-1} className="font-semibold wrap-anywhere">
-          {name
+          {name && !stillToSign
             ? t('needsYou.phoneAt', { name, phone: number })
-            : `${t(signer ? 'needsYou.phoneSigner' : 'needsYou.phonePatient')}. ${number}`}
+            : `${whom(call)}. ${number}`}
           {signer && name && (
             <span className="block font-normal">{t('needsYou.signedFor', { name, patient })}</span>
           )}
+          {stillToSign && <span className="block font-normal">{expectedText(phone, patient)}</span>}
         </p>
       )}
-      <p className={SAY}>{t('needsYou.sayPatient', { practice: practiceName })}</p>
+      <p>{t('needsYou.beforeTelling')}</p>
+      {news.some(({ message }) => message === 'PROBLEM') && (
+        <p>{t('needsYou.statusForYou', { status })}</p>
+      )}
+      {said.length === news.length ? (
+        said.map((words) => (
+          <p key={words} className={SAY}>
+            {words}
+          </p>
+        ))
+      ) : (
+        <p className={SAY}>{t('needsYou.sayPatient', { practice: practiceName })}</p>
+      )}
     </>
   );
 }

@@ -83,16 +83,18 @@ class CheckProgramTest {
   @Test
   void itAnswersInOneLine() throws Exception {
     var good = put(InventedFiles.plainZip(ZEBEDEE));
-    assertThat(run("%s ZIP %s 100000000 100 3 60 20000 50000 - - -\n".formatted(good, ALL)))
+    assertThat(
+            run("%s ZIP %s 100000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(good, ALL)))
         .isEqualTo(new Ended(0, "STARTED\nPASSED\n", ""));
     var bad = put(InventedFiles.zip(java.util.Map.of("setup.exe", new byte[3])));
-    assertThat(run("%s ZIP %s 100000000 100 3 60 20000 50000 - - -\n".formatted(bad, ALL)))
+    assertThat(
+            run("%s ZIP %s 100000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(bad, ALL)))
         .isEqualTo(new Ended(0, "STARTED\nREFUSED NOT_ACCEPTED c2V0dXAuZXhl\n", ""));
   }
 
   /** 20,000 pages and 50,000 letters, as the settings say at first. */
   private static String comparing(String file, String kind, InventedPatient patient) {
-    return "%s %s %s 1000000000 100 3 60 20000 50000 %s - %s\n"
+    return "%s %s %s 1000000000 100 3 60 20000 50000 1000000000 %s - %s\n"
         .formatted(
             file,
             kind,
@@ -141,7 +143,7 @@ class CheckProgramTest {
     var name =
         java.util.Base64.getEncoder().encodeToString("\ud840\udc00".repeat(200).getBytes(UTF_8));
     var line =
-        "%s PDF %s 4294967296 10000 5 600 20000 50000 %s %s 1984-03-09\n"
+        "%s PDF %s 4294967296 10000 5 600 20000 50000 1000000000 %s %s 1984-03-09\n"
             .formatted(letter, ALL, name, name);
     assertThat(run(line)).isEqualTo(new Ended(0, "STARTED\nPASSED NOT_FOUND\n", ""));
   }
@@ -182,7 +184,8 @@ class CheckProgramTest {
         text.replace("startxref", "startxref 99999 Quillfeather ")
             .replace("/Type /Catalog", "/Type /Catalog /Invented Quillfeather");
     var file = put(odd.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
-    var ended = run("%s PDF %s 100000000 100 3 60 20000 50000 - - -\n".formatted(file, ALL));
+    var ended =
+        run("%s PDF %s 100000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(file, ALL));
     assertThat(ended.complained()).isEmpty();
     assertThat(ended.said()).matches("STARTED\n(PASSED|REFUSED [A-Z_]+)\n");
     // And there is something to keep out: with a log, it gets these words.
@@ -215,7 +218,8 @@ class CheckProgramTest {
   @Test
   void itSaysWhenItsTimeIsOver() throws Exception {
     var file = put(InventedFiles.extremeZip(2_000));
-    var ended = run("%s ZIP %s 4294967296 100 3 1 20000 50000 - - -\n".formatted(file, ALL));
+    var ended =
+        run("%s ZIP %s 4294967296 100 3 1 20000 50000 1000000000 - - -\n".formatted(file, ALL));
     assertThat(ended).isEqualTo(new Ended(0, "STARTED\nTIME_OVER\n", ""));
   }
 
@@ -224,7 +228,9 @@ class CheckProgramTest {
   void itEndsWithoutAnAnswerWhenItNeedsTooMuchMemory() throws Exception {
     var pdf = put(manyObjects(200_000));
     var ended =
-        run("%s PDF %s 100000000 100 3 60 20000 50000 - - -\n".formatted(pdf, ALL), "-Xmx12m");
+        run(
+            "%s PDF %s 100000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(pdf, ALL),
+            "-Xmx12m");
     assertThat(ended.code()).isNotZero();
     assertThat(ended.said()).isEqualTo("STARTED\n");
     assertThat(ended.complained()).isEmpty();
@@ -255,7 +261,10 @@ class CheckProgramTest {
   void anAttributeThatDoesNotFitIsTooMuch() throws Exception {
     var file = put(("<a b='" + "x ".repeat(30_000_000) + "'/>").getBytes(UTF_8));
     assertThat(
-            run("%s XML %s 100000000 100 3 60 20000 50000 - - -\n".formatted(file, ALL), "-Xmx32m")
+            run(
+                    "%s XML %s 100000000 100 3 60 20000 50000 1000000000 - - -\n"
+                        .formatted(file, ALL),
+                    "-Xmx32m")
                 .said())
         .isEqualTo("STARTED\nREFUSED TOO_MUCH\n");
   }
@@ -287,13 +296,17 @@ class CheckProgramTest {
     var text = java.util.Base64.getEncoder().encodeToString(pdf);
     var inText = put(("<a><b><![CDATA[" + text + "]]></b></a>").getBytes(UTF_8));
     assertThat(
-            run("%s XML %s 1000000000 100 3 60 20000 50000 - - -\n".formatted(inText, ALL), memory)
+            run(
+                    "%s XML %s 1000000000 100 3 60 20000 50000 1000000000 - - -\n"
+                        .formatted(inText, ALL),
+                    memory)
                 .said())
         .isEqualTo("STARTED\nPASSED\n");
     var inAttribute = put(("<a b='" + text + "'/>").getBytes(UTF_8));
     assertThat(
             run(
-                    "%s XML %s 1000000000 100 3 60 20000 50000 - - -\n".formatted(inAttribute, ALL),
+                    "%s XML %s 1000000000 100 3 60 20000 50000 1000000000 - - -\n"
+                        .formatted(inAttribute, ALL),
                     memory)
                 .said())
         .isEqualTo("STARTED\nREFUSED TOO_MUCH\n");
@@ -303,7 +316,7 @@ class CheckProgramTest {
   @Test
   void aFullDiskIsNotTheFaultOfTheFile() throws Exception {
     var pdf = put(InventedFiles.plainZip(ZEBEDEE));
-    var line = "%s ZIP %s 1000000000 100 3 60 20000 50000 - - -\n".formatted(pdf, ALL);
+    var line = "%s ZIP %s 1000000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(pdf, ALL);
     assertThat(runWithSmallFiles(line).said()).isEqualTo("STARTED\n");
   }
 
@@ -316,9 +329,10 @@ class CheckProgramTest {
         List.of(
             "",
             "\n",
-            "outside PDF PDF 100000000 100 3 60 20000 50000 - - -\n",
-            "%s PDF PDF 100000000 100 3 60 20000 50000 - - -\n".formatted(link),
-            "%s PDF PDF 100000000 100 3 60 20000 50000 - - -\n".formatted(UUID.randomUUID()),
+            "outside PDF PDF 100000000 100 3 60 20000 50000 1000000000 - - -\n",
+            "%s PDF PDF 100000000 100 3 60 20000 50000 1000000000 - - -\n".formatted(link),
+            "%s PDF PDF 100000000 100 3 60 20000 50000 1000000000 - - -\n"
+                .formatted(UUID.randomUUID()),
             "x".repeat(2700) + "\n")) {
       var ended = run(line);
       assertThat(ended.code()).as(line).isNotZero();

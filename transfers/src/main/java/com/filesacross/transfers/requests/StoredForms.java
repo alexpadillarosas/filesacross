@@ -49,13 +49,14 @@ final class StoredForms {
    * What came of it. The Super Admin and the people of the practice hear once that it changed.
    *
    * @param actor who wanted it
+   * @param subject the SigningPack, or the Request of a form on paper
    */
-  void note(Connection connection, Actor actor, UUID pack, KeptFile file, boolean fits)
+  void note(Connection connection, Actor actor, UUID subject, KeptFile file, boolean fits)
       throws SQLException {
     if (fits) {
       files.noteFits(connection, file);
     } else if (files.noteChanged(connection, file)) {
-      history.record(connection, HistoryEvent.SIGNED_FORM_CHANGED, actor, pack);
+      history.record(connection, HistoryEvent.SIGNED_FORM_CHANGED, actor, subject);
     }
   }
 }

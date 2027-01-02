@@ -1,6 +1,7 @@
 package com.filesacross.server.visitor;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static com.filesacross.server.testing.Sites.VISITOR_HOST;
@@ -423,8 +424,10 @@ class SignedFormsTest {
     var path = (Element) page.getElementsByTagName("path").item(0);
     assertThat(path.getAttribute("d")).isEqualTo("M100 200L400 100L700 300M800 50l0 0");
     // What only the practice knows.
-    assertThat(page.getDocumentElement().getTextContent())
-        .doesNotContain("QQQ-QQQ", "3 February", "2027", "Invented note", both.one().note() + "");
+    var all = page.getDocumentElement().getTextContent();
+    assertThat(all)
+        .doesNotContain("QQQ-QQQ", "3 February", "Invented note", both.one().note() + "");
+    assertThat(withoutIds(all)).doesNotContain("2027");
   }
 
   /** In the time of the practice, which isn't the one of the server or of Sydney. */

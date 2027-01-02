@@ -806,7 +806,8 @@ class PatientChecksTest {
         .body("closedReason", equalTo("CLOSED_BY_STAFF"))
         .body("closedChoice", equalTo("NOT_BELIEVED"))
         .body("closedNote", nullValue())
-        .body("history[0].choice", equalTo("NOT_BELIEVED"));
+        // Beside it is that the Patient was told.
+        .body("history.find { it.from == 'READY_TO_SEND' }.choice", equalTo("NOT_BELIEVED"));
     assertThat(statusOf(second)).isEqualTo("READY_TO_SEND");
     assertThat(
             helper.asAdministrator(

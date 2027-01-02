@@ -98,6 +98,7 @@ public record OpenMark(String value, Duration askAgain) {
               old.isRejected(),
               one.callName(),
               one.isSigner(),
+              one.isStillToSign(),
               one.phone(),
               one.reasons().stream()
                   .map(need -> Arrays.asList(need.reason(), need.day(), need.message()))

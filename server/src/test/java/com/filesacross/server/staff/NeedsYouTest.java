@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.RemindedRequests.moment;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -36,6 +37,7 @@ import com.filesacross.transfers.requests.NeedsYou;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -96,6 +98,7 @@ class NeedsYouTest {
   @Inject LinkKeys keys;
   @Inject RequestAnswers answers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -204,7 +207,8 @@ class NeedsYouTest {
       assertThat(row.get("callName")).isEqualTo(isToPatient ? "Mia Invented-Waiting" : null);
       assertThat(row.get("phone").equals("0491570157")).isEqualTo(isToPatient);
       row.keySet().removeAll(List.of("patient", "callName", "phone"));
-      assertThat(row.toString()).doesNotContain("Mia", "0491", "1970", "patient.example");
+      assertThat(withoutIds(row.toString()))
+          .doesNotContain("Mia", "0491", "1970", "patient.example");
     }
   }
 
@@ -576,7 +580,8 @@ class NeedsYouTest {
   void whatMovesInBetweenIsThereOnce(String what) {
     ways.begin();
     var which = all.opened();
-    ways.tell(which, PatientMessage.PROBLEM);
+    // It is true whatever becomes of the Request.
+    ways.tell(which, PatientMessage.ARRIVED);
     var close =
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '%s'";
     var open =
@@ -592,7 +597,7 @@ class NeedsYouTest {
               "DELETE FROM transfers.signing_pack WHERE id = '%s'"
                   .formatted(all.one().signingPack());
         };
-    var before = what.equals("goes") ? "FROM transfers.signing_pack p LEFT JOIN" : "DISTINCT";
+    var before = what.equals("goes") ? "LEFT JOIN transfers.signer s" : "DISTINCT";
     var staff = practices.person(all.one(), "STAFF");
     var hasChanged = new AtomicBoolean();
     var tasks =
@@ -654,6 +659,7 @@ class NeedsYouTest {
                           new Transactions(database),
                           answers,
                           notices,
+                          messages,
                           reminders,
                           extensions,
                           uploads,
@@ -1175,6 +1181,42 @@ class NeedsYouTest {
     assertThat(getIn(session, here("requests/open")).jsonPath().getList("requests"))
         .hasSizeBetween(190, 210);
     assertThat(statements(staff.id(), session)).isEqualTo(statements);
+  }
+
+  /** A call to somebody about each of 5,000, and every second one was signed on its own paper. */
+  @Test
+  void whoSignedEachOfManyIsOneQuestion() {
+    helper.makeTablesNew();
+    ways.begin();
+    var practice = all.one();
+    var entry = all.entry("NSW");
+    practices.confirmAddress(practice, entry, "records.%s@old.example".formatted(entry));
+    addMany(practice, entry);
+    change(
+        """
+        INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
+          SELECT gen_random_uuid(), practice_id, id, 'ARRIVED', '2026-12-23T01:00:00Z'
+          FROM transfers.request WHERE practice_id = '%1$s' AND id = pack_id;
+        INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
+            signer_name, signer_phone, authority, confirmed_by, confirmed_at)
+          SELECT r.id, r.practice_id, gen_random_uuid(), gen_random_uuid(), 'PDF', '2026-12-09',
+            'Pia Invented-Many', '0491570157', 'PARENT', '%2$s', '2026-12-09T01:00:00Z'
+          FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+          WHERE r.practice_id = '%1$s' AND r.id = p.id
+            AND substring(p.patient_name FROM '[0-9]+$')::int %% 2 = 0;
+        UPDATE transfers.signing_pack SET someone_else_signs = true
+          WHERE id IN (SELECT request_id FROM transfers.paper_form)\
+        """
+            .formatted(practice.id(), practice.practiceAdmin()));
+    helper.asAdministrator(ANALYZE + ", transfers.paper_form");
+    var staff = practices.person(practice, "STAFF");
+    var session = practices.sessionOf(staff);
+    var tasks = seen.of(practice, staff);
+    assertThat(tasks.getList("tasks.findAll { it.step == 'PHONE_PATIENT' }.phone"))
+        .hasSize(5000)
+        .filteredOn("0491570157"::equals)
+        .hasSize(2500);
+    isFast(session, "needs-you", "needs-you/mark");
   }
 
   /**

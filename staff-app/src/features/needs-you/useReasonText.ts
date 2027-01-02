@@ -51,5 +51,22 @@ export function useReasonText() {
           words: t(`needsYou.script.${reason as WithScript}`, { reference }),
         })
       : undefined;
-  return { why, help, script };
+  /** What to say to a Patient or Signer. It names no Old Practice, no reason and no Reference. */
+  const tell = (
+    { message }: Need,
+    practice: string,
+    reader: 'PATIENT' | 'SIGNER' | 'EXPECTED_SIGNER',
+    isFirst: boolean,
+  ): string | undefined => {
+    const words = `needsYou.tell.${message ?? ''}.${reader}`;
+    if (!i18n.exists(words)) {
+      return undefined;
+    }
+    const said = t(words as 'needsYou.tell.PROBLEM.PATIENT');
+    // Whoever phones says only once who it is.
+    return isFirst
+      ? t('needsYou.say', { practice, words: said })
+      : t('needsYou.sayMore', { words: said });
+  };
+  return { why, help, script, tell };
 }

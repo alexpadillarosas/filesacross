@@ -7,10 +7,7 @@ import com.filesacross.transfers.requests.FormText.WhoPart;
 import com.filesacross.transfers.requests.WhoSigns.Patient;
 import com.filesacross.transfers.requests.WhoSigns.SomeoneElse;
 import jakarta.enterprise.context.ApplicationScoped;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -18,8 +15,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * The only place that has the words of the form, and puts the facts in them. It needs nothing but
@@ -31,19 +26,22 @@ public class FormWords {
   /** The newest one, which everybody signs who signs now. */
   public static final int VERSION = 3;
 
-  private static final Pattern PLACE = Pattern.compile("\\{([a-zA-Z]+)}");
   private static final DateTimeFormatter DATE =
       DateTimeFormatter.ofPattern("d MMMM uuuu", Locale.ENGLISH);
 
   private final int version;
-  private final Properties words;
+  private final Words words;
 
   public FormWords() {
-    this(VERSION, read(VERSION));
+    this(VERSION, Words.read("form-words-" + VERSION));
   }
 
   /** For tests, and nobody else: other words, as a later release may have them. */
   public FormWords(int version, Properties words) {
+    this(version, new Words(words));
+  }
+
+  private FormWords(int version, Words words) {
     this.version = version;
     this.words = words;
   }
@@ -51,7 +49,7 @@ public class FormWords {
   public FormText with(FormFacts facts) {
     var patient = facts.patient();
     var who = facts.who();
-    var born = DATE.format(patient.dateOfBirth());
+    var born = date(patient.dateOfBirth());
     var values = new HashMap<String, String>();
     values.put("name", patient.name());
     values.put("born", born);
@@ -139,38 +137,17 @@ public class FormWords {
     }
   }
 
-  /** In one pass, so that nothing in a name is taken for a place. */
   private String fill(String word, Map<String, String> values) {
-    var text = words.getProperty(word);
-    if (text == null) {
-      throw new IllegalStateException("The form has no words for " + word);
-    }
-    return PLACE
-        .matcher(text)
-        .replaceAll(place -> {
-          var value = values.get(place.group(1));
-          if (value == null) {
-            throw new IllegalStateException("Nothing belongs into " + place.group());
-          }
-          return Matcher.quoteReplacement(value);
-        });
+    return words.fill(word, values);
+  }
+
+  /** As people write it. */
+  static String date(LocalDate day) {
+    return DATE.format(day);
   }
 
   /** As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. */
   static String grouped(String digits) {
     return PhoneNumber.grouped(digits);
-  }
-
-  private static Properties read(int version) {
-    var words = new Properties();
-    try (var file =
-        new InputStreamReader(
-            FormWords.class.getResourceAsStream("form-words-" + version + ".properties"),
-            StandardCharsets.UTF_8)) {
-      words.load(file);
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
-    return words;
   }
 }

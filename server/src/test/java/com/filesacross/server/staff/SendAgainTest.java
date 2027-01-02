@@ -22,6 +22,7 @@ import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -92,6 +93,7 @@ class SendAgainTest {
   @Inject OpenedRequests requests;
   @Inject Transactions transactions;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Sendings sendings;
   @Inject ChangeWork work;
   @Inject ReferenceWork references;
@@ -283,7 +285,7 @@ class SendAgainTest {
     afterTheSeconds();
     assertThat(statusOf(side)).isEqualTo("SENT");
     SentEmails.clear();
-    emails.sendDue();
+    people.sendOthers();
     var email = SentEmails.all().getLast();
     assertThat(email.to()).isEqualTo(to);
     var link =

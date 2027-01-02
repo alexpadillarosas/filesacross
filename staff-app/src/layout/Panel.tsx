@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { forgetFocus, hasLostFocus } from '../shared/focus';
 import { TextButton } from '../shared/TextButton';
@@ -43,21 +43,8 @@ export function Panel(props: PanelProps) {
   const here = useRef<HTMLElement>(null);
   /** The next Escape closes it, whatever is typed in it. */
   const [isWarned, setWarned] = useState(false);
+  // Before the heading gets the focus below, because somebody can press Escape at once.
   useLayoutEffect(() => {
-    // After every change, and after what is in it did about it by itself.
-    if (here.current && hasLostFocus(here.current)) {
-      here.current.querySelector('h2')?.focus({ preventScroll: true });
-    }
-  });
-  useLayoutEffect(() => {
-    const panel = here.current;
-    return () => {
-      if (panel) {
-        forgetFocus(panel);
-      }
-    };
-  }, []);
-  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const { target } = event;
       const panel = here.current;
@@ -98,6 +85,20 @@ export function Panel(props: PanelProps) {
       document.removeEventListener('keydown', onKey);
     };
   }, [beside, isWarned, onClose]);
+  useLayoutEffect(() => {
+    // After every change, and after what is in it did about it by itself.
+    if (here.current && hasLostFocus(here.current)) {
+      here.current.querySelector('h2')?.focus({ preventScroll: true });
+    }
+  });
+  useLayoutEffect(() => {
+    const panel = here.current;
+    return () => {
+      if (panel) {
+        forgetFocus(panel);
+      }
+    };
+  }, []);
   const goOn = () => {
     setWarned(false);
   };

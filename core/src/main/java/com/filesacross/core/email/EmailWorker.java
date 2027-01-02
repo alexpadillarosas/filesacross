@@ -89,7 +89,11 @@ public class EmailWorker {
           Template.PAGE_FORM_SIGNED,
           Template.DELIVERY_RECEIPT,
           Template.DELIVERY_RECEIPT_COPY,
-          Template.FILES_DELETED_SOON);
+          Template.FILES_DELETED_SOON,
+          Template.PERSON_SENT,
+          Template.PERSON_ARRIVED,
+          Template.PERSON_PROBLEM,
+          Template.PERSON_WITHDRAWN);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -280,7 +284,8 @@ public class EmailWorker {
         var about = answer.getObject(answer.getObject(16) == null ? 8 : 16, UUID.class);
         var email =
             isOfModule(template, grant)
-                ? new ModuleEmails.Sent(template, about, grant, answer.getObject(15, UUID.class))
+                ? new ModuleEmails.Sent(
+                    due.id(), template, about, grant, answer.getObject(15, UUID.class))
                 : null;
         var practice = PracticeStates.current(connection);
         // Before anything is asked about its time, which doesn't run meanwhile.
@@ -530,7 +535,10 @@ public class EmailWorker {
     }
   }
 
-  /** It was sent, whatever another worker does with it at this moment. */
+  /**
+   * It was sent, whatever another worker does with it at this moment. When it is due stays as
+   * {@link #take} wrote it, and {@link Outbox#toPersons} finds out from that when it left.
+   */
   private static void end(Connection connection, UUID id, String messageId) throws SQLException {
     try (var change =
         connection.prepareStatement(
@@ -609,7 +617,7 @@ public class EmailWorker {
                   WHERE e.id = b.id AND (b.report IS NULL OR b.report = ANY (?))
                   RETURNING e.template, b.report, coalesce(e.grant_id, (
                     SELECT grant_id FROM core.access_code WHERE id = e.access_code_id)),
-                    e.access_code_id, e.about_id\
+                    e.access_code_id, e.about_id, e.id\
                   """)) {
             change.setString(1, report.messageId());
             change.setString(2, report.kind().name());
@@ -627,6 +635,7 @@ public class EmailWorker {
                     .reported(
                         connection,
                         new ModuleEmails.Sent(
+                            answer.getObject(6, UUID.class),
                             template,
                             about == null
                                 ? links.find(connection, grant).orElseThrow().subject()

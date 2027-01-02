@@ -63,7 +63,7 @@ for (const mode of MODES) {
         ` UPDATE transfers.signing_pack SET patient_phone = '0491570159', patient_email = NULL` +
         ` WHERE id = '${told.pack}'; INSERT INTO transfers.patient_call (id, practice_id,` +
         ` request_id, about, made_at) VALUES (gen_random_uuid(), '${practice.id}',` +
-        ` '${told.request}', 'PROBLEM', now())`,
+        ` '${told.request}', 'ARRIVED', now())`,
     );
     const entry = newOldPractice(
       practice,
@@ -89,7 +89,7 @@ for (const mode of MODES) {
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.reference)).toBeVisible();
       const html = await page.evaluate(() => document.documentElement.outerHTML);
-      expect(html).not.toMatch(/Omar|Lina|0491/);
+      expect(html).not.toMatch(/Omar|Lina|0491 ?570 ?159/);
       await expectAccessible(page);
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.patient).first()).toBeVisible();
@@ -141,6 +141,40 @@ for (const mode of MODES) {
       await link(page, 'Needs you').press('Enter');
       await expect(page.getByText('Nobody to call today.')).toBeVisible();
       await expectScreen(page, 'Needs you', mode);
+    });
+
+    await test.step('before somebody ends a Request, they read how the Patient hears of it', async () => {
+      await page.goto(`${STAFF}/requests/${helpless.request}`);
+      await button(page, 'Withdraw it, because the patient changed their mind').press('Enter');
+      await expect(
+        page.getByText('We email the patient that the request was withdrawn.'),
+      ).toBeVisible();
+      await expectFits(page);
+      await button(page, 'Keep it as it is').press('Enter');
+
+      await page.goto(`${STAFF}/requests/${told.request}`);
+      await button(page, 'Close it for another reason').press('Enter');
+      await expect(
+        page.getByText('"Needs you" asks somebody at your practice to phone the patient.'),
+      ).toBeVisible();
+      await expectFits(page);
+      await page.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
+      await button(page, 'Close this Request').press('Enter');
+      await expect(page.getByText('The Request is closed.')).toBeFocused();
+      const todo = page.getByRole('region', { name: 'What to do' });
+      await expect(todo).toContainText('There is a problem with your request for records.');
+      await expect(todo).toContainText('Only for you: the status of this Request is');
+      await expect(todo).not.toContainText(told.oldPractice);
+      await expectScreen(page, 'Request', mode);
+      await expectFits(page);
+      await link(page, 'Needs you').press('Enter');
+      await link(page, `Phone ${told.patient}`).press('Enter');
+      await button(page, 'Done, I told them').press('Enter');
+      await button(page, 'Yes, I told them').press('Enter');
+      await expect(
+        page.getByText('Saved. The History says who told them, and when.'),
+      ).toBeFocused();
+      await link(page, 'Needs you').press('Enter');
     });
 
     await test.step('an address is checked by a second person', async () => {

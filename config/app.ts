@@ -18,7 +18,7 @@ export function appConfig(originSetting: string, ...plugins: Plugin[]) {
     // As the production web proxy sends them with a page, which no browser may keep (Q-51).
     const headers = {
       ...(originSetting === 'FILESACROSS_STAFF_ORIGIN'
-        ? staffHeaders(process.env.RECORDS_ADDRESS)
+        ? staffHeaders(process.env.RECORDS_ADDRESS, process.env.INCOMING_ADDRESS)
         : visitorHeaders(process.env.INCOMING_ADDRESS)),
       'Cache-Control': 'no-store',
     };

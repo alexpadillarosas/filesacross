@@ -724,7 +724,7 @@ public class FormResource {
     };
   }
 
-  static WhoSigns.Typed who(String helper, TypedSignerRequest signer) {
+  public static WhoSigns.Typed who(String helper, TypedSignerRequest signer) {
     // Our own page never says both.
     if (helper != null && signer != null) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);

@@ -2,7 +2,7 @@
 @import "@filesacross/ui-tokens/theme.css";
 @import "@filesacross/ui-tokens/palettes.css";
 
-/* The poster of a public page. */
+/* The poster of a public page, and a form to sign on paper. */
 @page poster {
   size: A4 portrait;
   margin: 15mm;

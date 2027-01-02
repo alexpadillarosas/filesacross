@@ -48,6 +48,7 @@ import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestLinks;
 import com.filesacross.transfers.requests.SentCopy;
 import com.filesacross.transfers.requests.SentRequests;
+import com.filesacross.transfers.requests.SentScan;
 import com.filesacross.transfers.requests.UnconfirmedRecords;
 import com.filesacross.transfers.requests.UploadResult;
 import io.restassured.response.Response;
@@ -632,6 +633,7 @@ class MissingFileTest {
           Map.entry("POST /active", List.of(200, 200)),
           Map.entry("POST /request", List.of(401, 401)),
           Map.entry("POST /signed-form", List.of(401, 401)),
+          Map.entry("POST /paper-form", List.of(401, 401)),
           Map.entry("POST /reminder", List.of(401, 401)),
           Map.entry("POST /answer", List.of(401, 401)),
           Map.entry("POST /files", List.of(200, 200)),
@@ -777,12 +779,15 @@ class MissingFileTest {
     var visit = links.find(link, visiting, Action.SEE_WHAT_WAS_SENT).orElseThrow();
     assertThat(sentRequests.see(visit, visiting)).isPresent();
     assertThat(sentRequests.copy(visit, visiting)).isInstanceOf(SentCopy.Made.class);
+    // Nobody signed this one on paper.
+    assertThat(sentRequests.scan(visit, visiting)).isInstanceOf(SentScan.Changed.class);
     assertThat(reminders.choose(visit, visiting, "15/1/2027"))
         .isInstanceOf(ChosenDayResult.Done.class);
     incomplete();
     var before = all.history("REQUEST_ANSWERED", "REMINDER_DAY_CHOSEN", STATUS);
     assertThat(sentRequests.see(visit, visiting)).isEmpty();
     assertThat(sentRequests.copy(visit, visiting)).isInstanceOf(SentCopy.NotOpen.class);
+    assertThat(sentRequests.scan(visit, visiting)).isInstanceOf(SentScan.NotOpen.class);
     assertThat(reminders.choose(visit, visiting, "16/1/2027"))
         .isInstanceOf(ChosenDayResult.NotOpen.class);
     assertThat(

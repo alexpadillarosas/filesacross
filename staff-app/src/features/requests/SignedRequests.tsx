@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { findRequests, type SigningPack } from '../../api/requests';
+import { LINK } from '../../shared/link';
 import { Detail } from '../../shared/Detail';
 import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
@@ -141,7 +143,7 @@ export function SignedRequests(props: SignedRequestsProps) {
       <section className="grid gap-3">
         <h2 className="font-bold">{t('request.oldPractices')}</h2>
         <ul className="grid gap-3">
-          {pack.requests.map(({ id, reference, status, closedReason, oldPractice }) => (
+          {pack.requests.map(({ id, reference, status, closedReason, oldPractice, paperForm }) => (
             <li
               key={id}
               className="grid gap-1 rounded-xl border border-line px-4 py-3 wrap-anywhere"
@@ -150,6 +152,20 @@ export function SignedRequests(props: SignedRequestsProps) {
               {!oldPractice.state && <p className="text-sm">{t('directory.asWritten')}</p>}
               <p className="text-sm">{t('request.reference', { reference })}</p>
               <p className="text-sm">{statusText({ status, closedReason })}</p>
+              {paperForm && (
+                <p className="text-sm">
+                  {t('paper.signed', {
+                    date: longDate(paperForm.signedOn, i18n.language),
+                    person: paperForm.by ?? t('emailForm.somebody'),
+                  })}
+                </p>
+              )}
+              {/* Each one on paper has a form of its own, and the others can still wait for theirs. */}
+              {(paperForm ?? status === 'WAITING_FOR_SIGNATURE') && (
+                <Link to={`/requests/${id}`} className={LINK}>
+                  {t('paper.openRequest', { reference })}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

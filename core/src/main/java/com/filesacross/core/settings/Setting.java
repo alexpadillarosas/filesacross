@@ -407,6 +407,11 @@ public enum Setting {
   /** As above, for the number of files that were begun. */
   UPLOADS_PER_DAY(
       "upload.files-per-day", Type.COUNT, 300, 50, 1000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For the scan of a form that somebody signed on paper. */
+  PAPER_SIZE("paper-form.size", Type.MEGABYTES, 20, 5, 30, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /** For one Request within 24 hours. A scan that was removed or not accepted still counts. */
+  PAPER_SCANS_PER_DAY(
+      "paper-form.scans-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
    * How long a file stays that nobody sends to the practice. The clock starts for each file with
    * its upload.
@@ -745,7 +750,13 @@ public enum Setting {
       "call.not-opened", Type.COUNT, 3, 1, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
   /** For so long at most somebody can put off a call. A day that was chosen before stays. */
   LATEST_CALL_AGAIN(
-      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
+      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How often a private person hears within 24 hours that there is a problem with one request, by
+   * email or in a call. One more is dropped, because the person was asked to phone already.
+   */
+  PROBLEM_MESSAGES_PER_DAY(
+      "person.problem-per-day", Type.COUNT, 1, 1, 3, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

@@ -4,7 +4,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { setting } from './apps';
 import { newUploadLink, sign, type Person, type Signer } from './people';
 import { button, field } from './screens';
-import { expectHeading, inDatabase, inEmailTo, secret } from './steps';
+import { expectHeading, inDatabase, inEmailTo, secret, openAfresh } from './steps';
 
 /** A Request that was sent, and how an Old Practice opens it. */
 export const VISITOR = setting('FILESACROSS_VISITOR_ORIGIN');
@@ -107,7 +107,7 @@ export async function newSent(
  * @param before the code of an earlier email to the same address
  */
 export async function enter(page: Page, sent: Sent, before?: string) {
-  await page.goto(sent.link);
+  await openAfresh(page, sent.link);
   await button(page, 'Send me a code').press('Enter');
   await expectHeading(page, TYPING);
   const code = await codeFor(sent, before);

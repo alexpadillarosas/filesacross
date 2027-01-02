@@ -6,6 +6,7 @@ import com.filesacross.server.access.CurrentCaller;
 import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
+import com.filesacross.server.staff.PaperFormResource.PaperFormAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestResource.OpenRequest;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
@@ -60,6 +61,7 @@ public class SigningPackResource {
    * @param status left out when this version doesn't know it
    * @param closedReason only of a closed one
    * @param closing only of one that is signed and not sent
+   * @param paperForm left out unless this one was signed on paper
    */
   @Schema(
       name = "PreparedRequest",
@@ -70,7 +72,8 @@ public class SigningPackResource {
       Status status,
       ClosedReason closedReason,
       AskedOldPracticeAnswer oldPractice,
-      ClosingAnswer closing) {}
+      ClosingAnswer closing,
+      PaperFormAnswer paperForm) {}
 
   /**
    * What to know before closing one because a corrected form takes its place.
@@ -160,7 +163,8 @@ public class SigningPackResource {
                       request.status(),
                       request.reason(),
                       AskedOldPracticeAnswer.of(request.oldPractice()),
-                      ClosingAnswer.of(request.closing())))
+                      ClosingAnswer.of(request.closing()),
+                      PaperFormAnswer.of(pack, request)))
               .toList());
     }
   }
