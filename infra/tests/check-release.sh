@@ -1324,7 +1324,7 @@ REFUSED NOT_SCANNABLE"
   }
   # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
   local since=$SECONDS
-  box sh -c 'cat >/run/sample.sh' <<'SAMPLE'
+  docker exec -i "$BOX" sh -c 'cat >/run/sample.sh' <<'SAMPLE'
 n=0
 while [ $n -lt 64 ]; do
   n=$((n+1))
@@ -1340,6 +1340,7 @@ SAMPLE
   WAIT=330 check "it is refused, too" wait_until too_much
   kill "$sampler" 2>/dev/null || true
   box sh -c 'df -h /var/lib/filesacross-check /data; findmnt -T /var/lib/filesacross-check; cat /proc/sys/vm/dirty_*; uname -r; nproc' >>/tmp/samples.txt
+  echo "TOOK $((SECONDS - since)) seconds" >>/tmp/samples.txt
   say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
     ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"
