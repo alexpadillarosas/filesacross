@@ -34,8 +34,8 @@ services:
       MINIO_ROOT_USER: ${INCOMING_KEY:?use ./start.sh}
       MINIO_ROOT_PASSWORD: ${INCOMING_SECRET:?use ./start.sh}
       MINIO_REGION: ap-southeast-2
-      # Only the page of the practices may send files there, as in infra/records.yaml.
-      MINIO_API_CORS_ALLOW_ORIGIN: ${FILESACROSS_VISITOR_ORIGIN:?use ./start.sh}
+      # Only our two pages may send files there, as in infra/records.yaml.
+      MINIO_API_CORS_ALLOW_ORIGIN: ${FILESACROSS_STAFF_ORIGIN:?use ./start.sh},${FILESACROSS_VISITOR_ORIGIN:?use ./start.sh}
     ports:
       - '127.0.0.1:${FILESACROSS_STORE_PORT:?use ./start.sh}:9000'
     volumes:

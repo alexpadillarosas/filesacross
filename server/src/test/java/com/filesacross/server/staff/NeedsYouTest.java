@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.RemindedRequests.moment;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -36,6 +37,7 @@ import com.filesacross.transfers.requests.NeedsYou;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -96,6 +98,7 @@ class NeedsYouTest {
   @Inject LinkKeys keys;
   @Inject RequestAnswers answers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -277,7 +280,8 @@ class NeedsYouTest {
       assertThat(row.get("callName")).isEqualTo(isToPatient ? "Mia Invented-Waiting" : null);
       assertThat(row.get("phone").equals("0491570157")).isEqualTo(isToPatient);
       row.keySet().removeAll(List.of("patient", "callName", "phone"));
-      assertThat(row.toString()).doesNotContain("Mia", "0491", "1970", "patient.example");
+      assertThat(withoutIds(row.toString()))
+          .doesNotContain("Mia", "0491", "1970", "patient.example");
     }
   }
 
@@ -649,7 +653,8 @@ class NeedsYouTest {
   void whatMovesInBetweenIsThereOnce(String what) {
     ways.begin();
     var which = all.opened();
-    ways.tell(which, PatientMessage.PROBLEM);
+    // It is true whatever becomes of the Request.
+    ways.tell(which, PatientMessage.ARRIVED);
     var close =
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '%s'";
     var open =
@@ -727,6 +732,7 @@ class NeedsYouTest {
                           new Transactions(database),
                           answers,
                           notices,
+                          messages,
                           reminders,
                           extensions,
                           uploads,
@@ -1262,7 +1268,7 @@ class NeedsYouTest {
     change(
         """
         INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
-          SELECT gen_random_uuid(), practice_id, id, 'PROBLEM', '2026-12-23T01:00:00Z'
+          SELECT gen_random_uuid(), practice_id, id, 'ARRIVED', '2026-12-23T01:00:00Z'
           FROM transfers.request WHERE practice_id = '%1$s' AND id = pack_id;
         INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
             signer_name, signer_phone, authority, confirmed_by, confirmed_at)
@@ -1288,7 +1294,8 @@ class NeedsYouTest {
 
   /**
    * The same when files have arrived for nearly half of them, each with one that has a virus, and
-   * somebody has asked for more once. So each row asks when that was.
+   * somebody has asked for more once. So each row asks when that was. Each link is for missing
+   * files now, and for half of them some were sent that are still being checked.
    */
   @Test
   void amongManyWithBlockedFilesItIsFast() {
@@ -1318,6 +1325,14 @@ class NeedsYouTest {
           asked_by, press, asked_at)
         SELECT gen_random_uuid(), '%1$s', id, 0, 'Invented', '%3$s', gen_random_uuid(), '%4$s'
         FROM arrived;
+        UPDATE core.access_grant SET adding_from = '%4$s',
+            adding_until = '%4$s'::timestamptz + interval '7 days'
+          WHERE subject_id IN (SELECT id FROM arrived) AND purpose = 'UPLOAD';
+        INSERT INTO transfers.delivery (id, practice_id, request_id, round, state, made_at, kind,
+          sender_name, press, sent_at)
+        SELECT gen_random_uuid(), '%1$s', a.id, 100, 'SENT', '%4$s', 'FULL', 'Invented',
+          gen_random_uuid(), '%4$s' FROM arrived a JOIN transfers.signing_pack p ON p.id = a.id
+        WHERE substring(p.patient_name FROM '[0-9]+$')::int %% 2 = 0;
         DROP TABLE arrived\
         """
             .formatted(
@@ -1337,6 +1352,21 @@ class NeedsYouTest {
             tasks.getList("tasks.findAll { it.reasons.reason.contains('RECORD_ARRIVED') }.request"))
         .hasSize(2351);
     isFast(practice, session, "needs-you", "needs-you/mark", "requests/list");
+
+    // So many fit into the Map, which also says what is being added.
+    change(
+        """
+        SET LOCAL session_replication_role = replica;
+        DELETE FROM transfers.request r USING transfers.signing_pack p WHERE p.id = r.pack_id
+          AND r.practice_id = '%s' AND (r.status <> 'RECEIVED'
+            OR substring(p.patient_name FROM '[0-9]+$')::int %% 8 < 2)\
+        """
+            .formatted(practice.id()));
+    helper.asAdministrator(ANALYZE);
+    var open = getIn(session, here(practice, "requests/open")).jsonPath();
+    assertThat(open.getList("requests")).hasSizeBetween(1700, 1800);
+    assertThat(open.getList("requests.findAll { it.addedAt != null }")).hasSizeBetween(850, 900);
+    isFast(practice, session, "requests/open", "requests/open/mark", "requests/list");
   }
 
   private String here(String what) {

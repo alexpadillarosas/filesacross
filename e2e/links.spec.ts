@@ -1,8 +1,9 @@
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { codeOf, untilCodeLasts } from './authenticator';
 import { invite, newPractice } from './people';
 import { expectScreen, field, MODES, open } from './screens';
 import { secret, STAFF } from './steps';
+import { test } from './test';
 
 /** What a link shows when something went wrong with it. In every browser, light and dark. */
 for (const mode of MODES) {

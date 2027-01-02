@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,6 +24,7 @@ import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.LinkExtensions;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -85,6 +87,7 @@ class RequestSearchTest {
   @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -584,7 +587,7 @@ class RequestSearchTest {
     assertThat(row.get("request")).isEqualTo(list.getMap("requests[0]"));
     assertThat(list.getString("requests[0].id")).isEqualTo(id);
     // Nor does it say why it was found.
-    assertThat(ask("fennimore").asString()).doesNotContain(BEFORE, "1970");
+    assertThat(withoutIds(ask("fennimore").asString())).doesNotContain(BEFORE, "1970");
     ask("fennimore")
         .then()
         .header("Cache-Control", "no-store")
@@ -959,6 +962,7 @@ class RequestSearchTest {
                 new Transactions(changing),
                 requestAnswers,
                 notices,
+                messages,
                 reminders,
                 extensions,
                 uploads,
@@ -1030,6 +1034,7 @@ class RequestSearchTest {
                   new Transactions(countingReads(reads)),
                   requestAnswers,
                   notices,
+                  messages,
                   reminders,
                   extensions,
                   uploads,

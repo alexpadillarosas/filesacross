@@ -21,6 +21,8 @@ import java.util.UUID;
  * @param closing what Staff said when they closed it, or null
  * @param reopening whether it can be opened again, or null unless it is closed
  * @param stop what to know before ending it, or null when it can't be ended here
+ * @param arrival what the Patient, or whoever signed, hears when somebody confirms that all has
+ *     arrived, or records that it arrived another way, or null when nobody can now
  * @param told what became of telling the Old Practice that Staff ended it, or that its Record
  *     arrived another way, or null when it isn't ended like this or nobody had to be told
  * @param wasBeingChecked whether Staff ended it like this while files that had arrived weren't
@@ -66,6 +68,7 @@ public record OpenedRequest(
     StaffClosing closing,
     Reopen reopening,
     Stop stop,
+    PatientMessages.Told arrival,
     EndNotices.Told told,
     boolean wasBeingChecked,
     Arriving arriving,
@@ -75,6 +78,7 @@ public record OpenedRequest(
     Sent sent,
     Checked checked,
     Received received,
+    Adding adding,
     List<RecordDownloads.Round> rounds,
     Confirmed confirmed,
     List<History.EndedFiles> ended,
@@ -100,6 +104,7 @@ public record OpenedRequest(
    * @param callName of the Patient, or of whoever signed. Null without such a call, and when
    *     nothing says who signed
    * @param isSigner whether that is somebody else than the Patient
+   * @param isStillToSign as {@link PatientContact.Found} says it
    * @param phone of that person, or null when none is known. That of the Old Practice stands with
    *     its entry
    * @param firstDay for "Call again on", by the calendar of the practice
@@ -110,6 +115,7 @@ public record OpenedRequest(
       Map<CallAbout, String> versions,
       String callName,
       boolean isSigner,
+      boolean isStillToSign,
       String phone,
       LocalDate firstDay,
       LocalDate lastDay,
@@ -134,6 +140,9 @@ public record OpenedRequest(
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
    * @param canWithdraw false when only closing it is possible
    * @param telling what the Old Practice will hear
+   * @param onWithdrawal what the Patient, or whoever signed, hears when it is withdrawn now, or
+   *     null when only closing it is possible
+   * @param onClosing the same when Staff close it
    * @param reopening whether it can be opened again when Staff close it now
    */
   public record Stop(
@@ -141,6 +150,8 @@ public record OpenedRequest(
       int keptDays,
       boolean canWithdraw,
       EndNotices.Telling telling,
+      PatientMessages.Told onWithdrawal,
+      PatientMessages.Told onClosing,
       Reopen reopening) {}
 
   /**
@@ -150,8 +161,12 @@ public record OpenedRequest(
    * @param heldUntil the day on which the last files are deleted that the practice has and that
    *     nobody has confirmed. Until then, nothing can be recorded. Null when there are none
    */
-  public record Arriving(
-      EndNotices.Telling telling, EndNotices.Told earlier, LocalDate heldUntil) {}
+  public record Arriving(EndNotices.Telling telling, EndNotices.Told earlier, LocalDate heldUntil) {
+
+    boolean isPossible() {
+      return heldUntil == null;
+    }
+  }
 
   /**
    * @param route null when only a later release knows it
@@ -242,6 +257,21 @@ public record OpenedRequest(
    * @param told what became of the email that asks, or null as long as none was due
    */
   public record Checked(Instant sentAt, int questions, EndNotices.Told told) {}
+
+  /**
+   * The Old Practice left a file out and can add it now, or did and it is being checked. Nothing
+   * here says anything about a file that isn't sent.
+   *
+   * @param until the last time for it. Null once it is over
+   * @param stopped {@link LinkState#LOCKED} or {@link LinkState#ON_HOLD} when nobody can use the
+   *     link until that ends, or null
+   * @param sentAt when what is being checked was sent, or null without that
+   * @param files how many of those there are
+   * @param missing how many were left out the last time that something arrived
+   * @param isLost whether files were sent that the practice never gets, because their link ended
+   */
+  public record Adding(
+      LastTime until, LinkState stopped, Instant sentAt, int files, int missing, boolean isLost) {}
 
   /**
    * @param files how many

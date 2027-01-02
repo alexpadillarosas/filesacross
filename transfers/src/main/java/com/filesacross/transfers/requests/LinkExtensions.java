@@ -126,6 +126,18 @@ public class LinkExtensions {
     return link.isOver() || LinkConditions.of(connection, gate, link, now).state().isOver();
   }
 
+  /** What Staff see of what is missing and of what was added, or null without anything of it. */
+  OpenedRequest.Adding addingOf(Connection connection, UUID request, Instant now)
+      throws SQLException {
+    var link = links.current(connection, request).orElse(null);
+    return MissingFiles.forStaff(
+        connection,
+        request,
+        link,
+        link == null ? null : LinkConditions.of(connection, gate, link, now).state(),
+        now);
+  }
+
   /**
    * What the page of a Request says about the time of its link. Nothing when that isn't what it
    * waits for, or while it is about to be sent again.

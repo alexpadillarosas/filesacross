@@ -1,5 +1,5 @@
 /** The nine palettes (Story 8.1). Every other screen is checked in Lavender only. */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { contrast } from '../ui-tokens/src/contrast';
@@ -12,6 +12,7 @@ import { coloursIn, cornerOf, holdApp } from './firstFrame';
 import { backgroundOf, newPerson, newPractice, signInAs } from './people';
 import { button, link, MODES } from './screens';
 import { expectHeading, inDatabase, STAFF } from './steps';
+import { test } from './test';
 
 const NAMES = {
   blue: 'Clear blue',

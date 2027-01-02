@@ -14,7 +14,6 @@ import com.filesacross.server.web.ProblemCode;
 import com.filesacross.server.web.ProblemException;
 import com.filesacross.server.web.VisitorAddress;
 import com.filesacross.transfers.requests.LinkAnswer;
-import com.filesacross.transfers.requests.LinkState;
 import com.filesacross.transfers.requests.RequestLinks;
 import io.vertx.core.http.HttpServerRequest;
 import jakarta.ws.rs.Consumes;
@@ -106,20 +105,25 @@ public class LinkResource {
   /**
    * What a link is good for. The page of the Request says itself when its time is over, and that is
    * open only after the code. So whoever has nothing but the link hears that it works as long as a
-   * code opens it.
+   * code opens it. The same holds for a link that is only for adding a missing file by now: this is
+   * said only while it is open in this browser.
    */
   @Schema(name = "ShownLinkState")
   public enum ShownState {
     WORKS,
+    FOR_MISSING_FILE,
     ON_HOLD,
     ENDED,
     STOPPED,
     LOCKED,
     EXPIRED;
 
-    private static ShownState of(LinkState state) {
-      return switch (state) {
-        case WORKS, FINISHING -> WORKS;
+    private static ShownState of(LinkAnswer.Shown shown) {
+      if (shown.isForMissingFile()) {
+        return FOR_MISSING_FILE;
+      }
+      return switch (shown.state()) {
+        case WORKS, FINISHING, ADDING -> WORKS;
         case ON_HOLD -> ON_HOLD;
         case ENDED -> ENDED;
         case STOPPED -> STOPPED;
@@ -521,7 +525,7 @@ public class LinkResource {
   static ShownLinkAnswer body(LinkAnswer.Shown shown) {
     return new ShownLinkAnswer(
         shown.link(),
-        ShownState.of(shown.state()),
+        ShownState.of(shown),
         shown.practiceName() == null
             ? null
             : new AskingPracticeAnswer(shown.practiceName(), shown.practicePhone()),

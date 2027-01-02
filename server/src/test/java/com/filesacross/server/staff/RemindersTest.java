@@ -24,6 +24,7 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -88,6 +89,7 @@ class RemindersTest {
   @Inject ReminderPlans plans;
   @Inject ReminderEmails reminderEmails;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Sendings sendings;
   @Inject Outbox outbox;
   @Inject EmailSender recording;
@@ -250,7 +252,7 @@ class RemindersTest {
   /** The first email leaves, and a browser knows its link. It isn't open yet. */
   private Opened opened(String request, String reference, UUID entry) {
     SentEmails.clear();
-    emails.sendDue();
+    people.sendOthers();
     var token = remember(SentEmails.tokenIn(SentEmails.all().getFirst()));
     var link =
         ask(

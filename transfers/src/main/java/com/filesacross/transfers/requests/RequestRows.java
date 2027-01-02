@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.files.RefusedFiles;
@@ -39,22 +40,24 @@ final class RequestRows {
 
   /**
    * SQL: when the link of the Request "r" was locked. Only while Staff can do something about it:
-   * the Old Practice still has something to do, the link isn't over at the moment of the parameter,
-   * and it went to the address that is confirmed now, with the same confirmation.
+   * the Old Practice still has something to do, or can add a missing file, the link isn't over at
+   * the moment of the parameter, and it went to the address that is confirmed now, with the same
+   * confirmation.
    */
   static final String LOCKED_AT =
       """
-      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN (
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED', 'RECEIVED') THEN (
         SELECT g.locked_at FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
         WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
           AND g.locked_at IS NOT NULL
-          AND (core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment OR %s)
+          AND (r.status <> 'RECEIVED' OR g.adding_from IS NOT NULL)
+          AND (%s > moment OR %s)
           AND EXISTS (SELECT FROM transfers.directory_address a
             WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark AND %s)) END\
       """
           .formatted(
-              Finishing.sql(
-                  "core.end_with_stops(g.made_at, g.expires_at, moment, g.basis)", "moment"),
+              UploadLinks.END_SQL,
+              Finishing.sql(UploadLinks.END_SQL, "moment"),
               Addresses.IS_IN_USE);
 
   /** SQL: whether one of these two reasons keeps the address of the Request "r" from being used. */
@@ -75,13 +78,14 @@ final class RequestRows {
    */
   private static final String ON_HOLD =
       """
-      r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND %s
+      r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED', 'RECEIVED') AND %s
         AND EXISTS (SELECT FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
           WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
             AND g.locked_at IS NULL
-            AND core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment)\
+            AND (r.status <> 'RECEIVED' OR g.adding_from IS NOT NULL)
+            AND %s > moment)\
       """
-          .formatted(IS_HELD_UP);
+          .formatted(IS_HELD_UP, UploadLinks.END_SQL);
 
   /** The same for one Request. When there is none, the database does the same work. */
   static boolean isOnHold(Connection connection, UUID request, Instant now) throws SQLException {
@@ -309,14 +313,35 @@ final class RequestRows {
    */
   private static final String ABOUT_ANOTHER =
       """
-      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN ARRAY(%s) END\
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
+        OR r.status = 'RECEIVED' AND %s THEN ARRAY(%s) END\
       """
           .formatted(
+              FilesStage.IS_FOR_ADDING,
               RefusedFiles.reasonsForStaff(
                   """
                   (SELECT v.id FROM transfers.delivery v WHERE v.request_id = r.id
                     ORDER BY v.round DESC LIMIT 1)\
                   """));
+
+  /**
+   * SQL: the number of the last time that something arrived for the Request "r", which says what
+   * was left out then, too: that never changes. Only while its status doesn't change with the next
+   * one.
+   */
+  private static final String NEWEST_ROUND =
+      """
+      CASE WHEN r.status = 'RECEIVED' THEN (SELECT max(v.round) FROM transfers.delivery v
+        WHERE v.request_id = r.id AND v.released_at IS NOT NULL) END\
+      """;
+
+  /** SQL: when the added files were sent that are being checked, or null. */
+  private static final String ADDED_AT =
+      """
+      CASE WHEN %s THEN (SELECT v.sent_at FROM transfers.delivery v
+        WHERE v.request_id = r.id ORDER BY v.round DESC LIMIT 1) END\
+      """
+          .formatted(FilesStage.IS_ADDITION_CHECKED);
 
   private static final String SELECT =
       """
@@ -334,7 +359,7 @@ final class RequestRows {
         (SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
         %s, r.sent_mark, %s, %s, %s, %s,
         again.until, again.reasons, later.until, later.reasons,
-        r.send_by, %s, %s, t.id, t.name, t.suburb
+        r.send_by, %s, %s, t.id, t.name, t.suburb, %s, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
         LEFT JOIN transfers.call_again again
           ON (again.request_id, again.about) = (r.id, 'OLD_PRACTICE')
@@ -358,7 +383,9 @@ final class RequestRows {
               HAS_RECORD,
               ABOUT_ANOTHER,
               IS_TO_BE_DECIDED,
-              BLOCKED);
+              BLOCKED,
+              NEWEST_ROUND,
+              ADDED_AT);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -571,6 +598,8 @@ final class RequestRows {
         var sendBy = momentOf(answer.getObject(37, OffsetDateTime.class));
         var isToBeDecided = answer.getBoolean(38);
         var blocked = answer.getLong(39);
+        var newestRound = answer.getInt(43);
+        var addedAt = momentOf(answer.getObject(44, OffsetDateTime.class));
         var isSent = status == Status.SENT && !isAboutToLeave;
         var perhapsCalls =
             isSent && !since.isAfter(waited)
@@ -650,6 +679,8 @@ final class RequestRows {
                       askedOn,
                       linkEndsOn,
                       isLinkOver,
+                      newestRound,
+                      addedAt,
                       Needs.of(
                           TaskReasons.of(facts, viewer.allowed()),
                           oldPracticeLater,

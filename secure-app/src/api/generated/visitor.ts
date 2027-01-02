@@ -815,6 +815,18 @@ export interface components {
         AddedFile: {
             file: components["schemas"]["UUID"];
         };
+        /** @enum {string} */
+        AddingEnding: "COMPLETE" | "ADDED" | "INCOMPLETE";
+        AddingMissingFile: {
+            until: components["schemas"]["LocalDate"];
+            untilAt?: components["schemas"]["Instant"];
+            sent: components["schemas"]["SentFile"][];
+            missing: components["schemas"]["MissingFile"][];
+            full: boolean;
+            patientName?: string;
+            previousName?: string;
+            patientBirthDate?: components["schemas"]["LocalDate"];
+        };
         AnswerInvitationRequest: {
             answer: components["schemas"]["InvitationAnswer"];
             wording: components["schemas"]["Wording"];
@@ -987,6 +999,13 @@ export interface components {
          * @example 2022-03-10
          */
         LocalDate: string;
+        MissingFile: {
+            name?: string;
+            /** Format: int64 */
+            size: number;
+            why: components["schemas"]["RefusedWhy"];
+            inner?: string;
+        };
         NamedOldPracticeRequest: {
             name?: string;
             suburb?: string;
@@ -1140,6 +1159,7 @@ export interface components {
             at?: components["schemas"]["Instant"];
             files: string[];
             leftOut: components["schemas"]["RefusedWhy"][];
+            ending?: components["schemas"]["AddingEnding"];
             address?: string;
         };
         ReminderDayProblem: {
@@ -1169,7 +1189,13 @@ export interface components {
             files: string[];
             confirmedFiles: string[];
             name: string;
-            kind: components["schemas"]["DeliveryKind"];
+            kind?: components["schemas"]["DeliveryKind"];
+        };
+        SentFile: {
+            name: string;
+            /** Format: int64 */
+            size: number;
+            at: components["schemas"]["Instant"];
         };
         SentForm: {
             oldPractice: string;
@@ -1223,7 +1249,7 @@ export interface components {
             visit?: components["schemas"]["LinkTime"];
         };
         /** @enum {string} */
-        ShownLinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED";
+        ShownLinkState: "WORKS" | "FOR_MISSING_FILE" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED";
         SignFormRequest: {
             fingerprint: string;
             helper?: string;
@@ -1346,6 +1372,7 @@ export interface components {
             answerBy?: components["schemas"]["Instant"];
             keptUntil?: components["schemas"]["Instant"];
             limits: components["schemas"]["UploadLimits"];
+            adding?: components["schemas"]["AddingMissingFile"];
         };
         WasAnswered: {
             answered: boolean;

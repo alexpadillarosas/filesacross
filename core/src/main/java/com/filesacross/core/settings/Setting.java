@@ -730,6 +730,19 @@ public enum Setting {
       ChangedBy.PRACTICE_ADMIN,
       Behaviour.LIVE),
   /**
+   * How long the link for an Old Practice goes on after a Record arrived without one of its files,
+   * only for adding what is missing. It is over at the end of that day, and a day before the files
+   * that arrived are deleted at the latest. A suspension or a hold comes on top.
+   */
+  INCOMPLETE_LINK(
+      "upload-link.incomplete",
+      Type.DAYS,
+      7,
+      1,
+      14,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
    * After so many full weekdays, somebody phones an Old Practice that hasn't opened a request. It
    * is a number and no time, because weekends don't count.
    */
@@ -737,7 +750,13 @@ public enum Setting {
       "call.not-opened", Type.COUNT, 3, 1, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
   /** For so long at most somebody can put off a call. A day that was chosen before stays. */
   LATEST_CALL_AGAIN(
-      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
+      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How often a private person hears within 24 hours that there is a problem with one request, by
+   * email or in a call. One more is dropped, because the person was asked to phone already.
+   */
+  PROBLEM_MESSAGES_PER_DAY(
+      "person.problem-per-day", Type.COUNT, 1, 1, 3, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

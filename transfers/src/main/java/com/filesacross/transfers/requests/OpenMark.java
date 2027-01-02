@@ -63,6 +63,9 @@ public record OpenMark(String value, Duration askAgain) {
               one.askedOn(),
               one.linkEndsOn(),
               one.isLinkOver(),
+              // What is added changes no status. Only an open page of the Request shows it.
+              one.newestRound(),
+              one.addedAt(),
               // Both show the first one, and only the list the day.
               one.needs().isAction(),
               one.needs().callAgainOn());
@@ -95,6 +98,7 @@ public record OpenMark(String value, Duration askAgain) {
               old.isRejected(),
               one.callName(),
               one.isSigner(),
+              one.isStillToSign(),
               one.phone(),
               one.reasons().stream()
                   .map(need -> Arrays.asList(need.reason(), need.day(), need.message()))

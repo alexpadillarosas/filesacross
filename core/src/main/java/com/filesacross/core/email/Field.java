@@ -12,9 +12,10 @@ public enum Field {
       Audience.SUPER_ADMIN,
       Audience.OUTSIDER,
       Audience.SIGNER,
-      Audience.PAGE_VISITOR),
+      Audience.PAGE_VISITOR,
+      Audience.PRIVATE_PERSON),
   /** Of the practice, the last checked one, and never a newer one. */
-  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR),
+  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR, Audience.PRIVATE_PERSON),
   /** Of the other business itself, as it stands in the shared list. */
   BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
@@ -46,6 +47,13 @@ public enum Field {
   /** That others were blocked because of a virus and are deleted too, when there are any. */
   BLOCKED_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /**
+   * Until when somebody can still add a file that was left out and how, or that there is nothing to
+   * do. In sentences of ours, and never empty.
+   */
+  UNTIL(Audience.OUTSIDER),
+  /** That files which arrived before aren't affected, in sentences of ours, when there are any. */
+  ARRIVED_BEFORE(Audience.OUTSIDER),
+  /**
    * That files which were still being checked aren't used and are deleted, in words of ours, or
    * empty when there were none.
    */
@@ -61,7 +69,9 @@ public enum Field {
   /** Like a link: whoever has it can use it. */
   CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** Never stored readable, as {@link #LINK}. */
-  FORM_LINK(Audience.SIGNER);
+  FORM_LINK(Audience.SIGNER),
+  /** That it is about a request, or about one of several, in words of ours. Never which one. */
+  WHICH(Audience.PRIVATE_PERSON);
 
   private final Set<Audience> readers;
 
@@ -81,12 +91,31 @@ public enum Field {
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */
   boolean isNeededOnce() {
-    return isSecret() || this == SO_FAR || this == BLOCKED_FILES || this == UNUSED_FILES;
+    return isSecret()
+        || this == SO_FAR
+        || this == BLOCKED_FILES
+        || this == UNTIL
+        || this == ARRIVED_BEFORE
+        || this == WHICH
+        || this == UNUSED_FILES;
+  }
+
+  /**
+   * Whether the program writes all of it, with nothing in it that anybody typed. Only then can it
+   * name our own address as it is. Whoever adds a field here must show that nothing typed can get
+   * into it, also not the name of a practice.
+   */
+  boolean isOnlyOurs() {
+    return this == UNTIL;
   }
 
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
-    return this == URGENT || this == USB || this == BLOCKED_FILES || this == UNUSED_FILES;
+    return this == URGENT
+        || this == USB
+        || this == BLOCKED_FILES
+        || this == ARRIVED_BEFORE
+        || this == UNUSED_FILES;
   }
 
   public boolean isFor(Audience audience) {

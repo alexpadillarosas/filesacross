@@ -21,6 +21,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -133,7 +134,14 @@ public class PaperUploads {
         connection -> {
           var request = by.request();
           var added =
-              files.begin(connection, Purpose.PAPER_FORM, request, request, file, clock.instant());
+              files.begin(
+                  connection,
+                  Purpose.PAPER_FORM,
+                  request,
+                  List.of(),
+                  request,
+                  file,
+                  clock.instant());
           return switch (added) {
             case AddedFile.Begun(var id) -> {
               // Nobody needs to know any more what was wrong with the last one.

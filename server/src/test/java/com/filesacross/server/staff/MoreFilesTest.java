@@ -305,6 +305,10 @@ class MoreFilesTest {
     assertThat(shown.getString("askedFiles[0].press")).isEqualTo(body.get("press").toString());
     assertThat(shown.getString("askedFiles[0].by")).isNotBlank();
     assertThat(shown.getList("history.event", String.class)).contains(ASKED);
+    helper.asAdministrator("UPDATE core.person SET name = NULL");
+    assertThat(all.page().getMap("askedFiles[0]"))
+        .containsEntry("message", MESSAGE)
+        .doesNotContainKey("by");
   }
 
   /** Each thing that it writes down. A fault in any of them undoes all of it. */

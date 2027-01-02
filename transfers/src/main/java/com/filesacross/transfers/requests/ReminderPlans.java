@@ -411,7 +411,8 @@ public class ReminderPlans {
       case LOCKED -> NoReminder.LOCKED;
       // Only then it names nobody.
       case ON_HOLD -> conditions.practice() == null ? NoReminder.SUSPENDED : NoReminder.ON_HOLD;
-      case EXPIRED, FINISHING -> NoReminder.LINK_OVER;
+      // The last one is only for a missing file, of which no reminder says anything.
+      case EXPIRED, FINISHING, ADDING -> NoReminder.LINK_OVER;
       // As above.
       case ENDED, STOPPED -> NoReminder.ADDRESS;
     };

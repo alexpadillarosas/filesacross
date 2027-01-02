@@ -1,11 +1,12 @@
 /** What this computer keeps of a palette (Story 8.1, SHARED), in every browser. */
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { LAVENDER } from './apps';
 import { paletteColour } from './contrast';
 import { holdApp } from './firstFrame';
 import { backgroundOf, newPerson, newPractice, signInAs } from './people';
 import { button } from './screens';
 import { expectHeading, STAFF } from './steps';
+import { test } from './test';
 
 const SEA = paletteColour('sea', 'sea', 'light');
 

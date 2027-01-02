@@ -32,6 +32,7 @@ import { SignedFormFile } from './features/requests/SignedFormFile';
 import { SendRequest } from './features/requests/SendRequest';
 import { SigningForm } from './features/requests/SigningForm';
 import { StopRequest } from './features/requests/StopRequest';
+import { useStatusText } from './features/requests/useStatusText';
 import { ViewedBy } from './features/requests/ViewedBy';
 import { WhoSigned, type Reload } from './features/requests/WhoSigned';
 import { WithoutNames } from './features/requests/withoutNames';
@@ -288,7 +289,12 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
   if (wasSeen === undefined && of.news && found?.result === 'done' && found.shown.signedForm) {
     setSeen(!isShort && !isUnsure);
   }
-  const words = { form: t('requests.toForm'), corrected: t('request.correctedTitle') };
+  const statusText = useStatusText();
+  const words = {
+    form: t('requests.toForm'),
+    corrected: t('request.correctedTitle'),
+    status: found?.result === 'done' ? statusText(found.shown) : '',
+  };
   const isLoading = !found || (isUnsure && reload === 'loading');
   const hasFailed = found?.result === 'failed' || (isUnsure && reload === 'failed');
   const problem = isLoading
@@ -350,8 +356,8 @@ const WITHOUT_NAMES: ReadonlySet<string> = new Set([
 interface PartsProps extends Required<OpenedPartsProps> {
   shown: OpenedRequest;
   isStopped: boolean;
-  /** Of the two links. */
-  words: { form: string; corrected: string };
+  /** Of the two links, and how it stands. */
+  words: { form: string; corrected: string; status: string };
   /** The Signed Form, when somebody signed it a moment ago. */
   wasSeen: boolean | undefined;
   /** Shows the details after all, while names are hidden. */
@@ -418,6 +424,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           key={round}
           {...all}
           request={shown}
+          status={words.status}
           showFirst={showFirst}
           canAskForMore={!isShort && shown.moreFiles?.missing.length === 0}
         />

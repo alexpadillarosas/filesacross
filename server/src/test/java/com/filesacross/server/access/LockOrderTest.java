@@ -12,6 +12,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import com.filesacross.transfers.requests.LinkDeadlines;
 import com.filesacross.transfers.requests.RequestLifecycle;
 import com.filesacross.transfers.requests.Status;
 import jakarta.inject.Inject;
@@ -48,6 +49,7 @@ class LockOrderTest {
   @Inject TwoPractices practices;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
+  @Inject LinkDeadlines deadlines;
 
   private Practice practice;
 
@@ -88,11 +90,33 @@ class LockOrderTest {
   /** Who ends everything that is open with a link. */
   private enum Who {
     SUSPENSION,
-    VISITOR
+    VISITOR,
+    /** The job, once the time to add a missing file is over. */
+    DEADLINE
+  }
+
+  /** The practice has the files but one, and the time for that one is over. */
+  private void timeToAddIsOver() {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = 'RECEIVED' WHERE id = '%1$s';
+        UPDATE core.access_grant SET made_at = '%3$s'::timestamptz - interval '9 days',
+            adding_from = '%3$s'::timestamptz - interval '8 days', adding_until = '%3$s'
+          WHERE id = '%2$s'\
+        """
+            .formatted(practice.request(), practice.link(), clock.instant()));
   }
 
   private Callable<Void> ends(Who who) {
+    if (who == Who.DEADLINE) {
+      timeToAddIsOver();
+    }
     return () -> {
+      if (who == Who.DEADLINE) {
+        deadlines.run(PracticeScope.of(practice.id()), clock.instant().plus(Duration.ofMinutes(1)));
+        return null;
+      }
       if (who == Who.SUSPENSION) {
         // Not through the helper, which is one connection for everybody.
         try (var connection = helper.administratorDatabase().getConnection();
@@ -138,7 +162,10 @@ class LockOrderTest {
     "SUSPENSION, core.access_code",
     "VISITOR, core.link_visit",
     "VISITOR, core.remembered_browser",
-    "VISITOR, core.access_code"
+    "VISITOR, core.access_code",
+    "DEADLINE, core.link_visit",
+    "DEADLINE, core.remembered_browser",
+    "DEADLINE, core.access_code"
   })
   void whoWaitsHoldsNothingThatComesLater(Who who, String table) throws Exception {
     var expected = new ArrayList<String>();

@@ -116,6 +116,7 @@ public class LinkDeadlines implements TimedWork {
 
   @Override
   public void run(PracticeScope practice, Instant end) {
+    endAdding(practice, end);
     forgetNames(practice, end);
     for (var request : transactions.run(practice, this::candidates)) {
       if (!clock.instant().isBefore(end)) {
@@ -173,6 +174,72 @@ public class LinkDeadlines implements TimedWork {
             request, ErrorSummary.of(e));
       }
     }
+  }
+
+  /**
+   * The time to add a missing file is over, or its link never opens again. Nobody could use it from
+   * that moment on. This only cleans up, also while the practice is suspended. What was sent before
+   * that goes on: {@link DeliveryWork} ends it when it can't arrive.
+   */
+  private void endAdding(PracticeScope practice, Instant end) {
+    for (var request : transactions.run(practice, this::withTimeToAdd)) {
+      if (!clock.instant().isBefore(end)) {
+        return;
+      }
+      try {
+        LimitedTime.run(
+            transactions,
+            practice,
+            WHAT,
+            connection -> {
+              endAddingIfOver(connection, request);
+              return null;
+            });
+      } catch (RuntimeException e) {
+        // As below.
+        LOG.errorf(
+            "The time to add a missing file to Request %s couldn't be ended: %s",
+            request, ErrorSummary.of(e));
+      }
+    }
+  }
+
+  private List<UUID> withTimeToAdd(Connection connection) throws SQLException {
+    var worker = new Caller.Worker(PracticeStates.current(connection));
+    if (gate.decide(worker, Action.REMOVE_UNSENT_UPLOADS) != Decision.ALLOWED) {
+      return List.of();
+    }
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT r.id FROM core.access_grant g JOIN transfers.request r ON r.id = g.subject_id
+            WHERE g.ended_at IS NULL AND g.adding_from IS NOT NULL ORDER BY r.id\
+            """)) {
+      return idsOf(question);
+    }
+  }
+
+  private void endAddingIfOver(Connection connection, UUID request) throws SQLException {
+    if (!isAddingOver(connection, request)) {
+      return;
+    }
+    PracticeLock.hold(connection);
+    // So nobody begins a hold that would have moved the end, and isn't seen here yet.
+    Addresses.hold(connection, RequestRows.entryOf(connection, request).orElseThrow());
+    PackRows.hold(connection, RequestRows.packOf(connection, request).orElseThrow());
+    RequestLifecycle.hold(connection, request);
+    if (isAddingOver(connection, request)) {
+      lifecycle.endAdding(connection, Actor.JOB, request, false);
+    }
+  }
+
+  /** One that never opens again is over at once. Only the time waits for what was sent before. */
+  private boolean isAddingOver(Connection connection, UUID request) throws SQLException {
+    var link = links.current(connection, request).filter(Link::isForAdding);
+    return link.isPresent()
+        && (LinkConditions.of(connection, gate, link.get(), clock.instant()).state().isOver()
+            || link.get().isTimeOver()
+                && FilesStage.of(connection, request) != FilesStage.CHECKING);
   }
 
   private List<UUID> withNames(Connection connection) throws SQLException {

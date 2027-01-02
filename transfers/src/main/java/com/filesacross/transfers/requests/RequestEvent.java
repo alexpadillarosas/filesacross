@@ -82,7 +82,9 @@ public enum RequestEvent {
   FORM_PRINTED,
   PAPER_FORM_ATTACHED,
   PAPER_FORM_OPENED,
-  PAPER_FORM_CONFIRMED;
+  PAPER_FORM_CONFIRMED,
+  PERSON_EMAILED,
+  PERSON_NOT_EMAILED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -160,7 +162,9 @@ public enum RequestEvent {
           FORM_PRINTED,
           PAPER_FORM_ATTACHED,
           PAPER_FORM_OPENED,
-          PAPER_FORM_CONFIRMED ->
+          PAPER_FORM_CONFIRMED,
+          PERSON_EMAILED,
+          PERSON_NOT_EMAILED ->
           false;
     };
   }

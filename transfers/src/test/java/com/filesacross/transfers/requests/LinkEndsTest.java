@@ -45,7 +45,7 @@ class LinkEndsTest {
     var ends = endingAt(AustralianState.NSW, "2027-03-07T12:00");
     var lifecycle =
         new RequestLifecycle(
-            null, null, null, null, null, null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     assertThatThrownBy(() ->
             lifecycle.extendLink(null, null, null, ends, ends.longestEnd().plusMillis(1), SYDNEY))
         .isInstanceOf(IllegalArgumentException.class)
@@ -54,7 +54,19 @@ class LinkEndsTest {
     var end = ends.end();
     var link =
         new UploadLinks.Link(
-            null, null, false, false, end, ends.stops(), ends.madeAt(), null, null, 0, null, 0);
+            null,
+            null,
+            false,
+            false,
+            end,
+            ends.stops(),
+            ends.madeAt(),
+            null,
+            null,
+            0,
+            null,
+            0,
+            false);
     for (var next : List.of(end, end.minusMillis(1))) {
       assertThatThrownBy(() -> lifecycle.extendLink(null, null, link, ends, next, SYDNEY))
           .isInstanceOf(IllegalArgumentException.class)

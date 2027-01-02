@@ -37,6 +37,9 @@ import java.util.UUID;
  *     as the practice isn't told of it: see {@link LinkDeadlines}
  * @param isLinkOver whether that moment has come, so that the Request closes soon. Not while the
  *     Old Practice still finishes
+ * @param newestRound the number of the last time that something arrived, only while the practice
+ *     has it and nobody confirmed it. Otherwise 0
+ * @param addedAt when the missing files were sent that are being checked now, or null
  * @param needs what it needs from whoever asks. Another person can see something else
  */
 public record ListedRequest(
@@ -65,4 +68,6 @@ public record ListedRequest(
     LocalDate askedOn,
     LocalDate linkEndsOn,
     boolean isLinkOver,
+    int newestRound,
+    Instant addedAt,
     Needs needs) {}

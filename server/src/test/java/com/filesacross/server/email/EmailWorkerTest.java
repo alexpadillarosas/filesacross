@@ -531,6 +531,12 @@ class EmailWorkerTest {
         columns.put("person_id", "gen_random_uuid()");
         columns.put("reader_id", "gen_random_uuid()");
       }
+      case PERSON_SENT, PERSON_ARRIVED, PERSON_PROBLEM, PERSON_WITHDRAWN -> {
+        columns.put("about_id", "gen_random_uuid()");
+        columns.put("sender_name", "'Invented Practice'");
+        columns.put("reply_to", "'reply@clinic.example'");
+        columns.put("address_hash", "sha256('invented')");
+      }
       case SIGN_IN_RESET, PASSWORD_CHANGED -> putAccount(columns);
       case SCANS_LATE -> {
         columns.put("about_id", "gen_random_uuid()");

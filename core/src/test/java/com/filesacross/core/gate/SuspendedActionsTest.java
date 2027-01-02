@@ -134,6 +134,7 @@ class SuspendedActionsTest {
           END_CALL_TO_PERSON,
           PRINT_FORM,
           ATTACH_PAPER_FORM,
+          EMAIL_PRIVATE_PERSON,
           RECORD_ARRIVED_ANOTHER_WAY,
           EMAIL_REQUEST_ARRIVED ->
           Stopped.BY_SUSPENSION;

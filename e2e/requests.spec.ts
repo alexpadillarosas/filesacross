@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
@@ -15,6 +15,7 @@ import {
   tabTo,
 } from './steps';
 import { enter, newSent } from './uploads';
+import { test } from './test';
 
 /** All browsers use the same Directory at the same time, so each has names of its own. */
 const INVENTED = {
@@ -620,7 +621,11 @@ for (const mode of MODES) {
     });
 
     await test.step('Staff see that it came back, and must phone', async () => {
-      inDatabase(`UPDATE core.email SET report = 'RETURNED' WHERE about_id = '${request ?? ''}'`);
+      // The Patient got an email about the same Request.
+      inDatabase(
+        "UPDATE core.email SET report = 'RETURNED' WHERE template = 'REQUEST'" +
+          ` AND about_id = '${request ?? ''}'`,
+      );
       await page.reload();
       await expect(page.getByText(/^The email came back\. No practice can send/)).toBeVisible();
       await expectScreen(page, 'Request', mode);
@@ -917,7 +922,6 @@ for (const mode of MODES) {
       const link = await inEmailTo(sent.address, /^(http\S+\/upload#\S+)$/m);
       secret(link.split('#')[1] ?? '');
       await inEmailTo(sent.address, /(We need more files for our signed request)/);
-      await visitor.page.goto('about:blank');
       await enter(visitor.page, { ...sent, link });
       await expect(
         visitor.page.getByRole('heading', { level: 2, name: needs, exact: true }),
@@ -994,6 +998,20 @@ for (const mode of MODES) {
       ).toBeVisible();
       await expectScreen(page, 'Request', mode);
       await expectRoom(page);
+      // As if the time of the second one was over.
+      inDatabase(
+        'SET session_replication_role = replica; WITH gone AS (DELETE FROM core.incoming_file' +
+          ` WHERE ${isIn(more)} RETURNING subject_id)` +
+          ' DELETE FROM transfers.delivery WHERE id IN (SELECT subject_id FROM gone)',
+      );
+      await page.reload();
+      await expect(
+        page.getByRole('heading', { name: 'One file with a virus is still here', exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Nobody can open it, and you don't need to do anything."),
+      ).toBeVisible();
+      await expectScreen(page, 'Request', mode);
     });
 
     expectOnlyRefusals(mistakes);

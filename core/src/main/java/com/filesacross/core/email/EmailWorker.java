@@ -90,7 +90,11 @@ public class EmailWorker {
           Template.PAGE_FORM_SIGNED,
           Template.DELIVERY_RECEIPT,
           Template.DELIVERY_RECEIPT_COPY,
-          Template.FILES_DELETED_SOON);
+          Template.FILES_DELETED_SOON,
+          Template.PERSON_SENT,
+          Template.PERSON_ARRIVED,
+          Template.PERSON_PROBLEM,
+          Template.PERSON_WITHDRAWN);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -532,7 +536,10 @@ public class EmailWorker {
     }
   }
 
-  /** It was sent, whatever another worker does with it at this moment. */
+  /**
+   * It was sent, whatever another worker does with it at this moment. When it is due stays as
+   * {@link #take} wrote it, and {@link Outbox#toPersons} finds out from that when it left.
+   */
   private static void end(Connection connection, UUID id, String messageId) throws SQLException {
     try (var change =
         connection.prepareStatement(

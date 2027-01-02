@@ -3,7 +3,7 @@
  * (Story 3.6), sees it (Story 3.5), and can answer that it doesn't send the records (Story 3.7). Staff
  * can withdraw it at any time until then (Story 3.8).
  */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectAccessible, setting } from './apps';
@@ -16,6 +16,7 @@ import {
   inEmailTo,
   secret,
   STAFF,
+  openAfresh,
   tabTo,
 } from './steps';
 import {
@@ -31,6 +32,7 @@ import {
   TYPING,
   VISITOR,
 } from './uploads';
+import { test } from './test';
 
 /** The page for a Reference. */
 const ASKING = 'Received a request for records?';
@@ -362,7 +364,7 @@ for (const mode of MODES) {
       await signInAs(clinic.context, staff);
       await clinic.page.goto(`${STAFF}/requests/${sent.request}`);
       await expect(
-        clinic.page.getByText('The PDF of the signed form was given to the old practice.'),
+        clinic.page.getByText('The signed form was given to the old practice.'),
       ).toBeVisible();
       expect(clinic.mistakes).toEqual([]);
       await clinic.context.close();
@@ -379,7 +381,7 @@ for (const mode of MODES) {
         const shown = (await answer.json()) as object;
         await route.fulfill({
           response: answer,
-          json: { ...shown, form: null, formState: 'NOT_NOW' },
+          json: { ...shown, form: undefined, formState: 'NOT_NOW' },
         });
       });
       await button(page, 'Try again').press('Enter');
@@ -922,8 +924,7 @@ for (const mode of MODES) {
       ).toBeVisible();
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);
-      await page.goto('about:blank');
-      await page.goto(sent.link);
+      await openAfresh(page, sent.link);
       await expectHeading(page, "This link doesn't work any more");
     });
 
@@ -932,8 +933,7 @@ for (const mode of MODES) {
       await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
       const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
       secret(link.split('#')[1] ?? '');
-      await page.goto('about:blank');
-      await page.goto(sent.link);
+      await openAfresh(page, sent.link);
       await expectHeading(page, "This link doesn't work any more");
       await page.goto(link);
       await expectHeading(page, `${practice.name} is asking for a patient's records`);
@@ -1247,8 +1247,7 @@ for (const mode of MODES) {
     await test.step('the link says the same, also in another browser', async () => {
       const another = await open(browser, mode);
       for (const one of [page, another.page]) {
-        await one.goto('about:blank');
-        await one.goto(sent.link);
+        await openAfresh(one, sent.link);
         await expectHeading(one, 'This request has ended');
         await expect(one.getByRole('button')).toHaveCount(0);
       }
@@ -1363,8 +1362,7 @@ for (const mode of MODES) {
       });
       await expectNowhere(page, sent.patient, sent.reference, 'Paper', 'on paper', 'another way');
       await expectAccessibleOnPhone(page);
-      await page.goto('about:blank');
-      await page.goto(sent.link);
+      await openAfresh(page, sent.link);
       await expectScreen(page, 'This request has ended', mode);
       await expect(page.getByRole('button')).toHaveCount(0);
       await expectNowhere(page, sent.patient, sent.reference, 'Paper', 'on paper', 'another way');
@@ -1373,7 +1371,9 @@ for (const mode of MODES) {
     await test.step('the old practice gets one email with the reference only', async () => {
       const email = await inEmailTo(
         sent.address,
-        new RegExp(`^([^]*\nSubject: [^\n]*${sent.reference}[^\n]*\n[^]*nothing[^]*)$`),
+        new RegExp(
+          `^([^]*\nSubject: [^\n]*${sent.reference}[^\n]*\n[^]*Nothing more is needed\\.[^]*)$`,
+        ),
       );
       for (const about of [sent.patient, 'http', 'aper', 'another way', staff.name]) {
         expect(email).not.toContain(about);

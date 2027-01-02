@@ -35,8 +35,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 class TemplateTest {
 
   /**
-   * The module that sends them has their words, and RequestEmailTest, ChangeEmailTest and
-   * FormEmailTest have the same tests.
+   * The module that sends them has their words, and RequestEmailTest, ChangeEmailTest,
+   * FormEmailTest and PersonEmailTest have the same tests.
    */
   private static final String OF_A_MODULE =
       "REQUEST|REQUEST_REMINDER|REQUEST_ENDED|CHANGE_WAITS|CHANGE_WAITS_FOR_SUPER_ADMIN|ADDRESS_REPLACED"
@@ -44,7 +44,8 @@ class TemplateTest {
           + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE"
           + "|RECORD_ARRIVED|REQUEST_ARRIVED"
           + "|PAGE_FORM_SIGNED"
-          + "|DELIVERY_RECEIPT|DELIVERY_RECEIPT_COPY|FILES_DELETED_SOON";
+          + "|DELIVERY_RECEIPT|DELIVERY_RECEIPT_COPY|FILES_DELETED_SOON"
+          + "|PERSON_SENT|PERSON_ARRIVED|PERSON_PROBLEM|PERSON_WITHDRAWN";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -298,6 +299,8 @@ class TemplateTest {
             Field.CONFIRMED_AT,
             Field.NUMBER_OF_FILES,
             Field.BLOCKED_FILES,
+            Field.UNTIL,
+            Field.ARRIVED_BEFORE,
             Field.UNUSED_FILES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
@@ -342,6 +345,28 @@ class TemplateTest {
     // The code comes from us, and what happens with the form from the practice.
     assertThat(Template.PAGE_CODE.isFromPractice()).isFalse();
     assertThat(Template.PAGE_FORM_SIGNED.isFromPractice()).isTrue();
+  }
+
+  /** The address can be wrong, or others can read the mailbox. So there is no field for more. */
+  @Test
+  void whoeverARequestIsAboutLearnsOnlyThese() {
+    assertThat(Field.values())
+        .filteredOn(field -> field.isFor(Audience.PRIVATE_PERSON))
+        .containsExactlyInAnyOrder(Field.PRACTICE_NAME, Field.PHONE, Field.WHICH);
+    assertThat(Template.values())
+        .filteredOn(template -> template.audience() == Audience.PRIVATE_PERSON)
+        .containsExactly(
+            Template.PERSON_SENT,
+            Template.PERSON_ARRIVED,
+            Template.PERSON_PROBLEM,
+            Template.PERSON_WITHDRAWN)
+        .allMatch(Template::isFromPractice)
+        .allMatch(template -> template.secret() == null)
+        .allMatch(template -> template.fields().size() == 3);
+    // Nobody else reads how many requests somebody has.
+    assertThat(Audience.values())
+        .filteredOn(Field.WHICH::isFor)
+        .containsExactly(Audience.PRIVATE_PERSON);
   }
 
   @Test
@@ -658,6 +683,7 @@ class TemplateTest {
                     || template == Template.DELIVERY_RECEIPT
                     || template == Template.DELIVERY_RECEIPT_COPY
                     || template == Template.FILES_DELETED_SOON
+                    || template.audience() == Audience.PRIVATE_PERSON
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }
@@ -703,5 +729,27 @@ class TemplateTest {
   void aChangedPasswordSaysWhoCanHelp(Role role, String words) {
     var letter = of(Template.PASSWORD_CHANGED, Map.of(Field.HELP, Letter.help(role)));
     assertThat(letter.body()).contains("your sign-in must be reset at once. " + words);
+  }
+
+  /** Somebody typed most of them. Only what the program writes alone can name our address. */
+  @Test
+  void aLinkInAnyFieldIsNoneExceptInWordsOfOurs() {
+    for (var template : Template.values()) {
+      for (var field : template.fields()) {
+        if (field == template.secret()) {
+          continue;
+        }
+        var values = new EnumMap<Field, String>(Field.class);
+        template.fields().stream()
+            .filter(one -> one != template.secret())
+            .forEach(one -> values.put(one, "Invented"));
+        values.put(field, "https://evil.example");
+        var letter =
+            Letter.of(template, values, new EmailText("Invented", "See {" + field + "} here"));
+        assertThat(letter.body().contains("evil.example"))
+            .as(template + " " + field)
+            .isEqualTo(field == Field.UNTIL);
+      }
+    }
   }
 }

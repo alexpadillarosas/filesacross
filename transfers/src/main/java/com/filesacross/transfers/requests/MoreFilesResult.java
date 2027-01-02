@@ -16,6 +16,9 @@ public sealed interface MoreFilesResult {
   /** Others came since the page was shown. Perhaps nothing is missing any more. */
   record FilesChanged() implements MoreFilesResult {}
 
+  /** As for {@link RightPatientResult.AdditionsRunning}. */
+  record AdditionsRunning() implements MoreFilesResult {}
+
   /** Nobody wrote what is missing. */
   record MessageMissing() implements MoreFilesResult {}
 

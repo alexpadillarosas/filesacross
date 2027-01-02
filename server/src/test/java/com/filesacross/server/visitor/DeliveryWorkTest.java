@@ -1864,10 +1864,15 @@ class DeliveryWorkTest {
             return null;
           });
     }
-    // The one about late scans goes to us, and is about all files.
+    // The one about late scans goes to us, and is about all files. The Patient hears of the end.
     assertThat(waiting())
         .filteredOn(one -> !List.of("REQUEST_ENDED", "REQUEST_ARRIVED", "SCANS_LATE").contains(one))
-        .isEmpty();
+        .containsExactly(
+            switch (reason) {
+              case "WITHDRAWN" -> "PERSON_WITHDRAWN";
+              case "ARRIVED" -> "PERSON_ARRIVED";
+              default -> "PERSON_PROBLEM";
+            });
     assertThat(count("core.refused_file")).isEqualTo("0");
     var history = history();
     scans.runDue();
@@ -2161,7 +2166,10 @@ class DeliveryWorkTest {
     deliveries.runDue();
     close(ClosedReason.EXPIRED);
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    // Nothing for whoever began it. Only the Patient hears that there is a problem.
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
   }
 
   /** One that is only locked opens again, once somebody of the practice unlocks it. */
@@ -2246,6 +2254,46 @@ class DeliveryWorkTest {
             .formatted(status().equals("OPENED") ? "BEING_CHECKED" : "OPENED", opened.request()));
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();
+    assertThat(waiting()).isEmpty();
+  }
+
+  /** The same for a missing file, whose Request stays at Received. Only what it says counts. */
+  @ParameterizedTest
+  @CsvSource({
+    "FILES_NEED_ANSWER, true",
+    "FILES_NEED_ANSWER, false",
+    "FILES_NOT_ACCEPTED, true",
+    "FILES_NOT_ACCEPTED, false",
+    "FILES_DELETED, true",
+    "FILES_DELETED, false",
+    "FILES_GONE, true",
+    "FILES_GONE, false",
+    "CHECK_DELAYED, true",
+    "CHECK_DELAYED, false",
+    "CHECK_DELAYED_FOR_PRACTICE, true",
+    "CHECK_DELAYED_FOR_PRACTICE, false"
+  })
+  void anEmailAboutAMissingFileOnlyLeavesWhileItIsSo(String template, boolean isSo) {
+    waitingEmail(template);
+    clock.forward(Duration.ofMinutes(1));
+    var isOver = isSo && template.equals("FILES_GONE");
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = 'RECEIVED' WHERE id = '%s';
+        UPDATE core.access_grant SET adding_from = made_at, adding_until = '%s' WHERE id = '%s'\
+        """
+            .formatted(
+                opened.request(),
+                clock.instant().plus(isOver ? Duration.ofSeconds(-1) : Duration.ofHours(1)),
+                opened.link()));
+    if (!isSo) {
+      // Somebody took it back or sent something else since.
+      helper.asAdministrator(
+          "SET LOCAL session_replication_role = replica; DELETE FROM transfers.delivery");
+    }
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(isSo ? 1 : 0);
     assertThat(waiting()).isEmpty();
   }
 

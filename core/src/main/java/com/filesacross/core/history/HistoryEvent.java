@@ -470,5 +470,13 @@ public enum HistoryEvent {
    * The person of the practice says that the scan can be read, is signed and is the right one. From
    * then on it is what was signed. Its version is a detail, and never who signed it or when.
    */
-  PAPER_FORM_CONFIRMED
+  PAPER_FORM_CONFIRMED,
+  /**
+   * By the server: an email to a private person, or to whoever signed for them, was added. What it
+   * says is the choice, one of our own words, and for which of the two it is stands beside it. Its
+   * address is never here. Its subject is the request, as of the next one.
+   */
+  PERSON_EMAILED,
+  /** That email never left, came back or was marked as spam. Which of these is the reason. */
+  PERSON_NOT_EMAILED
 }

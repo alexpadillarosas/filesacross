@@ -43,7 +43,8 @@ public enum Running {
           UPLOAD_LINK,
           UNSENT_UPLOAD,
           EMAILED_FORM,
-          UNCONFIRMED_RECORD ->
+          UNCONFIRMED_RECORD,
+          INCOMPLETE_LINK ->
           GIVEN_DEADLINE;
       case SIGN_IN_LOCK -> PROTECTS;
       case WRONG_SIGN_IN_TRIES,
@@ -138,7 +139,8 @@ public enum Running {
           UNCONFIRMED_WARNING,
           UNCONFIRMED_LAST_WARNING,
           NOT_OPENED_CALL,
-          LATEST_CALL_AGAIN ->
+          LATEST_CALL_AGAIN,
+          PROBLEM_MESSAGES_PER_DAY ->
           NOTHING;
     };
   }

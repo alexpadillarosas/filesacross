@@ -30,6 +30,7 @@ import com.filesacross.core.history.History;
 import com.filesacross.core.outside.OutsideLog;
 import com.filesacross.core.signin.SignedIn;
 import com.filesacross.server.testing.OpenedRequests;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.ReceivedFiles;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
@@ -105,6 +106,7 @@ class RightPatientTest {
   @Inject OutsideLog log;
   @Inject Gate gate;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject FileStore evidence;
   @Inject Outbox outbox;
   @Inject EmailSender sending;
@@ -183,7 +185,8 @@ class RightPatientTest {
         new RightPatient.Shown(
             UUID.fromString(all.deliveryOf(files.getFirst())),
             files.stream().map(UUID::fromString).collect(Collectors.toSet()),
-            Set.of()));
+            Set.of(),
+            null));
   }
 
   // RIGHT
@@ -218,6 +221,8 @@ class RightPatientTest {
     assertThat(page.getMap("received")).isNull();
     assertThat(page.getString("confirmed.by")).isNotBlank();
     assertThat(page.getString("confirmed.at")).isNotBlank();
+    helper.asAdministrator("UPDATE core.person SET name = NULL");
+    assertThat(all.page().getMap("confirmed")).containsOnlyKeys("at");
   }
 
   /** ROUNDS: what came at another time goes too, and each has its entry for a restore. */
@@ -1055,7 +1060,11 @@ class RightPatientTest {
     all.confirm(files).then().statusCode(204);
     emails.sendDue();
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(2);
+    // Each practice has one, and the Patient hears that it arrived.
+    assertThat(SentEmails.all()).hasSize(3);
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(OpenedRequests.EMAIL));
     assertThat(SentEmails.all())
         .filteredOn(email -> email.to().equals(all.address()))
         .singleElement()

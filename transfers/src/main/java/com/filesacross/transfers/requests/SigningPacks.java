@@ -248,8 +248,7 @@ public class SigningPacks {
           for (var request : before.requests()) {
             if (request.status() == Status.WAITING_FOR_SIGNATURE
                 && !chosen.contains(request.oldPractice().id())) {
-              lifecycle.change(
-                  connection, actor, request.id(), Status.CLOSED, ClosedReason.CLOSED_BY_STAFF);
+              lifecycle.takeOffForm(connection, actor, request.id());
             }
           }
           return done(connection, PackRows.read(connection, id).orElseThrow());

@@ -14,6 +14,7 @@ import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.EmailedForm;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.RemindedRequests;
 import com.filesacross.server.testing.RemindedRequests.Sent;
 import com.filesacross.server.testing.SentEmails;
@@ -69,6 +70,7 @@ class ReopenRequestTest {
   @Inject TwoPractices practices;
   @Inject RemindedRequests all;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
   @Inject Sendings sendings;
@@ -161,8 +163,16 @@ class ReopenRequestTest {
         "SELECT state FROM core.email WHERE template = 'REQUEST_ENDED' ORDER BY id");
   }
 
+  /** All but the one that tells the Patient of a problem, which {@link #problems} has. */
   private List<String> emailRows() {
-    return helper.asAdministrator("SELECT t::text FROM core.email t ORDER BY id");
+    return helper.asAdministrator(
+        "SELECT t::text FROM core.email t WHERE template <> 'PERSON_PROBLEM' ORDER BY id");
+  }
+
+  /** What waits to tell the Patient of a problem (Story 5.9). */
+  private List<String> problems() {
+    return helper.asAdministrator(
+        "SELECT state FROM core.email WHERE template = 'PERSON_PROBLEM' ORDER BY id");
   }
 
   private Instant end() {
@@ -193,9 +203,12 @@ class ReopenRequestTest {
     assertThat(says(which)).isEqualTo("READY_TO_SEND " + LAST_DAY + " false -");
     helper.asAdministrator("TRUNCATE core.outside_entry");
     var before = emailRows();
+    assertThat(problems()).containsExactly("WAITING");
 
     clock.forward(Duration.ofDays(1));
     assertDone(all.reopen(which));
+    // There is no problem any more.
+    assertThat(problems()).isEmpty();
     assertThat(all.statusOf(which)).isEqualTo("READY_TO_SEND");
     assertThat(moment(which, "status_since")).isEqualTo("2026-12-25 01:00:10+00");
     assertThat(moment(which, "closed_reason")).isEqualTo("none");
@@ -204,9 +217,10 @@ class ReopenRequestTest {
     // The page shows when, and by whom.
     var page = all.page(which);
     assertThat(page.getString("since")).isEqualTo("2026-12-25T01:00:10Z");
-    assertThat(page.getString("history[0].at")).isEqualTo("2026-12-25T01:00:10Z");
-    assertThat(page.getString("history[0].from")).isEqualTo("CLOSED");
-    assertThat(page.getString("history[0].to")).isEqualTo("READY_TO_SEND");
+    // Beside it, at the same moment, stands that the email about the problem isn't needed.
+    var opening = "history[0..1].find { it.from == 'CLOSED' }";
+    assertThat(page.getString(opening + ".at")).isEqualTo("2026-12-25T01:00:10Z");
+    assertThat(page.getString(opening + ".to")).isEqualTo("READY_TO_SEND");
     assertThat(statuses(which).getLast())
         .isEqualTo(
             "PERSON %s CLOSED READY_TO_SEND".formatted(practices.person(all.one(), "STAFF").id()));
@@ -380,7 +394,9 @@ class ReopenRequestTest {
     clock.stopAt(Instant.parse("2027-04-01T01:00:00Z"));
     var version = packVersion();
     var emailsBefore = emailRows();
+    assertThat(problems()).containsExactly("WAITING");
     assertDone(all.reopen(which));
+    assertThat(problems()).isEmpty();
     assertThat(emailRows()).isEqualTo(emailsBefore);
     assertThat(all.statusOf(which)).isEqualTo("WAITING_FOR_SIGNATURE");
     assertThat(moment(which, "sign_by")).isEqualTo("2027-04-15 02:00:00+00");
@@ -842,7 +858,10 @@ class ReopenRequestTest {
     SentEmails.clear();
     emails.sendDue();
     assertThat(notices()).containsExactly("SENT");
-    assertThat(SentEmails.all())
+    // And the Patient, that it was withdrawn.
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.left()).hasSize(1);
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> assertThat(email.to()).isEqualTo(RemindedRequests.MAILBOX));
   }
@@ -1418,8 +1437,12 @@ class ReopenRequestTest {
     var which =
         new Sent(practice, practice.directoryEntry(), emailed.requests().getFirst(), null, null);
     move(which, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF);
+    // The Patient hears of it, and that isn't the email with the form.
+    emails.sendDue();
+    assertThat(people.left()).hasSize(1);
     clock.forward(Duration.ofSeconds(1));
     if (hasLeft) {
+      SentEmails.clear();
       var token = emailed.link();
       var form = emailed.open(token);
       move(which, Status.WAITING_FOR_SIGNATURE, null);

@@ -32,6 +32,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.FileNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.PaperScans;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.References;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestLifecycle;
@@ -89,6 +90,7 @@ class RequestsTest {
   @Inject DraftEnd drafts;
   @Inject PaperScans scans;
   @Inject ReminderPlans plans;
+  @Inject PatientMessages messages;
 
   private Both both;
   private Person staff;
@@ -983,7 +985,8 @@ class RequestsTest {
             outside,
             drafts,
             scans,
-            plans);
+            plans,
+            messages);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

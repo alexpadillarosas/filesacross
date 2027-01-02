@@ -1,5 +1,6 @@
 package com.filesacross.server.visitor;
 
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -113,7 +114,7 @@ class SentRequestTest {
   void nothingAboutAnybodyIsInTheLog() {
     Logger.getLogger("").removeHandler(recorder);
     clock.runNormally();
-    assertThat(String.join("\n", log))
+    assertThat(withoutIds(String.join("\n", log)))
         .doesNotContain("Zoë", "Zo", "zoe@", "1961", "0491", "Sam Signer", "sam@", "Middle Street")
         // The letter of the name that no font has.
         .doesNotContain("王");
@@ -197,8 +198,6 @@ class SentRequestTest {
     others.remove("reminder");
     assertThat(others.toString()).doesNotContain("2027");
     var days = new HashMap<String, Object>();
-    days.put("chosen", null);
-    days.put("comesOn", null);
     var today = LocalDate.ofInstant(clock.instant(), ZoneId.of("Australia/Sydney"));
     days.put("first", today.plusDays(1).toString());
     days.put("last", today.plusDays(30).toString());

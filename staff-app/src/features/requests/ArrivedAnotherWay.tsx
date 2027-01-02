@@ -83,7 +83,6 @@ export function ArrivedAnotherWay(props: ArrivedAnotherWayProps) {
   const place = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
   const { arriving, otherArrival } = request;
-  // The server says null of whatever isn't there.
   const hasArrived = Boolean(otherArrival);
   const canRecord = Boolean(arriving && !arriving.heldUntil);
   if (asked && !canRecord) {

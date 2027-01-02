@@ -182,6 +182,7 @@ class SettingsTest {
             "UNCONFIRMED_RECORD",
             "UNCONFIRMED_WARNING",
             "UNCONFIRMED_LAST_WARNING",
+            "INCOMPLETE_LINK",
             "NOT_OPENED_CALL",
             "LATEST_CALL_AGAIN");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))

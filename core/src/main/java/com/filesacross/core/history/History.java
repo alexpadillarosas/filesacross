@@ -153,6 +153,47 @@ public class History {
     }
   }
 
+  /**
+   * An entry about something that somebody chose from a short list, or that we chose.
+   *
+   * @param reason or null when there is none
+   * @param signer which kind of person it is about, or null
+   */
+  public record Chosen(
+      UUID subject, HistoryEvent event, String choice, String reason, String signer, Instant at) {}
+
+  /** Every entry of these kinds about any of these, the oldest first. Only kinds with a choice. */
+  public static List<Chosen> chosen(
+      Connection connection, Collection<UUID> subjects, Collection<HistoryEvent> events)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT subject_id, type, details ->> 'CHOICE', details ->> 'REASON',
+              details ->> 'SIGNER', happened_at
+            FROM core.history WHERE subject_id = ANY (?) AND type = ANY (?)
+            ORDER BY happened_at, id\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      question.setArray(
+          2, connection.createArrayOf("text", events.stream().map(Enum::name).toArray()));
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<Chosen>();
+        while (answer.next()) {
+          found.add(
+              new Chosen(
+                  answer.getObject(1, UUID.class),
+                  HistoryEvent.valueOf(answer.getString(2)),
+                  answer.getString(3),
+                  answer.getString(4),
+                  answer.getString(5),
+                  answer.getObject(6, OffsetDateTime.class).toInstant()));
+        }
+        return found;
+      }
+    }
+  }
+
   /** Whether any of these ever got this status, also when it has another one now. */
   public static boolean everHad(Connection connection, Collection<UUID> subjects, Enum<?> status)
       throws SQLException {

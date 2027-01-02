@@ -349,6 +349,11 @@ public enum ProblemCode {
    * their IDs.
    */
   FILES_NOT_DOWNLOADED(409, "files-not-downloaded"),
+  /**
+   * The Old Practice added missing files, which are being checked. What the person wants would
+   * delete them, and the page didn't say so.
+   */
+  ADDITIONS_RUNNING(409, "additions-running"),
   /** Nobody wrote what is missing. */
   MESSAGE_MISSING(422, "message-missing"),
   MESSAGE_TOO_LONG(422, "message-too-long"),

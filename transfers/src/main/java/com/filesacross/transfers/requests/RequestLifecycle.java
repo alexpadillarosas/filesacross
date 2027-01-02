@@ -83,6 +83,7 @@ public class RequestLifecycle {
   private final DraftEnd drafts;
   private final PaperScans scans;
   private final ReminderPlans plans;
+  private final PatientMessages messages;
 
   public RequestLifecycle(
       History history,
@@ -97,7 +98,9 @@ public class RequestLifecycle {
       OutsideLog log,
       DraftEnd drafts,
       PaperScans scans,
-      ReminderPlans plans) {
+      ReminderPlans plans,
+      PatientMessages messages) {
+    this.messages = messages;
     this.plans = plans;
     this.drafts = drafts;
     this.scans = scans;
@@ -228,7 +231,33 @@ public class RequestLifecycle {
   public void change(
       Connection connection, Actor actor, UUID request, Status to, ClosedReason reason)
       throws SQLException {
-    change(connection, actor, request, to, reason, null, null, null);
+    change(connection, actor, request, to, reason, null, null, null, false, ForPatient.NEWS);
+  }
+
+  /** Whether the Patient, or whoever signed, can hear of a change. */
+  private enum ForPatient {
+    /** {@link PatientMessages} decides. */
+    NEWS,
+    /** Somebody only changed the form, and the Patient sees that when signing it. */
+    EDIT
+  }
+
+  /**
+   * Staff take an Old Practice off a form that nobody has signed. The Request closes as above, but
+   * that is no news about it, so nobody is told, neither by email nor in a call.
+   */
+  void takeOffForm(Connection connection, Actor actor, UUID request) throws SQLException {
+    change(
+        connection,
+        actor,
+        request,
+        Status.CLOSED,
+        ClosedReason.CLOSED_BY_STAFF,
+        null,
+        null,
+        null,
+        false,
+        ForPatient.EDIT);
   }
 
   /**
@@ -239,7 +268,16 @@ public class RequestLifecycle {
   void close(Connection connection, Actor actor, UUID request, StaffClosing why)
       throws SQLException {
     change(
-        connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why, null, null);
+        connection,
+        actor,
+        request,
+        Status.CLOSED,
+        ClosedReason.CLOSED_BY_STAFF,
+        why,
+        null,
+        null,
+        false,
+        ForPatient.NEWS);
     if (why.choice() == CloseChoice.NOT_BELIEVED) {
       var pack = RequestRows.packOf(connection, request).orElseThrow();
       // An older page doesn't say it, so nobody can record a check there.
@@ -260,7 +298,117 @@ public class RequestLifecycle {
    * and nobody passes it on here.
    */
   void answer(Connection connection, UUID request, AnswerKind kind) throws SQLException {
-    change(connection, Actor.VISITOR, request, kind.status(), null, null, kind, null);
+    change(
+        connection,
+        Actor.VISITOR,
+        request,
+        kind.status(),
+        null,
+        null,
+        kind,
+        null,
+        false,
+        ForPatient.NEWS);
+  }
+
+  /**
+   * Until when its sender can add what is missing, when a Delivery arrives now of which something
+   * was left out. The first time begins with this, and the next ones don't make it longer.
+   *
+   * @param deleted when the files that arrive now are deleted
+   * @return null when nothing can be added any more
+   */
+  Instant canAddUntil(Connection connection, UUID request, Instant now, Instant deleted)
+      throws SQLException {
+    var link = links.current(connection, request);
+    if (link.isEmpty()) {
+      return null;
+    }
+    if (!link.get().isForAdding()) {
+      return MissingFiles.until(connection, now, deleted);
+    }
+    return link.get().isTimeOver() ? null : link.get().until();
+  }
+
+  /** Whether nobody can use the link of a Request until somebody at the practice unlocks it. */
+  boolean isLocked(Connection connection, UUID request) throws SQLException {
+    return links.current(connection, request).filter(link -> link.lockedAt() != null).isPresent();
+  }
+
+  /**
+   * The practice got what was sent: the Record, or a file that was missing from it. That changes
+   * the status only the first time. Afterwards the Request is at Received since then, and the
+   * History says only what arrived.
+   *
+   * @param addUntil as {@link #canAddUntil} says it, or null when nothing was left out. Then the
+   *     link ends, and nobody sees any more why files weren't accepted
+   */
+  void receive(Connection connection, UUID request, Instant now, Instant addUntil)
+      throws SQLException {
+    var goesOn = addUntil != null;
+    if (RequestRows.statusOf(connection, request) != Status.RECEIVED) {
+      change(
+          connection,
+          Actor.JOB,
+          request,
+          Status.RECEIVED,
+          null,
+          null,
+          null,
+          null,
+          goesOn,
+          ForPatient.NEWS);
+      if (!goesOn) {
+        drafts.forgetAll(connection, request);
+      }
+    } else if (goesOn) {
+      fileNotices.removeWaiting(connection, request, null);
+    } else {
+      endAdding(connection, Actor.JOB, request, true);
+    }
+    if (goesOn) {
+      var link = links.current(connection, request).orElseThrow();
+      if (!link.isForAdding()) {
+        links.openForAdding(
+            connection, links.hold(connection, link.id()).orElseThrow(), now, addUntil);
+      }
+    }
+  }
+
+  /**
+   * Nobody can add a missing file any more, whatever the reason: the link ends, and with it
+   * everything that was added and that the practice doesn't have, sent or not, and the names of
+   * what was left out. What arrived isn't touched. {@link #change} does the same with each status
+   * after Received. The practice and the pack are held, and it is safe to repeat.
+   *
+   * @param keepsVisits as for every link that ends because files arrived
+   */
+  void endAdding(Connection connection, Actor actor, UUID request, boolean keepsVisits)
+      throws SQLException {
+    endLink(connection, request, keepsVisits);
+    // All but that files are gone, which stays true and is said by nothing else.
+    fileNotices.removeWaiting(connection, request, ClosedReason.EXPIRED);
+    drafts.endAdded(connection, actor, request);
+  }
+
+  /** "Send records". A missing file is checked while its Request stays where it is. */
+  void noteFilesSent(Connection connection, UUID request) throws SQLException {
+    moveFiles(connection, Actor.VISITOR, request, Status.BEING_CHECKED);
+  }
+
+  /** What was sent is a draft again. As above. */
+  void noteFilesBack(Connection connection, Actor actor, UUID request) throws SQLException {
+    moveFiles(connection, actor, request, Status.OPENED);
+  }
+
+  private void moveFiles(Connection connection, Actor actor, UUID request, Status to)
+      throws SQLException {
+    if (RequestRows.statusOf(connection, request) == Status.RECEIVED) {
+      // As with a change of the status: what waits says how it was before.
+      fileNotices.removeWaiting(connection, request, null);
+    } else {
+      change(connection, actor, request, to, null);
+    }
   }
 
   /**
@@ -269,13 +417,25 @@ public class RequestLifecycle {
    * its files, it gets a receipt instead.
    */
   void arrive(Connection connection, Actor actor, UUID request, Route route) throws SQLException {
-    change(connection, actor, request, Status.COMPLETE, null, null, null, route);
+    change(
+        connection,
+        actor,
+        request,
+        Status.COMPLETE,
+        null,
+        null,
+        null,
+        route,
+        false,
+        ForPatient.NEWS);
   }
 
   /**
    * @param why what Staff said when they close it, or null
    * @param answer of an Old Practice, or null
    * @param route how the Record arrived, or null unless that completes it
+   * @param goesOn whether the link stays, so that a missing file can be added. Only for {@link
+   *     Status#RECEIVED}
    */
   private void change(
       Connection connection,
@@ -285,7 +445,9 @@ public class RequestLifecycle {
       ClosedReason reason,
       StaffClosing why,
       AnswerKind answer,
-      Route route)
+      Route route,
+      boolean goesOn,
+      ForPatient forPatient)
       throws SQLException {
     var pack =
         RequestRows.packOf(connection, request)
@@ -405,7 +567,7 @@ public class RequestLifecycle {
     if (before.status() != to) {
       fileNotices.removeWaiting(connection, request, reason);
     }
-    if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
+    if (endsFiles(to)) {
       endLink(connection, request, false);
       // Of an address that was replaced it stays right: the Request ends on the same day.
       Outbox.remove(connection, Outbox.Subject.endingLink(request));
@@ -416,9 +578,11 @@ public class RequestLifecycle {
         outbox.removeWaiting(connection, Outbox.Subject.arrivedRequest(request));
       }
     } else if (to == Status.RECEIVED) {
-      // Also after files were left out. The story with the missing file (4.13) decides here when
-      // the link goes on instead.
-      endLink(connection, request, true);
+      if (goesOn) {
+        stopAsking(connection, request);
+      } else {
+        endLink(connection, request, true);
+      }
       // It says that the link is about to end without anything having arrived.
       Outbox.remove(connection, Outbox.Subject.endingLink(request));
     } else {
@@ -459,7 +623,7 @@ public class RequestLifecycle {
         actor,
         request,
         details.toArray(Detail[]::new));
-    if (to == Status.SENT || to == Status.REFUSED || to.isFinished()) {
+    if (endsFiles(to)) {
       drafts.end(connection, actor, request);
     }
     if (wasWaiting && !stays) {
@@ -483,6 +647,11 @@ public class RequestLifecycle {
         notices.addArrived(connection, request, before.status() == Status.BEING_CHECKED);
       }
     }
+    // The only place. Before the log outside, because its lock comes last.
+    switch (forPatient) {
+      case NEWS -> messages.add(connection, request, to, reason);
+      case EDIT -> messages.dropWaiting(connection, request);
+    }
     if (isReopened) {
       // Otherwise a restored database closes it again, or deletes it when nobody had signed.
       log.add(connection, OutsideEntry.Kind.REQUEST_REOPENED, request);
@@ -505,6 +674,25 @@ public class RequestLifecycle {
       // Otherwise a restored database has its link again, and reminds the Old Practice.
       log.add(connection, OutsideEntry.Kind.REQUEST_ARRIVED, request);
     }
+  }
+
+  /**
+   * The statuses after which nobody can add or send anything with the link that there was, and
+   * nothing waits any more that was sent with it. After Received, a link can be there for a missing
+   * file, so each status that follows that one belongs here.
+   */
+  private static boolean endsFiles(Status to) {
+    return switch (to) {
+      case SENT, REFUSED, NOT_COLLECTED, COMPLETE, CLOSED -> true;
+      case WAITING_FOR_SIGNATURE,
+          NEW_FROM_WEBSITE,
+          READY_TO_SEND,
+          OPENED,
+          CANNOT_UPLOAD,
+          BEING_CHECKED,
+          RECEIVED ->
+          false;
+    };
   }
 
   /** The same rule as for the page and the button, so nobody gets around it, and no job. */
@@ -544,6 +732,11 @@ public class RequestLifecycle {
       codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
     }
     links.endFor(connection, request);
+    stopAsking(connection, request);
+  }
+
+  /** The Old Practice sent something, or can't any more. So no email asks it for the Record. */
+  private void stopAsking(Connection connection, UUID request) throws SQLException {
     outbox.removeWaiting(connection, Outbox.Subject.request(request));
     ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
     try (var change =
@@ -584,10 +777,11 @@ public class RequestLifecycle {
                   AND (a.mark = r.sent_mark OR transfers.is_confirmed_again(r.sent_mark, a.mark))),
               r.entry_id IN (%s)
             FROM transfers.request r WHERE r.id = ?
-              AND r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
+              AND (r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
+                OR r.status = 'RECEIVED' AND %s)
             FOR NO KEY UPDATE OF r\
             """
-                .formatted(Addresses.ON_HOLD))) {
+                .formatted(Addresses.ON_HOLD, FilesStage.IS_FOR_ADDING))) {
       question.setObject(1, at.atOffset(ZoneOffset.UTC));
       question.setObject(2, request);
       try (var answer = question.executeQuery()) {
@@ -617,7 +811,12 @@ public class RequestLifecycle {
       return;
     }
     if (now == AddressNote.REPLACED) {
-      endLink(connection, request, false);
+      if (RequestRows.statusOf(connection, request) == Status.RECEIVED) {
+        // Nothing else would come after it, as a new sending does for one that hasn't arrived.
+        endAdding(connection, Actor.JOB, request, false);
+      } else {
+        endLink(connection, request, false);
+      }
     }
     try (var change =
         connection.prepareStatement(

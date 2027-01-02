@@ -28,6 +28,7 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -133,8 +134,10 @@ public class UploadResource {
    * @param confirmedFiles those of them that the page shows as confirmed. Whoever sends them says
    *     with their name that these are about the patient
    * @param name of whoever sends them
+   * @param kind left out only for a missing file that is added later. What is added to a whole
+   *     record leaves it whole, and nobody is asked
    */
-  @Schema(requiredProperties = {"press", "files", "confirmedFiles", "name", "kind"})
+  @Schema(requiredProperties = {"press", "files", "confirmedFiles", "name"})
   public record SendRequest(
       UUID press, List<UUID> files, List<UUID> confirmedFiles, String name, DeliveryKind kind) {
 
@@ -271,6 +274,84 @@ public class UploadResource {
   }
 
   /**
+   * @param size in bytes
+   * @param at when it was sent
+   */
+  @Schema(
+      name = "SentFile",
+      requiredProperties = {"name", "size", "at"})
+  public record SentFileAnswer(String name, long size, Instant at) {
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "SentFileAnswer " + at;
+    }
+  }
+
+  /** A file that the record arrived without. It is deleted. */
+  @Schema(
+      name = "MissingFile",
+      requiredProperties = {"size", "why"})
+  public record MissingFileAnswer(String name, long size, RefusedWhy why, String inner) {
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "MissingFileAnswer " + why;
+    }
+  }
+
+  /**
+   * What the practice has already, and what it has not. Only for reading: nothing here can be
+   * opened, changed or named to another call.
+   *
+   * @param until the last day for it, at the practice
+   * @param patientName as the practice wrote it
+   * @param patientBirthDate the same
+   */
+  @Schema(
+      name = "AddingMissingFile",
+      requiredProperties = {"until", "sent", "missing", "full"})
+  public record AddingAnswer(
+      LocalDate until,
+      Instant untilAt,
+      List<SentFileAnswer> sent,
+      List<MissingFileAnswer> missing,
+      boolean full,
+      String patientName,
+      String previousName,
+      LocalDate patientBirthDate) {
+
+    private static AddingAnswer of(ShownDelivery.Adding adding) {
+      if (adding == null) {
+        return null;
+      }
+      var patient = adding.patient();
+      return new AddingAnswer(
+          adding.until().day(),
+          adding.until().at(),
+          adding.sent().stream()
+              .map(file -> new SentFileAnswer(file.name(), file.size(), file.at()))
+              .toList(),
+          adding.leftOut().stream()
+              .map(
+                  file -> new MissingFileAnswer(file.name(), file.size(), file.why(), file.inner()))
+              .toList(),
+          adding.isFull(),
+          patient == null ? null : patient.name(),
+          patient == null ? null : patient.previous(),
+          patient == null ? null : patient.birth());
+    }
+
+    /** As above. */
+    @Override
+    public String toString() {
+      return "AddingAnswer until " + until;
+    }
+  }
+
+  /**
    * @param open whether files can be added, removed and sent now
    * @param timeOver whether the time for the Request is over. Then only what is there can be
    *     finished, until "keptUntil", and no file can be added or replaced
@@ -283,6 +364,8 @@ public class UploadResource {
    *     It can still get later
    * @param keptUntil when the first of the files is deleted unless somebody sends them. Left out
    *     when there is none, or when they are sent
+   * @param adding left out unless the record arrived without one of its files, and the link is only
+   *     for adding it
    */
   @Schema(
       name = "UploadedFiles",
@@ -296,7 +379,8 @@ public class UploadResource {
       ReturnedWhy returned,
       Instant answerBy,
       Instant keptUntil,
-      LimitsAnswer limits) {
+      LimitsAnswer limits,
+      AddingAnswer adding) {
 
     private static FilesAnswer of(ShownDelivery delivery) {
       var sent = delivery.sent();
@@ -311,7 +395,8 @@ public class UploadResource {
           delivery.returned(),
           delivery.answerBy(),
           delivery.keptUntil(),
-          LimitsAnswer.of(delivery.limits()));
+          LimitsAnswer.of(delivery.limits()),
+          AddingAnswer.of(delivery.adding()));
     }
   }
 
@@ -971,7 +1056,7 @@ public class UploadResource {
             files,
             confirmed,
             ProblemException.unlessPresent(asked.name()),
-            ProblemException.unlessPresent(asked.kind())));
+            asked.kind()));
   }
 
   private Visitor by() {
@@ -1028,6 +1113,7 @@ public class UploadResource {
       case UploadResult.LastFile() -> problem(ProblemCode.LAST_FILE, null, null, null);
       case UploadResult.NotReady() -> problem(ProblemCode.FILES_NOT_READY, null, null, null);
       case UploadResult.NameMissing() -> problem(ProblemCode.NAME_MISSING, null, null, null);
+      case UploadResult.KindMissing() -> throw new ProblemException(ProblemCode.BAD_REQUEST);
       case UploadResult.NameTooLong() -> problem(ProblemCode.NAME_TOO_LONG, null, null, null);
     };
   }

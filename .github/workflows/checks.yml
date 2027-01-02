@@ -39,4 +39,4 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='ArrivedAnotherWayTest#anOldNewsNeverLeavesToAnotherAddress'
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='ArrivedAnotherWayTest,ArrivalNumbersTest,DeliveryWorkTest,MissingFileTest,MoreFilesTest,PaperSentTest,NeedsYouTest,PatientMessagesTest,WithdrawSentRequestTest,StopRequestTest,ReopenRequestTest,RightPatientTest,RequestsTest,RequestListTest,OpenRequestsTest,RequestSearchTest,SendRequestTest,RemindersTest,EmailWorkerTest,AccessTest,OldPracticeSeesOnlyItselfTest,EmailWordsTest,EndpointTest,TeamTest,RightsTest,PracticeTablesTest,ChangeKindsTest,DisposalTest,SeparationTest,LockOrderTest,ReleaseWorkTest'

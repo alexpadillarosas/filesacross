@@ -237,8 +237,7 @@ public class UnconfirmedRecords implements TimedWork {
         Detail.of(Detail.Name.NUMBER, mine.stream().filter(ReleasedFiles.Held::isBlocked).count()),
         Detail.of(Detail.Name.ROUND, one.round()));
     if (status == Status.RECEIVED && mine.size() == held.size()) {
-      // Its link ended with the release. With the story of the missing file (4.13) it can go on
-      // then: this is where it ends, with everything that was added and isn't released.
+      // This also ends a link for a missing file, and everything that was added and isn't released.
       lifecycle.change(connection, Actor.JOB, one.request(), Status.NOT_COLLECTED, null);
     }
     LOG.infof(

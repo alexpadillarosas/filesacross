@@ -10,7 +10,7 @@ export const LONGEST_MESSAGE = 1000;
 /** What the page showed when somebody asked, because the server compares it. */
 export type ShownForMoreFiles = Pick<
   Schemas['MoreFilesRequest'],
-  'status' | 'since' | 'newest' | 'asked' | 'address'
+  'status' | 'since' | 'newest' | 'asked' | 'address' | 'endsAdditions'
 >;
 
 /** What was asked for, the newest first. A server that is older than this page doesn't say it. */
@@ -24,6 +24,7 @@ const WRONG = ['message-missing', 'message-too-long'] as const;
 const REFUSALS = [
   'request-changed',
   'files-changed',
+  'additions-running',
   'request-not-ready',
   'address-changed',
   'temporarily-unavailable',

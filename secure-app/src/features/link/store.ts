@@ -60,6 +60,10 @@ export type LinkPlace =
       at: 'received';
       practice: SentRequest['practice'];
       missing: Missing[];
+      /** How a link for missing files ended. Only the server knows it. */
+      ending: Released['ending'];
+      /** How many files came the last time. */
+      added: number;
       sent?: {
         record: SentRecord | undefined;
         invitation: { link: string; address: string } | undefined;
@@ -100,6 +104,11 @@ export interface LinkView {
    * says so, and nothing about the Patient.
    */
   kept: SentRequest['practice'] | undefined;
+  /**
+   * How many files were missing when this window had the link open only for adding them. Nobody else
+   * hears that it was, because it says that something arrived. Otherwise 0.
+   */
+  wasMissing: number;
 }
 /** The first four are news on the page of the Request, and the rest in the question. */
 export interface Answered {
@@ -148,6 +157,7 @@ const START: LinkView = {
   answered: undefined,
   reminded: undefined,
   kept: undefined,
+  wasMissing: 0,
 };
 
 const canBeOpened = ({ state, visit }: ShownLink) => state === 'WORKS' && !visit;
@@ -219,6 +229,10 @@ export function createLink() {
    * that it is open when it is asked for the link. Once more, and the page would ask for ever.
    */
   let wasRefused = false;
+  /** The link that was open here only for adding what is missing, and how many files that was. */
+  let forMissing: { link: string; files: number } | undefined;
+  /** The link that was open here for everything. */
+  let forAll: string | undefined;
   /** Gives back the file that the browser got last. */
   let giveBack: (() => void) | undefined;
   /** How often somebody wanted a link open. What the page asks by itself doesn't count. */
@@ -273,26 +287,64 @@ export function createLink() {
     if (!isOn) {
       stopUploads();
     } else if (!view.uploads) {
+      // What arrived since this window had it open for everything must be said here first.
+      const hasArrived = isForMissingFile() && forAll === of;
+      forAll = isForMissingFile() ? undefined : of;
       set({
-        uploads: createUploads(of, {
-          // A long upload is somebody who is there.
-          onProgress: onDoing,
-          onClosed: closed,
-          onSent: () => {
-            const { request } = view;
-            if (typeof request !== 'string') {
-              // There is nothing to answer any more.
-              answering++;
-              set({
-                request: answeredWith(request, undefined, []),
-                ...{ answered: undefined, reminded: undefined },
-              });
-            }
+        uploads: createUploads(
+          of,
+          {
+            // A long upload is somebody who is there.
+            onProgress: onDoing,
+            onClosed: closed,
+            onSent: () => {
+              const { request } = view;
+              if (typeof request !== 'string') {
+                // There is nothing to answer any more.
+                answering++;
+                set({
+                  request: answeredWith(request, undefined, []),
+                  ...{ answered: undefined, reminded: undefined },
+                });
+              }
+            },
+            onReturned: () => {
+              if (typeof view.request !== 'string') {
+                void readAnswers(of);
+              }
+            },
+            onAdding: (missing) => {
+              addMissing(of, missing);
+            },
           },
-          onReturned: () => void readAnswers(of),
-        }),
+          hasArrived,
+        ),
       });
     }
+  }
+
+  const isForMissingFile = () =>
+    view.place.at === 'shown' && view.place.link.state === 'FOR_MISSING_FILE';
+
+  /**
+   * The practice has the rest, and the link that is open goes on only for the missing file. Nothing
+   * of the Request can be seen with it any more.
+   */
+  function addMissing(of: string, files: number) {
+    const { place } = view;
+    forMissing = { link: of, files };
+    forAll = undefined;
+    if (place.at !== 'shown' || isForMissingFile()) {
+      return;
+    }
+    reading++;
+    set({
+      place: { ...place, link: { ...place.link, state: 'FOR_MISSING_FILE' } },
+      ...{ request: 'loading', formAgain: undefined, copy: undefined },
+      // A form on paper names the Patient, and its picture must not stay.
+      picture: undefined,
+      ...{ answered: undefined, reminded: undefined },
+    });
   }
 
   function keepTime(time: LinkTime, asked: Moment) {
@@ -307,6 +359,7 @@ export function createLink() {
   function show(shown: ShownLink, asked: Moment, isTyping: boolean) {
     go({ at: 'shown', link: shown, isTyping });
     link = shown.link;
+    set({ wasMissing: forMissing?.link === link ? forMissing.files : 0 });
     keepLink(shown.link);
     if (shown.visit) {
       set({ kept: undefined });
@@ -325,6 +378,11 @@ export function createLink() {
    */
   async function read(isForForm = false) {
     if (!isOpen() || view.busy || link === undefined) {
+      return;
+    }
+    if (isForMissingFile()) {
+      // Its page has everything from the list of the files.
+      startUploads(link, true);
       return;
     }
     const mine = ++reading;
@@ -509,6 +567,8 @@ export function createLink() {
         at: 'received',
         practice: answer.link.practice,
         missing: missingOf(news.leftOut, []),
+        ending: news.ending,
+        added: news.files.length,
       });
       return;
     }
@@ -683,11 +743,23 @@ export function createLink() {
       go({ at: 'timed-out' });
       return;
     }
-    const { request, uploads } = view;
-    const record =
-      uploads && typeof request !== 'string' && recordOf(uploads.now(), request.patient?.name);
-    if (record && link !== undefined && typeof request !== 'string') {
-      void askAfter(link, record, request.practice);
+    const { request, uploads, place } = view;
+    const known = uploads?.now().known;
+    const practice =
+      typeof request !== 'string'
+        ? request.practice
+        : isForMissingFile() && place.at === 'shown'
+          ? place.link.practice
+          : undefined;
+    const patient =
+      typeof request !== 'string'
+        ? request.patient?.name
+        : typeof known === 'object' && known.adding
+          ? (known.adding.patientName ?? '')
+          : undefined;
+    const record = uploads && recordOf(uploads.now(), patient);
+    if (record && link !== undefined && practice) {
+      void askAfter(link, record, practice);
     } else {
       whyClosed();
     }
@@ -746,6 +818,8 @@ export function createLink() {
       at: 'received',
       practice,
       missing: missingOf(released.leftOut, sent ? sent.leftOut : []),
+      ending: released.ending,
+      added: released.files.length,
       sent: {
         record: sent,
         invitation: address ? { link: of, address } : undefined,
@@ -764,7 +838,8 @@ export function createLink() {
         [],
       );
       times = undefined;
-      set({ place: { at: 'received', practice: place.practice, missing } });
+      const { practice, ending, added } = place;
+      set({ place: { at: 'received', practice, missing, ending, added } });
     }
   }
 

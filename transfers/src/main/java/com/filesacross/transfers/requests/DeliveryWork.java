@@ -199,7 +199,7 @@ public class DeliveryWork implements UploadOwner {
         DeliveryRows.sent(connection, request)
             .filter(row -> row.id().equals(delivery))
             .orElse(null);
-    if (sent == null || RequestRows.statusOf(connection, request) != Status.BEING_CHECKED) {
+    if (sent == null || FilesStage.of(connection, request) != FilesStage.CHECKING) {
       return null;
     }
     // From here on, whatever a check says comes after this.
@@ -284,7 +284,7 @@ public class DeliveryWork implements UploadOwner {
     var delivery = sent.id();
     var deleted = files.endAll(connection, delivery) + sent.givenUp();
     DeliveryRows.giveBack(connection, delivery, why, clock.instant());
-    lifecycle.change(connection, Actor.JOB, request, Status.OPENED, null);
+    lifecycle.noteFilesBack(connection, Actor.JOB, request);
     history.record(
         connection,
         HistoryEvent.FILES_RETURNED,
@@ -304,8 +304,13 @@ public class DeliveryWork implements UploadOwner {
       RefusedFiles.forgetNotTheirs(connection, delivery);
     }
     if (LinkConditions.isOver(connection, gate, links, request, clock.instant())) {
-      // Nobody can open the page any more that shows their names.
-      RefusedFiles.forget(connection, delivery);
+      if (link.isPresent() && link.get().isForAdding()) {
+        // A missing file that came back after the time to add it. Nobody can add another one.
+        lifecycle.endAdding(connection, Actor.JOB, request, false);
+      } else {
+        // Nobody can open the page any more that shows their names.
+        RefusedFiles.forget(connection, delivery);
+      }
     }
   }
 

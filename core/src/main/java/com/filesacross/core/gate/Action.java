@@ -411,6 +411,12 @@ public enum Action implements Gate.Rule {
   /** The scan of it, and to say that it is the right one. */
   ATTACH_PAPER_FORM(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /**
+   * What became of a request, to whoever it is about or who signed for that person. It waits for
+   * the end of a suspension. After a week only the one that the request was sent still leaves, and
+   * when it leaves it is asked again whether that is true. For the others, somebody must phone.
+   */
+  EMAIL_PRIVATE_PERSON(Who.WORKER, Work.OPEN),
+  /**
    * That what was asked for came without us, which completes the Request. As {@link
    * #CLOSE_REQUEST}, it only ends something, so it needs no practice that was checked.
    */

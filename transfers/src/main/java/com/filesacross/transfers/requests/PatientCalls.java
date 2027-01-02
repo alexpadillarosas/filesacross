@@ -14,8 +14,9 @@ import java.time.Clock;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -24,18 +25,24 @@ import java.util.UUID;
  * out whether somebody phoned, so such a call ends only when Staff say so. What they say about the
  * Patient is never stored here.
  *
- * <p>{@link #add} is the only way in. Nothing in this release calls it: the story with the messages
- * to Patients (5.9) does, in the transaction of what the Patient must hear.
+ * <p>{@link #add} is the only way in, and only {@link PatientMessages} calls it, in the transaction
+ * of what the Patient must hear.
  */
 @ApplicationScoped
 public class PatientCalls {
 
-  /** SQL: those of the Request "r" that nobody has made, the oldest first. */
+  /**
+   * SQL: those of the Request "r" that nobody has made and that are still true, the oldest first.
+   * One that isn't true any more waits unseen, and is there again when it is. A problem is always
+   * the newest news while it is there. It can have been a call before others came and went.
+   */
   static final String OPEN_ONES =
       """
       ARRAY(SELECT c.id || ' ' || c.about FROM transfers.patient_call c
-        WHERE c.request_id = r.id AND c.told_at IS NULL ORDER BY c.made_at, c.id)\
-      """;
+        WHERE c.request_id = r.id AND c.told_at IS NULL AND %s
+        ORDER BY c.about = 'PROBLEM', c.made_at, c.id)\
+      """
+          .formatted(PatientNews.SQL);
 
   private final History history;
   private final Clock clock;
@@ -57,10 +64,7 @@ public class PatientCalls {
     return calls;
   }
 
-  /**
-   * Somebody must phone. Whoever calls this holds the Request. The same again while nobody has
-   * phoned stays one call.
-   */
+  /** Somebody must phone. The same again while nobody has phoned stays one call. */
   public void add(Connection connection, UUID request, PatientMessage about) throws SQLException {
     var now = clock.instant();
     try (var change =
@@ -79,16 +83,20 @@ public class PatientCalls {
 
   /**
    * Somebody of the practice phoned. Whoever calls this holds the Request. Of one that somebody
-   * ended before, the first time counts, and nothing is recorded again.
+   * ended before, the first time counts, and nothing is recorded again. One that isn't shown any
+   * more, because it isn't true, stays as it is.
    *
    * @param calls those that the page showed
-   * @return false when one of them isn't about this Request. Then nothing is changed
    */
-  boolean done(Connection connection, UUID request, Collection<UUID> calls, UUID person)
+  CallAgainResult done(Connection connection, UUID request, Collection<UUID> calls, UUID person)
       throws SQLException {
     var wanted = Set.copyOf(calls);
-    if (!ofRequest(connection, request, wanted).equals(wanted)) {
-      return false;
+    var found = ofRequest(connection, request, wanted);
+    if (!found.keySet().equals(wanted)) {
+      return new CallAgainResult.NotFound();
+    }
+    if (found.containsValue(false)) {
+      return new CallAgainResult.ChangedMeanwhile();
     }
     try (var change =
         connection.prepareStatement(
@@ -112,33 +120,42 @@ public class PatientCalls {
         }
       }
     }
-    return true;
+    return new CallAgainResult.Done();
   }
 
-  private static Set<UUID> ofRequest(Connection connection, UUID request, Set<UUID> wanted)
+  /** Of each, whether it was made already or is shown now. */
+  private static Map<UUID, Boolean> ofRequest(Connection connection, UUID request, Set<UUID> wanted)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
-            "SELECT id FROM transfers.patient_call WHERE request_id = ? AND id = ANY (?)")) {
+            """
+            SELECT c.id, c.told_at IS NOT NULL OR %s
+            FROM transfers.patient_call c JOIN transfers.request r ON r.id = c.request_id
+            WHERE c.request_id = ? AND c.id = ANY (?)\
+            """
+                .formatted(PatientNews.SQL))) {
       question.setObject(1, request);
       question.setArray(2, connection.createArrayOf("uuid", wanted.toArray()));
       try (var answer = question.executeQuery()) {
-        var found = new HashSet<UUID>();
+        var found = new HashMap<UUID, Boolean>();
         while (answer.next()) {
-          found.add(answer.getObject(1, UUID.class));
+          found.put(answer.getObject(1, UUID.class), answer.getBoolean(2));
         }
         return found;
       }
     }
   }
 
-  /** The Requests about which somebody must still phone, whatever became of them. */
+  /** The Requests about which somebody must phone now, also those that have ended. */
   static List<UUID> requests(Connection connection) throws SQLException {
     try (var question =
             connection.prepareStatement(
                 """
-                SELECT DISTINCT request_id FROM transfers.patient_call WHERE told_at IS NULL\
-                """);
+                SELECT DISTINCT c.request_id FROM transfers.patient_call c
+                  JOIN transfers.request r ON r.id = c.request_id
+                WHERE c.told_at IS NULL AND %s\
+                """
+                    .formatted(PatientNews.SQL));
         var answer = question.executeQuery()) {
       var found = new ArrayList<UUID>();
       while (answer.next()) {
