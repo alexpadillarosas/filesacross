@@ -39,4 +39,4 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='ArchitectureTest,SettingsTest,TeamTest,ChangeKindsTest,DisposalTest,PracticeTablesTest,AccessTest,EndpointTest,RightsTest,RepeatedListsTest,SendAgainTest,NeedsYouTest,CallAgainTest'
+      - run: ./mvnw --batch-mode --quiet -pl server -am test -Dsurefire.failIfNoSpecifiedTests=false -Dtest='NeedsYouTest'

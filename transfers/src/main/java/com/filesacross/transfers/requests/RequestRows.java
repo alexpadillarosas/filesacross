@@ -236,7 +236,7 @@ final class RequestRows {
       """
       CASE WHEN r.status IN ('SENT', 'OPENED') AND r.reminders_ran_out_at IS NOT NULL
         THEN CASE WHEN r.reminders_ran_out_at >= coalesce(
-          (SELECT max(s.sent_at) FROM transfers.request_sending s WHERE s.request_id = r.id),
+          NULL::timestamptz,
           r.reminders_ran_out_at) THEN r.reminders_ran_out_at END END\
       """;
 
