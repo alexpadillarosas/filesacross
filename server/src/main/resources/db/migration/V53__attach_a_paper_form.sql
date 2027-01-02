@@ -265,13 +265,13 @@ CREATE OR REPLACE FUNCTION transfers.may_be_forgotten(about uuid) RETURNS boolea
       SELECT status = 'CLOSED' AND only_waited AND closed_at <= now() - interval '144 hours' AS is_over
       FROM transfers.request WHERE about IN (id, pack_id))
     SELECT coalesce(bool_and(is_over), false)
-      AND NOT EXISTS (SELECT FROM transfers.signing_pack WHERE id = about AND frozen_at IS NOT NULL)
+      AND NOT EXISTS (SELECT FROM transfers.signing_pack WHERE id = about AND signed_at IS NOT NULL)
       AND NOT EXISTS (SELECT FROM core.person WHERE id = about)
     FROM part
   $$;
 DROP POLICY disposal_only_unsigned ON transfers.signing_pack;
 CREATE POLICY disposal_only_unsigned ON transfers.signing_pack AS RESTRICTIVE FOR DELETE
-  TO filesacross_disposal USING (frozen_at IS NULL);
+  TO filesacross_disposal USING (signed_at IS NULL);
 -- The list of V51, and the three that a Request can have before anybody signs it.
 DROP POLICY disposal_only_unsigned ON core.history;
 CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
