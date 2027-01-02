@@ -1,0 +1,30 @@
+package com.filesacross.transfers.requests;
+
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * What came of confirming that all files belong to the right Patient. Except with {@link Done},
+ * nothing changed.
+ */
+public sealed interface RightPatientResult {
+
+  /** It is confirmed, now or before with the same files, and every copy is being deleted. */
+  record Done() implements RightPatientResult {}
+
+  /** Not in this practice. */
+  record NotFound() implements RightPatientResult {}
+
+  /**
+   * Nobody ever downloaded these, so nobody can have checked them.
+   *
+   * @param files their IDs, at least one
+   */
+  record NotDownloaded(List<UUID> files) implements RightPatientResult {}
+
+  /** The practice has other files now than those that the page showed. */
+  record FilesChanged() implements RightPatientResult {}
+
+  /** It isn't at Received any more, so there is nothing to confirm. */
+  record RequestChanged() implements RightPatientResult {}
+}

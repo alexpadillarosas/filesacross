@@ -613,7 +613,11 @@ public class SigningPackResource {
   }
 
   static Response openingLimit(Instant nextAt) {
-    var problem = ProblemCode.OPENING_LIMIT;
+    return limit(ProblemCode.OPENING_LIMIT, nextAt);
+  }
+
+  /** Something about a Request that is possible again only then. */
+  static Response limit(ProblemCode problem, Instant nextAt) {
     return problem(
         problem, new RequestLimitProblem(ABOUT, problem.status(), problem.code(), nextAt));
   }

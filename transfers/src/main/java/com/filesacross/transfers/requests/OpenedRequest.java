@@ -26,6 +26,11 @@ import java.util.UUID;
  * @param sending what sending it needs, or null when it can't be sent now
  * @param sent what became of it since it was sent, or null when it never was
  * @param checked what is known of the files while they are checked, or null
+ * @param received what the practice got, while nobody has done anything with it, or null
+ * @param rounds what the practice still has of what it got, in every status, the newest first.
+ *     Whoever opens a Request may also download: already the name of a file can say a lot
+ * @param confirmed who confirmed that all files belong to the right Patient, or null when the
+ *     Request isn't Complete
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -36,6 +41,7 @@ import java.util.UUID;
  *     that is still open, for each of the two reasons. Also before anything was sent
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
+ * @param linkTime how long its link works, or null unless it waits for the Old Practice
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
@@ -53,6 +59,9 @@ public record OpenedRequest(
     Sending sending,
     Sent sent,
     Checked checked,
+    Received received,
+    List<RecordDownloads.Round> rounds,
+    Confirmed confirmed,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -60,6 +69,7 @@ public record OpenedRequest(
     SortedMap<RefusedWhy, Integer> perhapsWrong,
     List<GivenAnswer> answers,
     Resume resume,
+    LinkTime linkTime,
     LastEmail lastEmail,
     HistoryPart history,
     NotesPart notes) {
@@ -112,6 +122,18 @@ public record OpenedRequest(
   public record Checked(Instant sentAt, int questions, EndNotices.Told told) {}
 
   /**
+   * @param files how many
+   * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
+   *     missing. Null is a reason that only a later release knows
+   */
+  public record Received(Instant at, int files, SortedMap<RefusedWhy, Integer> leftOut) {}
+
+  /**
+   * @param by the name as it is now, also of somebody who left, or null without one
+   */
+  public record Confirmed(Instant at, String by) {}
+
+  /**
    * @param reasons how many files for each one, of all that were sent. Never a name
    * @param told what became of the email about it
    */
@@ -134,6 +156,25 @@ public record OpenedRequest(
    * @param link what that link is good for. With one that ended, going on would help nobody
    */
   public record Resume(Instant until, LinkState link) {}
+
+  /**
+   * @param until when its time is or was over, with what was added until now
+   * @param untilDay the same by the calendar of the practice, as an email names it
+   * @param moves how often that moved, so that an older page is noticed
+   * @param extendedTo the last day when somebody gives it more time now, by the same calendar, or
+   *     null when nobody can
+   * @param isLast whether nobody can give it more time once more after that
+   * @param isOnHold whether its end still moves, because nobody can use it at the moment
+   * @param why nobody can give it more time, or null
+   */
+  public record LinkTime(
+      Instant until,
+      LocalDate untilDay,
+      int moves,
+      LocalDate extendedTo,
+      boolean isLast,
+      boolean isOnHold,
+      NoExtension why) {}
 
   /**
    * @param address that it went to

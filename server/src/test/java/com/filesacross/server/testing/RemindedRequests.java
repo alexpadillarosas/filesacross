@@ -373,6 +373,20 @@ public class RemindedRequests {
     return answer.jsonPath();
   }
 
+  /** What the list says about it. */
+  public String listed(Sent which, String name) {
+    var staff = practices.person(which.practice(), "STAFF");
+    var answer =
+        postIn(
+            practices.sessionOf(staff),
+            "/api/staff/practices/%s/requests/list".formatted(which.practice().id()),
+            Map.of("list", "OPEN"));
+    answer.then().statusCode(200);
+    return answer
+        .jsonPath()
+        .getString("requests.find { it.id == '%s' }.%s".formatted(which.request(), name));
+  }
+
   /** These parts of what the page says about reminders, with a line for each that is left out. */
   public String shown(Sent which, String... names) {
     var page = page(which);
@@ -421,6 +435,28 @@ public class RemindedRequests {
           CROSS JOIN LATERAL core.end_with_stops(made_at, expires_at, '%s', basis) AS e (real_end)\
         """
             .formatted(which.practice().id(), which.link().link(), clock.instant()));
+  }
+
+  /** When the time of its link is over, with what was added for a suspension or a hold. */
+  public Instant endOf(Sent which) {
+    return Instant.parse(
+        ask(
+            """
+            SELECT to_char(real_end AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+            FROM (SELECT set_config('filesacross.practice', '%s', true) AS practice OFFSET 0) p
+              CROSS JOIN LATERAL (SELECT g.* FROM core.access_grant g
+                WHERE g.practice_id = p.practice::uuid AND g.id = '%s' OFFSET 0) g
+              CROSS JOIN LATERAL core.end_with_stops(made_at, expires_at, '%s', basis)
+                AS e (real_end)\
+            """
+                .formatted(which.practice().id(), which.link().link(), clock.instant())));
+  }
+
+  /** And why it is closed. */
+  public String statusOf(Sent which) {
+    return ask(
+        "SELECT concat_ws(' ', status, closed_reason) FROM transfers.request WHERE id = '%s'"
+            .formatted(which.request()));
   }
 
   /** The day of a pause, its reason and the day that was chosen, as they are stored. */
@@ -493,6 +529,22 @@ public class RemindedRequests {
   public void pause(Sent which, String until) {
     var answer = pause(which, until, null, null, null);
     assertThat(answer.statusCode()).as(answer.asString()).isEqualTo(204);
+  }
+
+  /** Staff give its link more time, from a page with these. */
+  public Response extend(Sent which, int moves, String until) {
+    return toExtend(which, moves, until).get();
+  }
+
+  /** The same press for later, by somebody who is signed in already. */
+  public Supplier<Response> toExtend(Sent which, int moves, String until) {
+    var staff = practices.person(which.practice(), "STAFF");
+    var session = practices.sessionOf(staff);
+    return () ->
+        postIn(
+            session,
+            path(which, "extend"),
+            Map.of("pressedBy", staff.email(), "moves", moves, "until", until));
   }
 
   public Response endPause(Sent which, String shown) {

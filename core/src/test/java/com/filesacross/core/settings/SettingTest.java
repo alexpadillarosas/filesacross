@@ -159,6 +159,38 @@ class SettingTest {
     assertRange(Setting.FORM_EMAILS_PER_PRACTICE, 100, 20, 500);
     assertThat(Setting.EMAILED_FORM.type()).isEqualTo(Setting.Type.DAYS);
     assertThat(Setting.EMAILED_FORM.behaviour()).isEqualTo(Setting.Behaviour.FIXED_AT_START);
+    assertRange(Setting.DOWNLOADS_PER_DAY, 600, 100, 3000);
+    // One person gets half of them: the largest delivery three times, at the start and at the most.
+    assertThat(Setting.DOWNLOADS_PER_DAY.startingValue() / 2)
+        .isGreaterThanOrEqualTo(3 * Setting.UPLOAD_FILES.startingValue());
+    assertThat(Setting.DOWNLOADS_PER_DAY.highest() / 2)
+        .isGreaterThanOrEqualTo(3 * Setting.UPLOAD_FILES.highest());
+    assertThat(Setting.DOWNLOADS_PER_DAY.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    assertThat(Setting.DOWNLOADS_PER_DAY.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
+    assertRange(Setting.UPLOAD_LINK_EXTENSION, 30, 7, 60);
+    assertRange(Setting.UPLOAD_LINK_WARNING, 7, 1, 30);
+    for (var setting : List.of(Setting.UPLOAD_LINK_EXTENSION, Setting.UPLOAD_LINK_WARNING)) {
+      assertThat(setting.type()).isEqualTo(Setting.Type.DAYS);
+      assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
+      assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
+    }
+    assertRange(Setting.PAGE_SEARCHES_PER_BROWSER, 100, 30, 300);
+    assertRange(Setting.PAGE_SEARCHES_PER_NETWORK, 1000, 300, 5000);
+    assertRange(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK, 5000, 5000, 50_000);
+    for (var setting :
+        List.of(
+            Setting.PAGE_SEARCHES_PER_BROWSER,
+            Setting.PAGE_SEARCHES_PER_NETWORK,
+            Setting.PAGE_SEARCHES_PER_WIDE_NETWORK)) {
+      assertThat(setting.type()).isEqualTo(Setting.Type.COUNT);
+      assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
+      assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    }
+    // So one browser never uses up what a whole connection has.
+    assertThat(Setting.PAGE_SEARCHES_PER_BROWSER.highest())
+        .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_NETWORK.lowest());
+    assertThat(Setting.PAGE_SEARCHES_PER_NETWORK.highest())
+        .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK.lowest());
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -233,7 +265,12 @@ class SettingTest {
             Setting.REMINDERS,
             Setting.LATEST_CHOSEN_REMINDER,
             Setting.LINK_AFTER_PAUSE,
-            Setting.EMAILED_FORM);
+            Setting.EMAILED_FORM,
+            Setting.UPLOAD_LINK_EXTENSION,
+            Setting.UPLOAD_LINK_WARNING,
+            Setting.UNCONFIRMED_RECORD,
+            Setting.UNCONFIRMED_WARNING,
+            Setting.UNCONFIRMED_LAST_WARNING);
   }
 
   /** Written by hand, because a wrong kind would leave something open for too long. */
@@ -266,13 +303,15 @@ class SettingTest {
             Setting.UNSIGNED_REQUEST_KEPT,
             Setting.UPLOAD_LINK,
             Setting.UNSENT_UPLOAD,
-            Setting.EMAILED_FORM);
+            Setting.EMAILED_FORM,
+            Setting.UNCONFIRMED_RECORD);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);
     assertThat(Setting.values())
         .filteredOn(Running::canCountForOpenWork)
-        .containsExactlyInAnyOrder(Setting.REQUEST_TO_SIGN, Setting.REQUEST_TO_SEND);
+        .containsExactlyInAnyOrder(
+            Setting.REQUEST_TO_SIGN, Setting.REQUEST_TO_SEND, Setting.UPLOAD_LINK);
   }
 
   /** G-16: a kind alone does nothing, so each needs a statement that shortens what runs. */

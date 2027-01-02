@@ -59,6 +59,7 @@ public final class EndpointRegistry {
           "abn",
           "address",
           "body",
+          "answer",
           "appointment",
           "approved",
           "attestation",
@@ -89,6 +90,7 @@ public final class EndpointRegistry {
           "method",
           "mode",
           "modified",
+          "moves",
           "name",
           "newPassword",
           "noPalette",
@@ -152,6 +154,7 @@ public final class EndpointRegistry {
           "value",
           "version",
           "withdrawnBy",
+          "wording",
           "words",
           "statuses",
           "rank",
@@ -175,6 +178,7 @@ public final class EndpointRegistry {
           "GET /api/staff/practices/{practice}/details",
           "POST /api/staff/practices/{practice}/details",
           "GET /api/staff/practices/{practice}/details/history",
+          "GET /api/staff/practices/{practice}/public-page",
           "GET /api/staff/practices/{practice}/settings",
           "POST /api/staff/practices/{practice}/settings",
           "POST /api/staff/practices/{practice}/settings/history",
@@ -247,6 +251,46 @@ public final class EndpointRegistry {
           stopOfPractice("POST", "suspend/end", new Id("stop", Practice::stop)),
           stopOfPractice("POST", "stop-new-requests", new Id("seen", Practice::stop)),
           stopOfPractice("POST", "stop-new-requests/end", new Id("stop", Practice::stop)),
+          // As above, in PublicPageOfPracticeTest.
+          stopOfPractice("GET", "public-page/addresses"),
+          stopOfPractice("POST", "public-page/addresses"),
+          changeOfPractice("GET", "public-page"),
+          // All checks must count at this moment.
+          new Entry(
+              "POST",
+              "/api/staff/practices/{practice}/public-page/on",
+              SignIn.PRACTICE_ADMIN,
+              List.of(),
+              Work.SENDING,
+              new Names(List.of(new Id("practice", Practice::id)), 404)),
+          onlyForItsPracticeAdmin("POST", "public-page/off"),
+          // An address is no ID, and that nobody hears whose it is, is in PublicPageTest.
+          entry("POST", "/api/visitor/public-pages/open", SignIn.NONE, NOTHING),
+          new Entry(
+              "POST",
+              "/api/visitor/public-pages/{page}/continue",
+              SignIn.PAGE_VISITOR,
+              List.of(),
+              Work.NEW_FROM_VISITORS,
+              new Names(List.of(new Id("page", Practice::publicPage)), 404)),
+          new Entry(
+              "POST",
+              "/api/visitor/public-pages/{page}/search",
+              SignIn.PAGE_VISITOR,
+              List.of(),
+              Work.NEW_FROM_VISITORS,
+              new Names(List.of(new Id("page", Practice::publicPage)), 404)),
+          // The page makes the ID of the form up, and nothing is stored with it.
+          new Entry(
+              "POST",
+              "/api/visitor/public-pages/{page}/form",
+              SignIn.PAGE_VISITOR,
+              List.of(),
+              Work.NEW_FROM_VISITORS,
+              new Names(
+                  List.of(
+                      new Id("page", Practice::publicPage), new Id("form", _ -> UUID.randomUUID())),
+                  404)),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),
@@ -485,6 +529,18 @@ public final class EndpointRegistry {
               "POST",
               "signing-packs/{pack}/patient-check/withdraw",
               new Id("pack", Practice::signingPack)),
+          // And in RecordDownloadTest, with a file that the other practice really has.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/files/{file}/download",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          // And in RightPatientTest, with files that the other practice really has.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/right-patient",
+              new Id("request", Practice::request),
+              new Id("files", Practice::upload)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.
@@ -552,6 +608,9 @@ public final class EndpointRegistry {
           // And of this one in LinkTest.
           openWorkOfPractice(
               "POST", "requests/{request}/unlock", new Id("request", Practice::request)),
+          // And of this one in ExtendLinkTest.
+          openWorkOfPractice(
+              "POST", "requests/{request}/extend", new Id("request", Practice::request)),
           onlyForItsPracticeAdmin(
               "GET",
               "requests/{request}/viewed-by",
@@ -648,6 +707,11 @@ public final class EndpointRegistry {
               SignIn.NONE,
               200,
               new Id("press", practice -> UUID.randomUUID())),
+          // It says "no" to everybody whose browser didn't have this link open. The second one
+          // misses its body. That neither says anything about the link of somebody else is in
+          // ReleaseNewsTest.
+          link("POST", "/released", SignIn.RELEASED_LINK_VISITOR, 200),
+          link("POST", "/invitation", SignIn.RELEASED_LINK_VISITOR, 400),
           // A Reference is no ID, and that nobody hears whose it is, is in ReferenceTest. The body
           // misses it. A press only counts, and nothing else has its ID.
           entry(
@@ -817,7 +881,9 @@ public final class EndpointRegistry {
         "/api/visitor/links/{link}" + path,
         signIn,
         List.of(),
-        signIn == SignIn.NONE ? Work.NOT_OF_A_PRACTICE : Work.SHOWN_TO_VISITORS,
+        signIn == SignIn.NONE || signIn == SignIn.RELEASED_LINK_VISITOR
+            ? Work.NOT_OF_A_PRACTICE
+            : Work.SHOWN_TO_VISITORS,
         new Names(ids, answer));
   }
 

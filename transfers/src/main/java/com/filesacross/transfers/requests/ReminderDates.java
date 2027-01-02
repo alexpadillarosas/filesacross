@@ -160,7 +160,8 @@ public class ReminderDates {
     lifecycle.pause(connection, actor, request, before, until, reason, startsAgain);
     if (isTooShort) {
       PracticeLock.check(connection, clock, who, Action.EXTEND_LINK);
-      lifecycle.extendLink(connection, actor, plan.link(), ends, ends.endOf(newEnd));
+      lifecycle.extendLink(
+          connection, actor, plan.link(), ends, ends.endOf(newEnd), ends.times().zone());
     }
     return new PauseResult.Done();
   }

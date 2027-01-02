@@ -134,7 +134,9 @@ public class ScanWork {
       return true;
     }
     var verdict = ScanVerdict.of(result);
-    if (verdict == ScanVerdict.VIRUS) {
+    if (verdict == ScanVerdict.VIRUS && file.state() == IncomingState.PASSED) {
+      noteLateVirus(connection, id);
+    } else if (verdict == ScanVerdict.VIRUS) {
       // Also after it passed before: the scanner learns new viruses every day.
       files.refuse(connection, file, RefusedWhy.VIRUS, null);
     } else if (file.state() == IncomingState.SCANNING) {
@@ -146,6 +148,27 @@ public class ScanWork {
     }
     LOG.infof("The scan of the file %s says %s", id, verdict);
     return true;
+  }
+
+  /** The practice has it, so it stays, and the Super Admin hears of it. */
+  private void noteLateVirus(Connection connection, UUID id) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            """
+            UPDATE core.incoming_file SET virus_found_at = ?
+            WHERE id = ? AND state = 'PASSED' AND virus_found_at IS NULL RETURNING practice_id\
+            """)) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, id);
+      try (var answer = change.executeQuery()) {
+        if (answer.next()) {
+          LateAlert.note(connection, LateAlert.Kind.VIRUS_AFTER_RELEASE, id);
+          LOG.errorf(
+              "The file %s has a virus, and the practice %s has it already",
+              id, answer.getObject(1, UUID.class));
+        }
+      }
+    }
   }
 
   private void beginCheck(Connection connection, UUID id) throws SQLException {
@@ -226,6 +249,9 @@ public class ScanWork {
                   now.minus(RemovalWork.TOO_LONG));
           for (var one : late.entrySet()) {
             alerts.send(connection, LateAlert.Kind.valueOf(one.getKey()), one.getValue());
+          }
+          for (var kind : LateAlert.OF_ONE_FILE) {
+            alerts.tell(connection, kind);
           }
           return null;
         });

@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -112,6 +113,27 @@ class EmailWordsTest {
     var answer = getIn(superAdmin, ALL);
     answer.then().statusCode(200);
     return answer.jsonPath().getMap("emails.find { it.template == '%s' }".formatted(template));
+  }
+
+  /**
+   * Each of our emails is about something that its reader takes part in. None sells anything, and
+   * none goes to those who said that they want to hear of FilesAcross: whoever adds the first such
+   * email also adds the link to end them.
+   */
+  @Test
+  void noneOfThemSellsAnything() {
+    var answer = getIn(superAdmin, ALL);
+    answer.then().statusCode(200).body("emails", hasSize(Template.values().length));
+    for (var email : answer.jsonPath().<Map<String, Object>>getList("emails")) {
+      var words = (email.get("standardSubject") + "\n" + email.get("standardBody"));
+      assertThat(words)
+          .as("" + email.get("template"))
+          .doesNotContainPattern(
+              "(?i)unsubscribe|\\bfree\\b|\\bnews|\\boffer|discount|hear (more|from|about)"
+                  + "|email you about|sign up|\\btry (it|us|filesacross)|learn more");
+      assertThat(Pattern.compile("\\S*(://|\\w\\.+\\w)\\S*").matcher(words).results())
+          .allMatch(link -> link.group().matches("\\W*(secure\\.)?filesacross\\.com\\W*"));
+    }
   }
 
   private void invite(String email) {

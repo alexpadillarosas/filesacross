@@ -223,6 +223,7 @@ export function Row(props: {
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
   const { name, suburb, state } = oldPractice;
   const { aboutToLeave, addressNews, toSendAgain, emailState, pausedUntil, askedOn } = request;
+  const { linkEndsOn, linkOver } = request;
   const isAddressRight = addressNews === 'REPLACED' || addressNews === 'CONFIRMED_AGAIN';
   // Before it leaves again, nobody has to do anything. And only one that can be sent now says so.
   const news =
@@ -280,6 +281,13 @@ export function Row(props: {
           {askedOn && (
             <span className="block">
               {t('requests.askedOn', { day: longDate(askedOn, i18n.language) })}
+            </span>
+          )}
+          {linkEndsOn && (
+            <span className="block text-need">
+              {linkOver
+                ? t('requests.linkOver')
+                : t('requests.linkEndsOn', { day: longDate(linkEndsOn, i18n.language) })}
             </span>
           )}
           {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}

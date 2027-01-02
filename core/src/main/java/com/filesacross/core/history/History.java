@@ -216,6 +216,58 @@ public class History {
     }
   }
 
+  /** The same for one kind, and only what this person did. */
+  public static Optional<Instant> nthLast(
+      Connection connection, UUID subject, HistoryEvent event, UUID person, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ?
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setInt(4, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Who did something last, and when.
+   *
+   * @param actorName as it is now, also of somebody who left. Null when there is none
+   */
+  public record Done(Instant at, String actorName) {}
+
+  /** The last entry of this kind, or nothing when there is none. */
+  public static Optional<Done> newest(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT h.happened_at, p.name FROM core.history h
+              LEFT JOIN core.person p ON p.id = h.actor_id
+            WHERE h.subject_id = ? AND h.type = ? ORDER BY h.happened_at DESC, h.id DESC LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(
+                new Done(
+                    answer.getObject(1, OffsetDateTime.class).toInstant(), answer.getString(2)))
+            : Optional.empty();
+      }
+    }
+  }
+
   /**
    * What entries are about.
    *
@@ -265,7 +317,9 @@ public class History {
               CASE jsonb_typeof(h.details -> 'FILES') WHEN 'number'
                 THEN (h.details ->> 'FILES')::integer END,
               CASE jsonb_typeof(h.details -> 'NUMBER') WHEN 'number'
-                THEN (h.details ->> 'NUMBER')::integer END
+                THEN (h.details ->> 'NUMBER')::integer END,
+              CASE jsonb_typeof(h.details -> 'ROUND') WHEN 'number'
+                THEN (h.details ->> 'ROUND')::integer END
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -305,6 +359,7 @@ public class History {
                   answer.getObject(18, LocalDate.class),
                   answer.getObject(19, LocalDate.class),
                   answer.getObject(21, Integer.class),
+                  answer.getObject(22, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;

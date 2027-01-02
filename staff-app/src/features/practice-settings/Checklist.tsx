@@ -3,8 +3,13 @@ import type { PracticeDetails } from '../../api/practiceDetails';
 
 const PARTS = ['PHONE', 'SOFTWARE', 'STATE', 'TIME_ZONE', 'COLOUR', 'REPLY_INBOX'] as const;
 
-/** What is saved, and what is still missing. */
-export function Checklist({ missing }: Pick<PracticeDetails, 'missing'>) {
+interface ChecklistProps extends Pick<PracticeDetails, 'missing'> {
+  /** Nothing while it isn't known. */
+  isPublicPageOn: boolean | undefined;
+}
+
+/** What is saved, and what is still missing. Nobody needs a public page, so that is never missing. */
+export function Checklist({ missing, isPublicPageOn }: ChecklistProps) {
   const { t } = useTranslation();
   return (
     <section className="grid gap-2">
@@ -28,6 +33,16 @@ export function Checklist({ missing }: Pick<PracticeDetails, 'missing'>) {
             </li>
           );
         })}
+        <li className="flex items-baseline justify-between gap-4">
+          <span>{t('settings.part.PUBLIC_PAGE')}</span>
+          {isPublicPageOn !== undefined && (
+            <span
+              className={`rounded-lg px-2 py-1 text-sm font-semibold ${isPublicPageOn ? 'bg-okbg text-ok' : 'bg-sea text-ink'}`}
+            >
+              {t(isPublicPageOn ? 'settings.partOn' : 'settings.partOptional')}
+            </span>
+          )}
+        </li>
       </ul>
     </section>
   );

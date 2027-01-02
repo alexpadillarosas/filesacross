@@ -3,14 +3,21 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
-import { withPatientCheck, withSignerCheck } from './features/requests/checks';
+import {
+  withDownload,
+  withoutFiles,
+  withPatientCheck,
+  withSignerCheck,
+} from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
+import { LinkTime } from './features/requests/LinkTime';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
 import { SIGNING } from './features/requests/places';
+import { RecordPart } from './features/requests/RecordPart';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { SignedFormFile } from './features/requests/SignedFormFile';
@@ -316,6 +323,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
  */
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
+  'linkTime',
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -335,7 +343,27 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   const { pack, status, signedForm } = shown;
   /** What nearly every part needs. */
   const all = { practice, email, onChanged, reload, onSessionChanged };
+  /** Hidden with the names, because it says whose they are. */
+  const record = {
+    name: 'record',
+    part: (
+      <RecordPart
+        {...all}
+        request={shown}
+        onStarted={(file, at) => {
+          onPart((before) => withDownload(before, file, at));
+        }}
+        onConfirmed={() => {
+          onPart(withoutFiles);
+          onChanged();
+        }}
+      />
+    ),
+  };
+  const isArrived = status === 'RECEIVED';
   return [
+    // Whoever opens it comes for the files.
+    ...(isArrived ? [record] : []),
     { name: 'facts', part: <RequestFacts request={shown} isShort={isShort} /> },
     { name: 'entry', part: <EntryNews request={shown} /> },
     {
@@ -347,9 +375,14 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
       ),
     },
     { name: 'answer', part: <AnswerPart {...all} request={shown} /> },
-    { name: 'files', part: <FilesPart request={shown} /> },
+    {
+      name: 'files',
+      part: <FilesPart request={shown} isRecordShown={!isShort && shown.rounds.length > 0} />,
+    },
     { name: 'send', part: <SendRequest {...all} request={shown} /> },
     { name: 'lock', part: <LinkLock {...all} request={shown} /> },
+    { name: 'linkTime', part: <LinkTime {...all} request={shown} /> },
+    ...(isArrived ? [] : [record]),
     {
       name: 'patientCheck',
       part: (

@@ -31,16 +31,17 @@ mkdir "$work/libraries" "$work/files" "$work/unpacked"
 tr ':' '\n' <transfers/target/invented-files.classpath | grep '\.jar$' |
   while IFS= read -r library; do cp "$library" "$work/libraries/"; done
 package=com.filesacross.transfers.files
-java -cp "transfers/target/test-classes:$work/libraries/*" "$package.BigFiles" "$work/files" || exit 1
+java -cp "transfers/target/test-classes:transfers/target/classes:$work/libraries/*" "$package.BigFiles" "$work/files" || exit 1
 
 say "" "At most $LIMIT MB for the process, $HEAP MB of them for Java's objects:"
 for file in "$work"/files/*; do
   printf '%s: ' "$(basename "$file")"
   docker run --name "$NAME" --network none --memory "${LIMIT}m" --memory-swap "${LIMIT}m" --cpus 2 \
-    --volume "$PWD/transfers/target/test-classes:/classes:ro" --volume "$work:/work" "$IMAGE" \
+    --volume "$PWD/transfers/target/test-classes:/classes:ro" --volume "$PWD/transfers/target/classes:/main:ro" \
+    --volume "$work:/work" "$IMAGE" \
     timeout 300 java "-Xmx${HEAP}m" -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=32m \
     -XX:MaxDirectMemorySize=16m -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError -XX:-CreateCoredumpOnCrash \
-    -Djava.awt.headless=true -cp '/classes:/work/libraries/*' "$package.TrialReading" \
+    -Djava.awt.headless=true -cp '/classes:/main:/work/libraries/*' "$package.TrialReading" \
     "/work/files/$(basename "$file")" /work/unpacked >"$work/answer" 2>&1
   ended=$?
   killed=$(docker inspect --format '{{.State.OOMKilled}}' "$NAME")

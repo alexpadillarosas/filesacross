@@ -33,6 +33,12 @@ public enum Field {
   FILE(Audience.SUPER_ADMIN),
   /** How many files wait too long and for what, in sentences of ours. */
   LATE_FILES(Audience.SUPER_ADMIN),
+  /** When something happened, to the minute, with the name of the time zone. */
+  SENT_AT(Audience.OUTSIDER),
+  /** How many files somebody sent. Only the number. */
+  NUMBER_OF_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /** When the practice confirmed something, in the same way. */
+  CONFIRMED_AT(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */

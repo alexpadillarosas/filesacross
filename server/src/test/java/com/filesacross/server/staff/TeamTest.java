@@ -20,9 +20,11 @@ import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestRecords;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
+import com.filesacross.server.testing.TwoPractices.Practice;
 import io.quarkus.test.junit.QuarkusMock;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
@@ -58,6 +60,7 @@ class TeamTest {
 
   @Inject SignInHelper helper;
   @Inject TestClock clock;
+  @Inject TestRecords records;
   @Inject TwoPractices practices;
   @Inject EmailWorker worker;
 
@@ -808,13 +811,17 @@ class TeamTest {
     SEND_REQUEST,
     UNDO_SENDING,
     UNLOCK_LINK,
+    EXTEND_LINK,
     SEND_REQUEST_AGAIN,
     RESUME_REQUEST,
     PAUSE_REMINDERS,
     END_PAUSE,
     ADD_NOTE,
     EMAIL_FORM,
-    // Staff may not do this one.
+    DOWNLOAD_FILE,
+    // Staff may not do these.
+    SWITCH_PUBLIC_PAGE_ON,
+    SWITCH_PUBLIC_PAGE_OFF,
     DELETE_NOTE
   }
 
@@ -923,6 +930,28 @@ class TeamTest {
         "not-allowed");
   }
 
+  /** As if its only file had passed everything and was released. */
+  private void received(Practice practice) {
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.delivery SET state = 'SENT', sent_at = '%3$s', sender_name = 'Invented', press = gen_random_uuid(),
+          kind = 'FULL', released_at = '%3$s', left_out = '{}' WHERE id = '%1$s';
+        UPDATE core.incoming_file SET state = 'PASSED', etag = 'invented', upload_id = NULL,
+          finished_at = '%3$s', compared = 'MATCHED', passed_at = '%3$s', next_try = '%3$s', number = 1,
+          delete_at = '%3$s'::timestamptz + interval '30 days'
+        WHERE id = '%2$s'\
+        """
+            .formatted(practice.delivery(), practice.upload(), clock.instant()));
+    records.arriveLate(
+        UUID.fromString(
+            helper
+                .asAdministrator(
+                    "SELECT stored_name FROM core.incoming_file WHERE id = '%s'"
+                        .formatted(practice.upload()))
+                .getFirst()));
+  }
+
   private Callable<Response> does(Waiting what) {
     var own = "/api/staff/practices/%s".formatted(both.one().id());
     if (what == Waiting.RECORD_OLD_PRACTICE_CALL || what == Waiting.DECIDE_OLD_PRACTICE_CALL) {
@@ -951,11 +980,23 @@ class TeamTest {
     if (what == Waiting.SEND_REQUEST || what == Waiting.SEND_REQUEST_AGAIN) {
       practices.checkCompletely(both.one(), "0255501199");
     }
+    if (what == Waiting.EXTEND_LINK) {
+      practices.openLink(both.one());
+    }
     if (what == Waiting.UNLOCK_LINK) {
       practices.openLink(both.one());
       helper.asAdministrator(
           "UPDATE core.access_grant SET locked_at = '%s' WHERE id = '%s'"
               .formatted(clock.instant(), both.one().link()));
+    }
+    if (what == Waiting.DOWNLOAD_FILE) {
+      received(both.one());
+    }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_ON) {
+      practices.checkCompletely(both.one(), "0255501199");
+    }
+    if (what == Waiting.SWITCH_PUBLIC_PAGE_OFF) {
+      practices.openPage(both.one());
     }
     return () ->
         switch (what) {
@@ -1093,6 +1134,10 @@ class TeamTest {
                   session,
                   own + "/signing-packs/%s/form/code".formatted(both.one().signingPack()),
                   Map.of("typedBy", admin.email(), "device", "PHONE"));
+          case SWITCH_PUBLIC_PAGE_ON ->
+              postIn(session, own + "/public-page/on", Map.of("version", 1));
+          case SWITCH_PUBLIC_PAGE_OFF ->
+              postIn(session, own + "/public-page/off", Map.of("version", 1));
           case EMAIL_FORM ->
               postIn(
                   session,
@@ -1167,11 +1212,23 @@ class TeamTest {
                   session,
                   own + "/requests/%s/undo".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "version", 1));
+          case DOWNLOAD_FILE ->
+              postIn(
+                  session,
+                  own
+                      + "/requests/%s/files/%s/download"
+                          .formatted(both.one().request(), both.one().upload()),
+                  Map.of("openedBy", admin.email()));
           case UNLOCK_LINK ->
               postIn(
                   session,
                   own + "/requests/%s/unlock".formatted(both.one().request()),
                   Map.of("pressedBy", admin.email(), "lockedAt", clock.instant().toString()));
+          case EXTEND_LINK ->
+              postIn(
+                  session,
+                  own + "/requests/%s/extend".formatted(both.one().request()),
+                  Map.of("pressedBy", admin.email(), "moves", 0, "until", "2027-03-24"));
           case SEND_REQUEST_AGAIN ->
               postIn(
                   session,
@@ -1299,12 +1356,14 @@ class TeamTest {
         "SEND_REQUEST",
         "UNDO_SENDING",
         "UNLOCK_LINK",
+        "EXTEND_LINK",
         "SEND_REQUEST_AGAIN",
         "RESUME_REQUEST",
         "PAUSE_REMINDERS",
         "END_PAUSE",
         "ADD_NOTE",
-        "EMAIL_FORM"
+        "EMAIL_FORM",
+        "DOWNLOAD_FILE"
       })
   void whoBecomesStaffWhileWaitingChangesNothing(Waiting what) throws Exception {
     assertRefusedAfter(what, "role = 'STAFF'", 403, "not-allowed", "SELECT 1");
@@ -1374,7 +1433,9 @@ class TeamTest {
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.signer_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY pack_id) FROM transfers.patient_check t)
               || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.access_grant t)
-              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)\
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.visitor_session t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY id) FROM core.public_page t)
+              || (SELECT string_agg(t::text, ' ' ORDER BY address) FROM core.public_page_address t)\
             """)
         .getFirst();
   }
