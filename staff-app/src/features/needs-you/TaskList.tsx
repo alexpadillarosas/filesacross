@@ -90,9 +90,7 @@ function TaskRow(props: Omit<TaskListProps, 'id' | 'tasks'> & { task: Task }) {
         {reasons.map((need, index) => (
           <p key={`${need.reason} ${String(index)}`}>{why(need)}</p>
         ))}
-        {oldPractice && (
-          <p className="wrap-anywhere text-soft">{placeText(oldPractice)}</p>
-        )}
+        {oldPractice && <p className="wrap-anywhere text-soft">{placeText(oldPractice)}</p>}
         {isToPatient && signer && callName && !areHidden && (
           <p className="wrap-anywhere">{t('needsYou.signedFor', { name: callName, patient })}</p>
         )}

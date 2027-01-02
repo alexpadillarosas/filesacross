@@ -566,7 +566,7 @@ describe('while names are hidden', () => {
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
     toConfirm: [TO_FORM],
-    notCollected: [TO_FORM, ...ENDS],
+    notCollected: [AGAIN, TO_FORM, ...ENDS],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],
       'input I have seen both names. Send it to Harbour Medical, Nowra.',

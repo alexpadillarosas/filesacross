@@ -392,6 +392,8 @@ public class TaskWays {
 
   /** Twenty wrong codes, each from another visitor. One must have been asked for. */
   public void lock(Sent which) {
+    // Only what was typed after the link was made counts.
+    clock.forward(Duration.ofSeconds(1));
     which
         .link()
         .post("/code", Map.of("token", which.link().token(), "codesSent", codesSent(which)))

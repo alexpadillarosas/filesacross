@@ -1093,7 +1093,8 @@ class NeedsYouTest {
         """
         DELETE FROM transfers.request WHERE practice_id = '%s' AND pack_id IN (
           SELECT id FROM transfers.signing_pack
-          WHERE substring(patient_name FROM '[0-9]+$')::int %% 5 > 1)\
+          WHERE substring(patient_name FROM '[0-9]+$')::int %% 5 > 1
+            OR substring(patient_name FROM '[0-9]+$')::int > 4980)\
         """
             .formatted(all.one().id()));
     helper.asAdministrator(ANALYZE);

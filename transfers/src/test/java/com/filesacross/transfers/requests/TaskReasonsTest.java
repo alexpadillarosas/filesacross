@@ -113,6 +113,7 @@ class TaskReasonsTest {
         .isEqualTo(
             switch (status) {
               case REFUSED -> List.of(TaskReason.REFUSED);
+              case NOT_COLLECTED -> List.of(TaskReason.NOT_COLLECTED);
               case CANNOT_UPLOAD -> List.of(TaskReason.CANNOT_UPLOAD);
               case READY_TO_SEND -> List.of(TaskReason.TO_SEND);
               default -> List.of();
