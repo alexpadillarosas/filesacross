@@ -709,7 +709,7 @@ class MoreFilesTest {
   }
 
   private int versionOfCheck() {
-    return Integer.parseInt(all.one("SELECT version FROM transfers.patient_check"));
+    return all.page().getInt("patientCheck.version");
   }
 
   /** From a page that shows how it is now. */
