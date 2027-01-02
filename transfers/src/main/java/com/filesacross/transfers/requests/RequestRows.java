@@ -290,7 +290,7 @@ final class RequestRows {
 
   /**
    * SQL: how many files the practice has for the Request "r" that nobody gets any more, and that
-   * nobody has asked for again since.
+   * nobody has asked for again since. Whoever asks for more has seen the virus on the same page.
    */
   private static final String BLOCKED =
       """
@@ -298,7 +298,7 @@ final class RequestRows {
         SELECT coalesce(sum(%s), 0) FROM transfers.delivery v
         WHERE v.request_id = r.id AND v.released_at IS NOT NULL) ELSE 0 END\
       """
-          .formatted(ReleasedFiles.countBlocked("v.id", "NULL::timestamptz"));
+          .formatted(ReleasedFiles.countBlocked("v.id", FilesAsked.LAST_ASKED_AT));
 
   /**
    * SQL: the reasons of the files that seemed to be about somebody else, of the Delivery that the
