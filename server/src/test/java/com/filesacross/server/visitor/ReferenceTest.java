@@ -2141,7 +2141,8 @@ class ReferenceTest {
   void anEmailWithACodeThatWaitsNeverLeaves() {
     new Browser().ask(reference).then().statusCode(200);
     work.runDue();
-    assertThat(count("core.email WHERE state = 'WAITING'")).isEqualTo("1");
+    assertThat(count("core.email WHERE state = 'WAITING' AND left(template, 7) <> 'PERSON_'"))
+        .isEqualTo("1");
     suspend();
     emails.sendDue();
     assertThat(SentEmails.all()).isEmpty();

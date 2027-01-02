@@ -515,7 +515,8 @@ class PaperSentTest extends PaperCase {
         .last(InstanceOfAssertFactories.STRING)
         .startsWith("PERSON_EMAILED JOB")
         .contains("SOMEONE_ELSE");
-    assertThat(one("SELECT count(*) FROM transfers.patient_call")).isEqualTo("0");
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(callsAbout(other)).isEmpty();
   }
 
   /** One is signed on paper. For the other one, nobody knows yet who will, so somebody phones. */

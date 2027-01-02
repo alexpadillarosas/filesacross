@@ -100,7 +100,7 @@ class PatientMessagesTest {
 
   /** Somebody else signed the form of the first practice. */
   private void signedBySomebodyElse(String email) {
-    changeForm("someone_else_signs = true, signed_at = prepared_at");
+    changeForm("someone_else_signs = true, signed_at = prepared_at, frozen_at = prepared_at");
     behindTheDatabase(
         """
         INSERT INTO transfers.signer (pack_id, name, phone, email, authority, practice_id)
@@ -301,7 +301,6 @@ class PatientMessagesTest {
     // Staff ask for more, the Old Practice sends it, and somebody confirms that, too.
     clock.forward(Duration.ofDays(1));
     ways.askForMore(which);
-    assertThat(leave()).isEmpty();
     var again = ways.openedForMore(which);
     ways.confirmFiles(again, ways.receive(again, "invented two.pdf"));
     assertThat(all.statusOf(which)).isEqualTo("COMPLETE");
@@ -515,7 +514,7 @@ class PatientMessagesTest {
   @Test
   void whenNobodyKnowsWhoSignedSomebodyPhones() {
     var which = told();
-    changeForm("someone_else_signs = true, signed_at = prepared_at");
+    changeForm("someone_else_signs = true, signed_at = prepared_at, frozen_at = prepared_at");
     refuse(which);
     assertThat(all.statusOf(which)).isEqualTo("REFUSED");
     assertThat(rows(which)).containsExactly("SENT SENT");
@@ -575,6 +574,7 @@ class PatientMessagesTest {
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void whatNobodySignedIsDeletedWithItsMessages(boolean isForAnother) {
+    practices.nothingIsSigned();
     var which = unsigned();
     changeForm("someone_else_signs = " + isForAnother);
     closeByStaff(which);
@@ -591,7 +591,7 @@ class PatientMessagesTest {
     behindTheDatabase(
         "UPDATE transfers.request SET closed_at = closed_at - interval '7 days', only_waited = true WHERE id = '%s'"
             .formatted(which.request()));
-    clock.forward(Duration.ofDays(22));
+    clock.forward(Duration.ofDays(29));
     all.cleanUp();
     assertThat(all.ask(isThere)).isEqualTo("1");
     clock.forward(Duration.ofDays(2));

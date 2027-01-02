@@ -1911,6 +1911,9 @@ class SendRequestTest {
   @Test
   void aCodeThatComesInBetweenLeavesBeforeTheRest() {
     sent(first, address);
+    // The one to the Patient waits for the first of these, so it must not be looked at among them.
+    helper.asAdministrator(
+        "UPDATE core.email SET due_at = due_at + interval '1 minute' WHERE template = 'PERSON_SENT'");
     for (var count = 0; count < 7; count++) {
       var grant = UUID.randomUUID();
       var link = links.linkOf(grant, 1);
