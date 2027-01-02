@@ -1,0 +1,19 @@
+# The narrow way from the server to the store of the Records. Only the user filesacross can open it. All it can ask
+# is to copy one checked file there, inside Amazon S3, or to delete a copy. It can't read a file: see
+# filesacross-downloads.socket.
+# Apart from filesacross-uploads.socket, so that a long copy never holds up an upload.
+[Unit]
+Description=Where the FilesAcross server asks for received files
+
+[Socket]
+ListenStream=/run/filesacross-records.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+# One copy and one removal at a time, and one more (S3RecordStore).
+MaxConnections=3
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

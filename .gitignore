@@ -26,3 +26,7 @@ coverage/
 .DS_Store
 .idea/
 *.log
+
+# Browser tests
+playwright-report/
+test-results/

@@ -1,0 +1,317 @@
+#!/usr/bin/env -S python3 -I
+"""Starts, signs, lists, completes, finds or cancels one upload in Amazon S3. The server asks for it
+through filesacross-uploads.socket, because it can't reach AWS itself. One line comes in:
+  start <name>                                    gives "ok <upload>"
+  sign <name> <upload> <part> <length> <sum>      gives "ok <address>". Whoever has it can send exactly
+                                                  this part of this upload, for 5 minutes
+  list <name> <upload>                            gives "ok <number>", and then a line for each part that
+                                                  arrived: <part> <size> <tag> <sum>. Or "missing"
+  complete <name> <upload> <number>               and then a line for each part: <part> <tag> <sum>.
+                                                  Gives "ok", or "missing" when there is no such upload
+  find <name>                                     gives "ok <size> <tag>", or "missing"
+  cancel <name> [<upload>]                        ends every upload of this name and deletes the file.
+                                                  Gives "ok" only when nothing is left. The upload is
+                                                  one that the server knows, and is ended although
+                                                  the store doesn't name it any more
+Every other answer is "failed", and says nothing about whether it happened. A sum is SHA-256, as 64
+letters and digits. Addresses, signatures and the IDs of uploads are secrets: they are only in the
+answer, never in an argument or in the log. Nothing here can read what is in a file.
+
+Python alone, because the AWS command starts slowly and signs only downloads.
+"""
+
+import base64
+import hashlib
+import hmac
+import http.client
+import json
+import os
+import re
+import signal
+import ssl
+import sys
+from datetime import datetime, timezone
+from urllib.parse import quote, urlsplit
+from xml.etree import ElementTree
+
+# How long a browser may use a signed address. Not a setting, so a server that somebody took over
+# can't ask for longer.
+SECONDS = 300
+# As PartPlan.PART in the server. A longer part is never signed.
+LONGEST_PART = 16 * 1024 * 1024
+# Of S3 itself, for one file and for one page of a list.
+MOST_PARTS = 10_000
+MOST_LISTED = 1_000
+# For each question to the store. filesacross-uploads@.service ends all of it after 21 seconds.
+PATIENCE = 7
+LONGEST_ANSWER = 4 * 1024 * 1024
+
+NAME = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+UPLOAD = r"[A-Za-z0-9._~=+/-]{1,1024}"
+NUMBER = r"[1-9][0-9]{0,8}"
+SUM = r"[0-9a-f]{64}"
+TAG = r"[A-Za-z0-9-]{1,100}"
+
+QUESTIONS = {
+    "start": (NAME,),
+    "sign": (NAME, UPLOAD, NUMBER, NUMBER, SUM),
+    "list": (NAME, UPLOAD),
+    "complete": (NAME, UPLOAD, NUMBER),
+    "find": (NAME,),
+    "cancel": (NAME, UPLOAD),
+}
+# The server doesn't know an upload for every file.
+OPTIONAL = {"cancel": 1}
+
+
+class Failed(Exception):
+    """Its text goes to the log, so it never holds anything that was asked or answered."""
+
+
+class Refused(Exception):
+    def __init__(self, status, code):
+        super().__init__()
+        self.status = status
+        self.code = code
+
+
+def encode(text):
+    return quote(text, safe="-._~")
+
+
+def signed_address(address, region, access, method, name, query, headers, seconds, now):
+    """An address of S3 with AWS Signature Version 4. "headers" are those that must come with it."""
+    parts = urlsplit(address)
+    path = parts.path.rstrip("/") + ("/" + encode(name) if name else "/")
+    time = now.strftime("%Y%m%dT%H%M%SZ")
+    scope = f"{time[:8]}/{region}/s3/aws4_request"
+    headers = sorted({**headers, "host": parts.netloc}.items())
+    names = ";".join(header for header, _ in headers)
+    asked = {
+        **query,
+        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+        "X-Amz-Credential": f"{access['key']}/{scope}",
+        "X-Amz-Date": time,
+        "X-Amz-Expires": str(seconds),
+        "X-Amz-SignedHeaders": names,
+    }
+    if access.get("token"):
+        asked["X-Amz-Security-Token"] = access["token"]
+    asked = "&".join(sorted(f"{encode(one)}={encode(value)}" for one, value in asked.items()))
+    request = "\n".join(
+        [method, path, asked, *(f"{one}:{value}" for one, value in headers), "", names,
+         "UNSIGNED-PAYLOAD"])
+    text = "\n".join(
+        ["AWS4-HMAC-SHA256", time, scope, hashlib.sha256(request.encode()).hexdigest()])
+    key = ("AWS4" + access["secret"]).encode()
+    for one in scope.split("/"):
+        key = hmac.new(key, one.encode(), hashlib.sha256).digest()
+    signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+    return f"{parts.scheme}://{parts.netloc}{path}?{asked}&X-Amz-Signature={signature}"
+
+
+def connection(parts):
+    if parts.scheme != "https":
+        return http.client.HTTPConnection(parts.netloc, timeout=PATIENCE)
+    # The second one only with the store of the tests on this computer.
+    trusted = ssl.create_default_context(cafile=os.environ.get("INCOMING_CERTIFICATE"))
+    return http.client.HTTPSConnection(parts.netloc, timeout=PATIENCE, context=trusted)
+
+
+def ask(address, method, headers=None, body=None):
+    parts = urlsplit(address)
+    line = connection(parts)
+    try:
+        line.request(method, f"{parts.path}?{parts.query}" if parts.query else parts.path,
+                     body=body, headers=headers or {})
+        answer = line.getresponse()
+        text = answer.read(LONGEST_ANSWER)
+        return answer.status, text
+    finally:
+        line.close()
+
+
+def access_of_this_computer():
+    """The short-lived keys of the server's own role. In the tests, those of the store there."""
+    if os.environ.get("INCOMING_KEY"):
+        return {"key": os.environ["INCOMING_KEY"], "secret": os.environ["INCOMING_SECRET"]}
+    metadata = "http://169.254.169.254/latest"
+    status, token = ask(f"{metadata}/api/token", "PUT",
+                        {"X-aws-ec2-metadata-token-ttl-seconds": "60"})
+    if status != 200:
+        raise Failed("this computer gives no key")
+    headers = {"X-aws-ec2-metadata-token": token.decode("ascii")}
+    roles = f"{metadata}/meta-data/iam/security-credentials/"
+    _, role = ask(roles, "GET", headers)
+    status, found = ask(roles + quote(role.decode("ascii").strip()), "GET", headers)
+    if status != 200:
+        raise Failed("this computer has no role")
+    found = json.loads(found)
+    return {"key": found["AccessKeyId"], "secret": found["SecretAccessKey"], "token": found["Token"]}
+
+
+class Store:
+    def __init__(self):
+        self.address = os.environ["INCOMING_ADDRESS"]
+        self.region = os.environ["AWS_REGION"]
+        self.access = access_of_this_computer()
+
+    def sign(self, method, name, query, headers, seconds):
+        return signed_address(self.address, self.region, self.access, method, name, query, headers,
+                              seconds, datetime.now(timezone.utc))
+
+    def ask(self, method, name, query, headers=None, body=None):
+        headers = headers or {}
+        status, text = ask(self.sign(method, name, query, headers, 60), method, headers, body)
+        # S3 can say that a file was not put together although the status is 200.
+        if not 200 <= status < 300 or b"<Error>" in text:
+            code = re.search(rb"<Code>([A-Za-z0-9]{1,60})</Code>", text)
+            raise Refused(status, code.group(1).decode() if code else "")
+        # While it puts a file together, S3 sends spaces, so that the connection stays. They can come first.
+        text = text.strip()
+        return ElementTree.fromstring(text) if text else None
+
+
+def every(xml, tag):
+    return [one for one in xml.iter() if one.tag.rsplit("}", 1)[-1] == tag]
+
+
+def value(xml, tag):
+    found = every(xml, tag)
+    return (found[0].text or "").strip('"') if found else ""
+
+
+def start(store, name):
+    # With it, S3 takes only parts that come with their sum, and keeps each of them for the list.
+    answer = store.ask("POST", name, {"uploads": ""}, {"x-amz-checksum-algorithm": "SHA256"})
+    upload = value(answer, "UploadId")
+    if not re.fullmatch(UPLOAD, upload):
+        raise Failed("the store started an upload with an unknown kind of ID")
+    return f"ok {upload}"
+
+
+def sign(store, name, upload, part, length, checksum):
+    if int(part) > MOST_PARTS or int(length) > LONGEST_PART:
+        raise Failed("this is not a part")
+    return "ok " + store.sign(
+        "PUT", name, {"partNumber": part, "uploadId": upload},
+        {"content-length": length, "x-amz-checksum-sha256": in_store(checksum)}, SECONDS)
+
+
+def in_store(checksum):
+    return base64.b64encode(bytes.fromhex(checksum)).decode()
+
+
+def list_parts(store, name, upload):
+    try:
+        answer = store.ask("GET", name, {"uploadId": upload, "max-parts": str(MOST_LISTED)})
+    except Refused as refusal:
+        if refusal.code == "NoSuchUpload":
+            return "missing"
+        raise
+    if value(answer, "IsTruncated") == "true":
+        raise Failed("the upload has more parts than one list can hold")
+    lines = []
+    for part in every(answer, "Part"):
+        checksum = base64.b64decode(value(part, "ChecksumSHA256")).hex()
+        line = f"{value(part, 'PartNumber')} {value(part, 'Size')} {value(part, 'ETag')} {checksum}"
+        if not re.fullmatch(f"{NUMBER} {NUMBER} {TAG} {SUM}", line):
+            raise Failed("the store listed an unknown kind of part")
+        lines.append(line)
+    return "\n".join([f"ok {len(lines)}", *lines])
+
+
+def complete(store, name, upload, number, lines):
+    if int(number) > MOST_LISTED:
+        raise Failed("these are too many parts")
+    parts = []
+    for _ in range(int(number)):
+        line = re.fullmatch(f"({NUMBER}) ({TAG}) ({SUM})", lines.readline(300).rstrip("\n"))
+        if not line:
+            raise Failed("this is not a list of parts")
+        parts.append(
+            f"<Part><PartNumber>{line[1]}</PartNumber><ETag>{line[2]}</ETag>"
+            f"<ChecksumSHA256>{in_store(line[3])}</ChecksumSHA256></Part>")
+    try:
+        store.ask("POST", name, {"uploadId": upload}, {"content-type": "application/xml"},
+                  f"<CompleteMultipartUpload>{''.join(parts)}</CompleteMultipartUpload>")
+    except Refused as refusal:
+        if refusal.code == "NoSuchUpload":
+            return "missing"
+        raise
+    return "ok"
+
+
+def find(store, name):
+    # A list and no question about the file itself, so that no right to read a Record is needed.
+    answer = store.ask("GET", "", {"list-type": "2", "prefix": name, "max-keys": "2"})
+    for one in every(answer, "Contents"):
+        if value(one, "Key") == name:
+            line = f"ok {value(one, 'Size')} {value(one, 'ETag')}"
+            if not re.fullmatch(f"ok (?:0|[1-9][0-9]{{0,12}}) {TAG}", line):
+                raise Failed("the store described a file in an unknown way")
+            return line
+    return "missing"
+
+
+def unfinished(store, name):
+    answer = store.ask("GET", "", {"uploads": "", "prefix": name})
+    if value(answer, "IsTruncated") == "true":
+        raise Failed("this name has too many uploads")
+    return [value(one, "UploadId") for one in every(answer, "Upload") if value(one, "Key") == name]
+
+
+def cancel(store, name, known=None):
+    for upload in {*unfinished(store, name), *([known] if known else [])}:
+        try:
+            store.ask("DELETE", name, {"uploadId": upload})
+        except Refused as refusal:
+            if refusal.code != "NoSuchUpload":
+                raise
+    store.ask("DELETE", name, {})
+    # A part that was on its way can keep an upload alive, also one that no list of uploads names, and
+    # one can be completed at this moment.
+    if (unfinished(store, name) or find(store, name) != "missing"
+            or known and list_parts(store, name, known) != "missing"):
+        raise Failed("something was left of an upload")
+    return "ok"
+
+
+def took_too_long(*_):
+    raise Failed("it took too long")
+
+
+def main():
+    signal.signal(signal.SIGALRM, took_too_long)
+    # Whoever asks and then says nothing doesn't keep a place.
+    signal.alarm(2)
+    line = sys.stdin.readline(2_000)
+    what, *fields = line.rstrip("\n").split(" ")
+    forms = QUESTIONS.get(what, ())
+    if (not line.endswith("\n") or what not in QUESTIONS
+            or not len(forms) - OPTIONAL.get(what, 0) <= len(fields) <= len(forms)
+            or any(not re.fullmatch(form, field) for form, field in zip(forms, fields))):
+        raise Failed("this is not a question")
+    if what == "complete":
+        fields.append(sys.stdin)
+    signal.alarm(20)
+    store = Store()
+    answer = {"start": start, "sign": sign, "list": list_parts, "complete": complete, "find": find,
+              "cancel": cancel}[what](store, *fields)
+    # What is known now is also said.
+    signal.alarm(0)
+    return answer
+
+
+if __name__ == "__main__":
+    try:
+        print(main())
+    except Failed as problem:
+        print(problem, file=sys.stderr)
+        print("failed")
+    except Refused as refusal:
+        print(f"Amazon S3 refused: {refusal.status} {refusal.code}", file=sys.stderr)
+        print("failed")
+    except Exception as problem:  # Its text can hold an address, so only its kind goes to the log.
+        print(f"an upload could not be handled: {type(problem).__name__}", file=sys.stderr)
+        print("failed")

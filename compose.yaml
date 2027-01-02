@@ -1,0 +1,46 @@
+# The development database and the store of incoming files. start.sh and scripts/e2e.sh start them with
+# the settings in dev/.
+name: filesacross
+
+services:
+  database:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: filesacross
+      POSTGRES_PASSWORD: dev-only-administrator-password
+      FILESACROSS_DB_PASSWORD: ${FILESACROSS_DB_PASSWORD:?use ./start.sh}
+      FILESACROSS_MIGRATION_DB_PASSWORD: ${FILESACROSS_MIGRATION_DB_PASSWORD:?use ./start.sh}
+      FILESACROSS_DISPOSAL_DB_PASSWORD: ${FILESACROSS_DISPOSAL_DB_PASSWORD:?use ./start.sh}
+      TZ: UTC
+    ports:
+      - '127.0.0.1:${FILESACROSS_DB_PORT:?use ./start.sh}:5432'
+    volumes:
+      - data:/var/lib/postgresql
+      - ./infra/database/create-roles.sh:/docker-entrypoint-initdb.d/create-roles.sh:ro
+    healthcheck:
+      # Over the network, because the first start also runs a private server without it.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'filesacross']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  # Takes the place of Amazon S3 for the files that practices send. The same version as in
+  # infra/tests/compose.yaml, and no longer developed, so only for development and the tests.
+  store:
+    image: bitnamilegacy/minio:2025.7.23@sha256:8935e75fa5d11295c17171e4aa49efe390a1193cd7f12e4d21b92af9ffef09d7
+    user: '0'
+    entrypoint: ['minio', 'server', '/store', '--address', ':9000', '--certs-dir', '/certs']
+    environment:
+      MINIO_ROOT_USER: ${INCOMING_KEY:?use ./start.sh}
+      MINIO_ROOT_PASSWORD: ${INCOMING_SECRET:?use ./start.sh}
+      MINIO_REGION: ap-southeast-2
+      # Only our two pages may send files there, as in infra/records.yaml.
+      MINIO_API_CORS_ALLOW_ORIGIN: ${FILESACROSS_STAFF_ORIGIN:?use ./start.sh},${FILESACROSS_VISITOR_ORIGIN:?use ./start.sh}
+    ports:
+      - '127.0.0.1:${FILESACROSS_STORE_PORT:?use ./start.sh}:9000'
+    volumes:
+      - incoming:/store
+
+volumes:
+  data:
+  incoming:

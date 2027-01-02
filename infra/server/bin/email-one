@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Sends one email with Amazon SES, or reads what SES says about sent ones from our queue. The server
+# asks for it through filesacross-email.socket, because it can't reach AWS itself. One line comes in.
+#   send <address> <subject> <text> [<name of the sender> <address for replies>], each as Base64
+#                    gives "ok <message ID>", or "refused" when SES will never accept this email. With
+#                    a sender, the email also has an HTML part, which is made here from the text
+#   next             gives a line "<kind> <message ID> <receipt>" for each report, then "ok"
+#   done <receipt>   removes one report, and gives "ok"
+# Every other answer is "failed". Addresses, texts and links are only in pipes, never in an argument,
+# a file or the log.
+set -uo pipefail
+
+ends_with() { echo "$2" >&2; echo "$1"; exit 0; }
+
+# What the AWS command complains about, kept apart from its answer: it also warns after a success. It
+# can hold an address, so only the name of the problem goes to the log.
+exec {complaints}<> <(:)
+complaint() {
+  local words=""
+  read -r -t 0.1 -N 8000 -u "$complaints" words
+  problem=$(printf %s "$words" | grep -oE '\([A-Za-z]{1,60}\)' | head -n 1)
+  # Our own address or domain isn't confirmed yet, so this is no fault of the email.
+  [[ $words != *"not verified"* ]] || problem="$problem not verified"
+}
+# One try only. After an unclear answer a second one could send twice. The server tries again itself.
+ask_aws() {
+  aws "$@" --output text --cli-connect-timeout 3 --cli-read-timeout 10 2>&"$complaints"
+}
+
+# Makes the parts of the request, a line each: from whom, to whom, the content and where replies go.
+# Whatever the texts hold, they can only be one address, a subject, a text, a name and an address in it.
+# In the HTML all of it is escaped. Only a line of its own can be bold, between two pairs of stars, or
+# a link, and that only to our own address for visitors.
+parts_of_email() {
+  python3 -I -c '
+import base64, html, json, re, sys, unicodedata
+ours, visitors = sys.argv[1:]
+try:
+    parts = [base64.b64decode(part, validate=True).decode() for part in sys.stdin.read().split(" ")]
+except ValueError:
+    sys.exit(3)
+if len(parts) not in (3, 5):
+    sys.exit(3)
+address, subject, text, *sender = parts
+name = "[a-z0-9!#$%&\x27*+/=?^_`{|}~.-]+"
+is_address = lambda one: re.fullmatch(name + "@[a-z0-9.-]+", one)
+if not is_address(address) or re.search("[\x00-\x1f\x7f-\x9f\u2028\u2029]", subject):
+    sys.exit(3)
+words = lambda data: {"Data": data, "Charset": "UTF-8"}
+body = {"Text": words(text)}
+
+def encoded(shown):
+    # RFC 2047: words of at most 75 characters, and no character is cut in two.
+    groups = [b""]
+    for character in shown:
+        more = character.encode()
+        if len(groups[-1] + more) > 45:
+            groups.append(b"")
+        groups[-1] += more
+    return " ".join("=?UTF-8?B?" + base64.b64encode(group).decode() + "?=" for group in groups)
+
+def bold(line):
+    return line[2:-2] if len(line) > 4 and line.startswith("**") and line.endswith("**") else None
+
+def as_html(line):
+    if bold(line):
+        return "<strong>" + html.escape(bold(line)) + "</strong>"
+    if re.fullmatch("https://" + re.escape(visitors) + "/[A-Za-z0-9/#_-]*", line):
+        return "<a href=\"" + line + "\">" + line + "</a>"
+    return html.escape(line)
+
+if sender:
+    shown, replies = sender
+    # Also nothing that nobody sees, or that turns the direction of the text around.
+    if not shown.strip() or not is_address(replies) or any(
+        unicodedata.category(character) in ("Cc", "Cf", "Zl", "Zp") for character in shown
+    ):
+        sys.exit(3)
+    # A mail program would read an encoded word in it also between quotes.
+    if shown.isascii() and "=?" not in shown:
+        ours = "\"" + re.sub(r"([\\\"])", r"\\\1", shown) + "\" <" + ours + ">"
+    else:
+        ours = encoded(shown) + " <" + ours + ">"
+    lines = text.split("\n")
+    body["Text"] = words("\n".join(bold(line) or line for line in lines))
+    paragraphs = [part for part in re.split("\n\n+", text.strip("\n")) if part]
+    body["Html"] = words(
+        "<!DOCTYPE html><html lang=\"en-AU\"><head><meta charset=\"utf-8\"><title>"
+        + html.escape(subject)
+        + "</title></head><body style=\"font-family: sans-serif; font-size: 16px; line-height: 1.5\">\n"
+        + "".join(
+            "<p>" + "<br>\n".join(as_html(line) for line in part.split("\n")) + "</p>\n"
+            for part in paragraphs
+        )
+        + "</body></html>\n"
+    )
+print(ours)
+print(json.dumps({"ToAddresses": [address]}))
+print(json.dumps({"Simple": {"Subject": words(subject), "Body": body}}))
+print(json.dumps(sender[1:]))
+' "$SENDING_ADDRESS" "$VISITOR_HOST" 2>/dev/null
+}
+
+read -r -t 2 -n 100000 what content || ends_with failed "nothing was asked"
+export AWS_DEFAULT_REGION=$AWS_REGION AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=1
+case $what in
+  send)
+    parts=$(printf %s "$content" | parts_of_email)
+    case $? in
+      0) ;;
+      3) ends_with refused "this is not an email" ;;
+      *) ends_with failed "the email could not be prepared" ;;
+    esac
+    mapfile -t parts <<<"$parts"
+    # A pipe for each, because the AWS command can read each only once. Our address comes from here.
+    replies=()
+    [ "${parts[3]}" = "[]" ] || replies=(--reply-to-addresses file:///dev/fd/6)
+    answer=$(ask_aws sesv2 send-email --from-email-address file:///dev/fd/5 "${replies[@]}" \
+      --configuration-set-name filesacross --destination file:///dev/fd/3 --content file:///dev/fd/4 \
+      --query MessageId 3< <(printf %s "${parts[1]}") 4< <(printf %s "${parts[2]}") \
+      5< <(printf %s "${parts[0]}") 6< <(printf %s "${parts[3]}")) || {
+      complaint
+      case $problem in
+        "(MessageRejected)" | "(BadRequestException)" | "(InvalidParameterValue)")
+          ends_with refused "Amazon SES refused an email $problem"
+          ;;
+        *) ends_with failed "Amazon SES could not send $problem" ;;
+      esac
+    }
+    [[ $answer =~ ^[A-Za-z0-9_.@-]{1,200}$ ]] || ends_with failed "Amazon SES gave an unknown answer"
+    echo "ok $answer"
+    ;;
+  next)
+    [ -z "$content" ] || ends_with failed "unknown question"
+    # Whatever is not removed within 2 minutes comes again.
+    answer=$(ask_aws sqs receive-message --queue-url "$EMAIL_REPORTS" --max-number-of-messages 10 \
+      --visibility-timeout 120 --query 'Messages[].[Body,ReceiptHandle]') || {
+      complaint
+      ends_with failed "the queue could not be read $problem"
+    }
+    # A reason can be empty, because Amazon often gives none.
+    known='^"?([A-Za-z]{1,30}(/[A-Za-z]{0,30}){0,2} [A-Za-z0-9_.@-]{1,200})"?$'
+    lines=()
+    while IFS=$'\t' read -r report receipt; do
+      # An empty queue.
+      [ -n "$report" ] && [ "$report" != None ] || continue
+      [[ $receipt =~ ^[A-Za-z0-9+/=]+$ ]] || ends_with failed "the queue gave an unknown answer"
+      # The server removes what it doesn't know. Otherwise it would come again for 14 days.
+      if [[ $report =~ $known ]]; then lines+=("${BASH_REMATCH[1]} $receipt"); else lines+=("unknown - $receipt"); fi
+    done < <(printf '%s\n' "$answer")
+    printf '%s\n' "${lines[@]}" ok
+    ;;
+  done)
+    [[ $content =~ ^[A-Za-z0-9+/=]+$ ]] || ends_with failed "this is not a receipt"
+    ask_aws sqs delete-message --queue-url "$EMAIL_REPORTS" --receipt-handle "$content" >&2 || {
+      complaint
+      ends_with failed "a report could not be removed $problem"
+    }
+    echo ok
+    ;;
+  *) ends_with failed "unknown question" ;;
+esac

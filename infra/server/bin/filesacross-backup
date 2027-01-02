@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The backups of the database. One is made each day by itself.
+#   filesacross-backup                       makes one now. Its result is 3 when only the removing of
+#                                            deleted rows failed
+#   filesacross-backup --list                shows them
+set -uo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "FAILED: only root can use the backups"; exit 1; }
+
+case "$*" in
+  "")
+    log="See /var/log/filesacross/release.log"
+    systemctl --quiet is-active postgresql.service || { echo "FAILED: no backup: the database is off"; exit 1; }
+    if systemctl start filesacross-backup.service; then
+      echo "BACKED UP"
+    elif [ "$(systemctl show --property ExecMainStatus --value filesacross-backup.service)" = 3 ]; then
+      echo "BACKED UP, but FAILED to remove deleted rows from the files. The next day tries again. $log"
+      exit 3
+    else
+      echo "FAILED: no backup. $log"
+      exit 1
+    fi
+    ;;
+  --list) exec /usr/local/lib/filesacross/secret backup pgbackrest --stanza=filesacross info ;;
+  *) echo "Usage: filesacross-backup [--list]"; exit 2 ;;
+esac

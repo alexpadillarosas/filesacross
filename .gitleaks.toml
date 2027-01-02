@@ -1,0 +1,14 @@
+title = "FilesAcross"
+
+[extend]
+useDefault = true
+
+# Installed BMAD files: checksums and examples that look like keys. Only this one general rule is
+# off there. Keys in a known format are still found.
+[[allowlists]]
+description = "Checksums and examples in installed BMAD files"
+targetRules = ["generic-api-key"]
+paths = [
+  '''(^|/)_bmad/_config/files-manifest\.csv$''',
+  '''(^|/)\.(agents|claude)/skills/bmad-[^/]+/resources/knowledge/api-testing-patterns\.md$''',
+]

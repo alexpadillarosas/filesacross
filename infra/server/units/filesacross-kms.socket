@@ -1,0 +1,16 @@
+# The narrow way from the server to its key in AWS KMS. Only the user filesacross can open it, and all
+# it can ask is to encrypt or decrypt one secret of an authenticator app.
+[Unit]
+Description=Where the FilesAcross server asks for encryption
+
+[Socket]
+ListenStream=/run/filesacross-kms.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

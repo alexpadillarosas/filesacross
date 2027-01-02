@@ -1,0 +1,24 @@
+[Unit]
+Description=Send one file of database changes to the backups
+# Also while the server stops: PostgreSQL then hands over its last changes.
+DefaultDependencies=no
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/filesacross/archive-one
+# Its own group would be closed already while the server stops.
+Slice=system.slice
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=170
+
+MemoryMax=192M
+LimitCORE=0
+NoNewPrivileges=yes
+PrivateDevices=yes
+# Not PrivateTmp: that needs a part of the system that is already gone while the server stops.
+TemporaryFileSystem=/tmp /var/tmp
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/pgbackrest

@@ -1,0 +1,9 @@
+[Unit]
+Description=Weekly security updates, on Sunday night
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00 Australia/Sydney
+Persistent=true
+
+[Install]
+WantedBy=timers.target

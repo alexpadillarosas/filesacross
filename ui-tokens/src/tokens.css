@@ -1,0 +1,46 @@
+/* Every colour of the product, by role. Nothing outside this folder holds a colour value.
+   The first value is light, the second dark. */
+:root {
+  /* As the computer or phone has it, until a person chooses: see modes.ts. */
+  color-scheme: light dark;
+
+  /* Status colours: never change with the palette. */
+  --need: light-dark(#a83a16, #ffb394);
+  --needbg: light-dark(#fde9df, #4a2a1e);
+  --ok: light-dark(#1c6b40, #8fdcae);
+  --okbg: light-dark(#dff2e6, #1b4330);
+
+  /* A QR code: dark on light in both, because not every camera reads the opposite. */
+  --code: light-dark(#171129, #171129);
+  --codebg: light-dark(#ffffff, #ffffff);
+
+  /* Lavender, the default palette. */
+  --ink: light-dark(#2a2145, #eeeafa);
+  --soft: light-dark(#5f5679, #b5acd0);
+  --paper: light-dark(#ffffff, #282043);
+  --sea: light-dark(#e9e4f8, #171129);
+  --sea2: light-dark(#d9d1f1, #211939);
+  --line: light-dark(#c9bfe6, #473b6e);
+  --land: light-dark(#fffdf7, #3a3059);
+  --land2: light-dark(#c3b1ec, #6b58a6);
+  --act: light-dark(#5b3cc4, #bba6ff);
+  --act2: light-dark(#452b9c, #d2c4ff);
+  --on: light-dark(#ffffff, #171129);
+  --fold: light-dark(#e9e4f8, #b8add6);
+}
+
+:root[data-mode="light"] {
+  color-scheme: light;
+}
+
+:root[data-mode="dark"] {
+  color-scheme: dark;
+}
+
+/* Paper is white, so light text would be lost on it, whatever somebody chose. */
+@media print {
+  :root,
+  :root[data-mode] {
+    color-scheme: light;
+  }
+}

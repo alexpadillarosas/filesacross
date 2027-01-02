@@ -1,0 +1,13 @@
+{
+  "name": "@filesacross/ui-tokens",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./modes": "./src/modes.ts",
+    "./palettes": "./src/palettes.ts",
+    "./palettes.css": "./src/palettes.css",
+    "./practiceColour": "./src/practiceColour.ts",
+    "./theme.css": "./src/theme.css"
+  }
+}

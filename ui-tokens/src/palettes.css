@@ -1,0 +1,132 @@
+/* The other palettes, only for the screens of staff-app. Lavender is in tokens.css. Each one gives
+   every role of Lavender another colour, light and dark. The colours of a status and of a QR code
+   are not here, because they never change. An element can have a palette of its own, as the small
+   pictures of the choice do. */
+
+/* Clear blue. */
+[data-palette="blue"] {
+  --ink: light-dark(#14213d, #e8eefb);
+  --soft: light-dark(#4a5876, #a7b5d3);
+  --paper: light-dark(#ffffff, #18243f);
+  --sea: light-dark(#dbe8fd, #0c1429);
+  --sea2: light-dark(#c5d9fa, #142142);
+  --line: light-dark(#b9cbea, #33466f);
+  --land: light-dark(#ffffff, #223459);
+  --land2: light-dark(#9dbcf0, #46639f);
+  --act: light-dark(#1d4ed8, #8fb4ff);
+  --act2: light-dark(#163ca8, #b3ccff);
+  --on: light-dark(#ffffff, #0c1429);
+  --fold: light-dark(#dbe8fd, #a9bbdf);
+}
+
+/* Clean white. */
+[data-palette="white"] {
+  --ink: light-dark(#16181d, #f2f3f5);
+  --soft: light-dark(#5a606b, #a9afba);
+  --paper: light-dark(#ffffff, #1e2127);
+  --sea: light-dark(#f3f4f6, #111317);
+  --sea2: light-dark(#e5e7eb, #1b1e23);
+  --line: light-dark(#cfd3da, #3a3f49);
+  --land: light-dark(#ffffff, #2a2e36);
+  --land2: light-dark(#16181d, #c9ced8);
+  --act: light-dark(#16181d, #f2f3f5);
+  --act2: light-dark(#3a3f4a, #cfd3da);
+  --on: light-dark(#ffffff, #111317);
+  --fold: light-dark(#e5e7eb, #aeb4bf);
+}
+
+/* Eucalyptus. */
+[data-palette="eucalyptus"] {
+  --ink: light-dark(#1b2f26, #e7f0e9);
+  --soft: light-dark(#4c6055, #a6b9ac);
+  --paper: light-dark(#ffffff, #1d3026);
+  --sea: light-dark(#dfeade, #101d16);
+  --sea2: light-dark(#cbdccb, #172a20);
+  --line: light-dark(#b9cdbb, #365243);
+  --land: light-dark(#fffaf0, #38402f);
+  --land2: light-dark(#d9c79c, #687552);
+  --act: light-dark(#2c6348, #93d3ae);
+  --act2: light-dark(#1f4a35, #b5e3c8);
+  --on: light-dark(#ffffff, #101d16);
+  --fold: light-dark(#dfeade, #a9c2b2);
+}
+
+/* Sunset. */
+[data-palette="sunset"] {
+  --ink: light-dark(#3a1730, #fbe9e4);
+  --soft: light-dark(#75505f, #cfa9ac);
+  --paper: light-dark(#ffffff, #3a1d33);
+  --sea: light-dark(#fde3d3, #230f1f);
+  --sea2: light-dark(#f9d0ba, #301729);
+  --line: light-dark(#ecc0ab, #5f3a52);
+  --land: light-dark(#fff8ec, #55303b);
+  --land2: light-dark(#eeb27d, #93594f);
+  --act: light-dark(#8f1f57, #ff9fc6);
+  --act2: light-dark(#6d1541, #ffc0da);
+  --on: light-dark(#ffffff, #230f1f);
+  --fold: light-dark(#fde3d3, #d5b0b3);
+}
+
+/* Sea. */
+[data-palette="sea"] {
+  --ink: light-dark(#12303a, #e6f0f1);
+  --soft: light-dark(#4d6870, #a3bcc1);
+  --paper: light-dark(#ffffff, #17323a);
+  --sea: light-dark(#dcebed, #0d2229);
+  --sea2: light-dark(#cbe0e3, #122c34);
+  --line: light-dark(#bfd3d7, #34545d);
+  --land: light-dark(#f7edd8, #3a3a2d);
+  --land2: light-dark(#e5d3ab, #5d5a41);
+  --act: light-dark(#0b6470, #6fd0d6);
+  --act2: light-dark(#084b54, #97e2e6);
+  --on: light-dark(#ffffff, #08262c);
+  --fold: light-dark(#e3edef, #a9c3c8);
+}
+
+/* Lagoon, vivid. */
+[data-palette="lagoon"] {
+  --ink: light-dark(#0b1f3a, #e6fffb);
+  --soft: light-dark(#1d4256, #9fd3d3);
+  --paper: light-dark(#ffffff, #0b3a46);
+  --sea: light-dark(#35d6cb, #04232c);
+  --sea2: light-dark(#74e8df, #07333e);
+  --line: light-dark(#9bd6d1, #1f6470);
+  --land: light-dark(#fff8d6, #14505c);
+  --land2: light-dark(#ffc928, #ffc928);
+  --act: light-dark(#2a1fa8, #3ff0e0);
+  --act2: light-dark(#1c1480, #8df8ee);
+  --on: light-dark(#ffffff, #04232c);
+  --fold: light-dark(#ffd95c, #ffd95c);
+}
+
+/* Mango, vivid. */
+[data-palette="mango"] {
+  --ink: light-dark(#33140a, #fff3dc);
+  --soft: light-dark(#5e3320, #e0bd93);
+  --paper: light-dark(#ffffff, #45210f);
+  --sea: light-dark(#ffc52e, #2a1208);
+  --sea2: light-dark(#ffd96e, #3a1a0c);
+  --line: light-dark(#e8c27a, #7a4424);
+  --land: light-dark(#ffffff, #5a2b12);
+  --land2: light-dark(#ff6a3d, #ff7a4a);
+  --act: light-dark(#9c0f45, #ffc52e);
+  --act2: light-dark(#7a0a35, #ffd96e);
+  --on: light-dark(#ffffff, #2a1208);
+  --fold: light-dark(#ffb199, #ffb199);
+}
+
+/* Flamingo, vivid. */
+[data-palette="flamingo"] {
+  --ink: light-dark(#2b0b3a, #ffeaf4);
+  --soft: light-dark(#5a2c5e, #e0a9c8);
+  --paper: light-dark(#ffffff, #471240);
+  --sea: light-dark(#ff9cc2, #2b0828);
+  --sea2: light-dark(#ffbdd7, #3b0d37);
+  --line: light-dark(#ecb3cb, #7d3570);
+  --land: light-dark(#ffffff, #5c1b52);
+  --land2: light-dark(#ffcf33, #ffcf33);
+  --act: light-dark(#3b1a9e, #ff9cc2);
+  --act2: light-dark(#2a1178, #ffc3da);
+  --on: light-dark(#ffffff, #2b0828);
+  --fold: light-dark(#ffe27a, #ffe27a);
+}

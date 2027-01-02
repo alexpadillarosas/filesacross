@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup of the database
+
+[Timer]
+OnCalendar=*-*-* 01:30:00 Australia/Sydney
+# After the server was off: at its next start.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

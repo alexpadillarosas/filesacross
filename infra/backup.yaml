@@ -1,0 +1,120 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, step 3. The store of the encrypted database backups, its key, and what the server may do with them.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  # Only for backups. pgBackRest encrypts them first, with a passphrase that AWS S3 never sees.
+  BackupKey:
+    Type: AWS::KMS::Key
+    # Without this key no backup can be read again.
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Description: FilesAcross database backups
+      EnableKeyRotation: true
+      PendingWindowInDays: 30
+      KeyPolicy:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DecidedByTheRightsInThisAccount
+            Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: kms:*
+            Resource: '*'
+
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - BucketKeyEnabled: true
+            ServerSideEncryptionByDefault:
+              SSEAlgorithm: aws:kms
+              KMSMasterKeyID: !GetAtt BackupKey.Arn
+      # What the server deletes or replaces stays here as an older version. Only the rules below
+      # remove it for good.
+      VersioningConfiguration: { Status: Enabled }
+      # pgBackRest deletes a backup when it is at most 22 days old (see README.md). With these 4 days,
+      # and the day that S3 can take, deleted data is gone within 30 days.
+      LifecycleConfiguration:
+        Rules:
+          - Id: RemoveWhatWasDeletedOrReplaced
+            Status: Enabled
+            NoncurrentVersionExpiration: { NoncurrentDays: 4 }
+            ExpiredObjectDeleteMarker: true
+          - Id: RemoveUnfinishedUploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  BackupsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Backups
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Backups.Arn, !Sub '${Backups.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  # infra/server.yaml gives these to the server.
+  BackupRights:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: Lets the FilesAcross server add, read and mark backups as deleted, but never remove them for good.
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: FindBackups
+            Effect: Allow
+            Action: [s3:ListBucket, s3:ListBucketVersions]
+            Resource: !GetAtt Backups.Arn
+          # In a store with versions, DeleteObject without a version only hides the object.
+          - Sid: UseBackups
+            Effect: Allow
+            Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject, s3:DeleteObject]
+            Resource: !Sub '${Backups.Arn}/*'
+          # Stronger than any right that is added elsewhere, now or later: no deleting of versions, and
+          # no other rules for the store.
+          - Sid: NothingElse
+            Effect: Deny
+            NotAction:
+              - s3:ListBucket
+              - s3:ListBucketVersions
+              - s3:GetObject
+              - s3:GetObjectVersion
+              - s3:PutObject
+              - s3:DeleteObject
+            Resource: [!GetAtt Backups.Arn, !Sub '${Backups.Arn}/*']
+          - Sid: UseTheKey
+            Effect: Allow
+            Action: [kms:Decrypt, kms:GenerateDataKey]
+            Resource: !GetAtt BackupKey.Arn
+
+Outputs:
+  BackupsBucket:
+    Description: The store of the backups. The server's stack reads this by itself.
+    Value: !Ref Backups
+    Export: { Name: filesacross-backups-bucket }
+  BackupRightsArn:
+    Description: What the server may do with the backups. The server's stack reads this by itself.
+    Value: !Ref BackupRights
+    Export: { Name: filesacross-backup-rights }

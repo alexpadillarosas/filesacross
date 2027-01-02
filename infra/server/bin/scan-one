@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Reads what the virus scanner of AWS says about incoming files from our queue, or asks for a new scan. The
+# server asks for it through filesacross-scans.socket, because it can't reach AWS itself. One line comes in.
+#   next             gives a line "<name> <tag> <status> <result> <reasons> <receipt>" for each result, then
+#                    "ok". The reasons have commas between them, or are "-". What isn't about one of our
+#                    files gives "unknown <receipt>". What is about one of them, but in a form that this doesn't
+#                    know, gives "unusable <problem> <receipt>"
+#   done <receipt>   removes one result, and gives "ok"
+#   scan <name>      asks for a new scan, and gives "ok". Its result comes like every other one
+# Every other answer is "failed". What the scanner calls a virus is left out here. The words of the others are
+# documented in https://docs.aws.amazon.com/guardduty/latest/ug/monitor-with-eventbridge-s3-malware-protection.html
+# and https://docs.aws.amazon.com/guardduty/latest/ug/monitoring-malware-protection-s3-scans-gdu.html
+set -uo pipefail
+
+ends_with() { echo "$2" >&2; echo "$1"; exit 0; }
+
+# Only the name of a problem goes to the log, because its text can hold the name of a file.
+exec {complaints}<> <(:)
+complaint() {
+  local words=""
+  read -r -t 0.1 -N 8000 -u "$complaints" words
+  problem=$(printf %s "$words" | grep -oE '\([A-Za-z]{1,60}\)' | head -n 1)
+}
+ask_aws() {
+  aws "$@" --cli-connect-timeout 3 --cli-read-timeout 10 2>&"$complaints"
+}
+
+# https://<name of the store>.s3.<region>.amazonaws.com
+address=${INCOMING_ADDRESS:-}
+address=${address#*://}
+store=${address%%.*}
+
+results() {
+  python3 -I -c '
+import json, re, sys
+store = sys.argv[1]
+name = "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+fits = lambda form, one: isinstance(one, str) and re.fullmatch(form, one)
+word = "[A-Za-z_]{1,60}"
+
+def known(body):
+    try:
+        detail = json.loads(body)["detail"]
+        file = detail["s3ObjectDetails"]
+        if file["bucketName"] != store or not fits(name, file["objectKey"]):
+            return "unknown"
+    except (ValueError, KeyError, TypeError):
+        return "unknown"
+    try:
+        tag = file["eTag"].strip("\"")
+        said = detail["scanResultDetails"]
+        reasons = said.get("statusReasons") or []
+        words = [detail["scanStatus"], said["scanResultStatus"]]
+        if not fits("[A-Za-z0-9-]{1,100}", tag):
+            return "unusable tag"
+        if len(reasons) > 20:
+            return "unusable too-many-reasons"
+        if not all(fits(word, one) for one in words + reasons):
+            return "unusable word"
+        return " ".join([file["objectKey"], tag, *words, ",".join(reasons) or "-"])
+    except (KeyError, TypeError, AttributeError):
+        return "unusable form"
+
+given = sys.stdin.read()
+for body, receipt in json.loads(given) or [] if given.strip() else []:
+    if not fits("[A-Za-z0-9+/=]{1,2000}", receipt):
+        sys.exit(1)
+    print(known(body), receipt)
+print("ok")
+' "$store" 2>/dev/null
+}
+
+read -r -t 2 -n 3000 what content || ends_with failed "nothing was asked"
+export AWS_DEFAULT_REGION=$AWS_REGION AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=1
+case $what in
+  next)
+    [ -z "$content" ] || ends_with failed "unknown question"
+    # Without a store of incoming files, nothing is ever scanned.
+    if [ -z "${SCAN_RESULTS:-}" ]; then
+      [ -z "$store" ] || ends_with failed "SCAN_RESULTS is missing in the settings"
+      echo ok
+      exit 0
+    fi
+    # Whatever is not removed within 2 minutes comes again.
+    answer=$(ask_aws sqs receive-message --queue-url "$SCAN_RESULTS" --max-number-of-messages 10 \
+      --visibility-timeout 120 --output json --query 'Messages[].[Body,ReceiptHandle]') || {
+      complaint
+      ends_with failed "the results of the scanner could not be read $problem"
+    }
+    lines=$(printf %s "$answer" | results) || ends_with failed "the queue gave an unknown answer"
+    printf '%s\n' "$lines"
+    ;;
+  done)
+    [[ $content =~ ^[A-Za-z0-9+/=]+$ ]] || ends_with failed "this is not a receipt"
+    ask_aws sqs delete-message --queue-url "${SCAN_RESULTS:-}" --receipt-handle "$content" >&2 || {
+      complaint
+      ends_with failed "a result of the scanner could not be removed $problem"
+    }
+    echo ok
+    ;;
+  scan)
+    [[ $content =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || ends_with failed "this is not a file"
+    ask_aws guardduty send-object-malware-scan --s3-object file:///dev/fd/3 >&2 \
+      3< <(printf '{"Bucket":"%s","Key":"%s"}' "$store" "$content") || {
+      complaint
+      ends_with failed "a new scan could not be asked for $problem"
+    }
+    echo ok
+    ;;
+  *) ends_with failed "unknown question" ;;
+esac

@@ -1,0 +1,16 @@
+# The narrow way from the server to Amazon S3. Only the user filesacross can open it, and all it can
+# ask is to add, read or hide one file in our own stores.
+[Unit]
+Description=Where the FilesAcross server asks for files
+
+[Socket]
+ListenStream=/run/filesacross-files.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

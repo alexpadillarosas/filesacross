@@ -1,0 +1,142 @@
+# The web proxy. It is part of each release, so a release that fails takes its changes back with it.
+# STAFF_HOST and VISITOR_HOST come from /etc/filesacross/settings.
+{
+	# Not on a port, where every program on the server could change these settings.
+	admin unix//run/caddy/admin.sock
+
+	servers {
+		# Only TCP: the network has no other open port.
+		protocols h1 h2
+		# A slow visitor can't hold a connection for long.
+		timeouts {
+			read_header 10s
+			read_body 30s
+			# Only for the scans of forms on paper: (site) gives everything else a minute.
+			write 7m
+			write_idle 1m
+			idle 2m
+		}
+	}
+
+	# One format for every log, also for errors, which would otherwise repeat the whole address.
+	# Links can hold a token, so of an address only its known first part is kept (AD-16).
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "^(/api/staff/|/api/visitor/|/assets/)?.*$" "${1}-"
+				request>headers delete
+				request>remote_port delete
+				request>remote_ip ip_mask 24 48
+				request>client_ip ip_mask 24 48
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+# The same as in config/page-headers.ts. infra/tests/proxy.check.mjs compares them.
+# {args[0]}: where passkeys can be made and used: (self) or ()
+# {args[1]}: where the pages may send files to, beside our own server. Can be empty
+# {args[2]}: one more rule for the browser, with its semicolon. Can be empty
+(page_headers) {
+	header {
+		Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self' {args[1]}; {args[2]} base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Cross-Origin-Opener-Policy same-origin
+		Permissions-Policy "publickey-credentials-create={args[0]}, publickey-credentials-get={args[0]}"
+		Referrer-Policy no-referrer
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+}
+
+# {args[0]}: which questions. {args[1]}: how long their answer can take to begin
+(server) {
+	reverse_proxy {args[0]} 127.0.0.1:18080 {
+		# The visitor's address comes only from the connection (Q-47): Caddy itself replaces
+		# X-Forwarded-For, because no "trusted_proxies" are set. The others are removed.
+		header_up -Forwarded
+		header_up -X-Real-IP
+		header_up -X-Client-IP
+		header_up -True-Client-IP
+		header_up -CF-Connecting-IP
+		header_down -Via
+		# Only for the release command, on the server itself.
+		header_down -FilesAcross-Version
+		transport http {
+			dial_timeout 2s
+			response_header_timeout {args[1]}
+		}
+	}
+}
+
+# {args[0]}: the folder of the app. {args[1]} to {args[3]}: as in page_headers
+(site) {
+	log
+
+	# Files are never sent this way: browsers send them straight to S3.
+	request_body {
+		max_size 2MB
+	}
+
+	# The scan of a form on paper is the only file that comes through here. Each takes as long as somebody with a slow
+	# line needs for it, up to the six minutes that the server allows (S3ScanStore), but never stops for a minute.
+	@scans path /api/staff/practices/*/requests/*/paper-form/look /api/staff/practices/*/requests/*/paper-form/confirm /api/visitor/links/*/paper-form
+	@others not path /api/staff/practices/*/requests/*/paper-form/look /api/staff/practices/*/requests/*/paper-form/confirm /api/visitor/links/*/paper-form
+	# A minute for the whole answer: with a second number, the bytes that each second more must bring, Caddy counts
+	# from the beginning and not from the last byte.
+	timeouts @others {
+		write_timeout 60s 1000000000
+	}
+
+	# Never compressed, because the size of an answer could then betray a secret in it.
+	handle /api/* {
+		# Whoever confirms a scan waits until it is copied.
+		import server @scans 170s
+		# Longer than the server itself waits for the database.
+		import server * 35s
+	}
+
+	handle /assets/* {
+		import page_headers {args[1]} {args[2]} {args[3]}
+		# The names change with the content.
+		header Cache-Control "public, max-age=31536000, immutable"
+		encode zstd gzip
+		root /opt/filesacross/current/{args[0]}
+		file_server
+	}
+
+	handle {
+		import page_headers {args[1]} {args[2]} {args[3]}
+		header Cache-Control no-store
+		encode zstd gzip
+		root /opt/filesacross/current/{args[0]}
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_errors {
+		import page_headers {args[1]} {args[2]} {args[3]}
+		header Cache-Control no-store
+		respond {err.status_code}
+	}
+}
+
+{$STAFF_HOST} {
+	# The store of incoming files for scans of paper forms, or nothing. Then the store of received files, or nothing:
+	# each download begins in a frame that nobody sees.
+	import site staff-app "(self)" "{$INCOMING_ADDRESS}" "frame-src {$RECORDS_ADDRESS};"
+}
+
+{$VISITOR_HOST} {
+	# The store of incoming files, or nothing: see Uploads in infra/server.yaml.
+	import site secure-app "()" "{$INCOMING_ADDRESS}" ""
+}
+
+# Any other name.
+http://, https:// {
+	respond 404
+}

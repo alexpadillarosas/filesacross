@@ -1,0 +1,12 @@
+{
+  "name": "@filesacross/website",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@filesacross/ui-tokens": "1.0.0"
+  }
+}

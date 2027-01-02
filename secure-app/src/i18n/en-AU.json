@@ -1,0 +1,849 @@
+{
+  "product": "FilesAcross",
+  "status": {
+    "checking": "Checking the system",
+    "running": "The system is running",
+    "problem": "There is a problem. Please try again soon.",
+    "help": "To open a form, scan the code on the practice's screen. If you were reading a form here, ask the staff for a new code. If the form came by email, open the link in your email again."
+  },
+  "open": {
+    "title": "Opening the form",
+    "waiting": "Please wait a moment.",
+    "again": "Try again"
+  },
+  "check": {
+    "title": "One moment",
+    "text": "We're checking whether the form is still open.",
+    "signed": "We're checking whether the form was signed."
+  },
+  "birth": {
+    "title": "First, the date of birth",
+    "help": "Please type the date of birth of the person whose medical records this form is about: day, month and year, such as 23/4/1961.",
+    "label": "Date of birth",
+    "next": "Show the form",
+    "busy": "Checking",
+    "changed": "The staff changed something on the form, or the code was scanned again. Please type the date of birth again.",
+    "wrong": "This isn't the date of birth on the form. Please check what you typed. If it's right, ask the staff to check what they typed.",
+    "not-a-date": "Please type the day, month and year, such as 23/4/1961.",
+    "not-sent": "We couldn't check it. Please try again."
+  },
+  "who": {
+    "title": "Who signs this form?",
+    "changed": "The staff changed something on this form. Please check what you typed here, and then read the form.",
+    "help": "This form is about the medical records of {{name}}, born {{born}}. Somebody else signs it for {{name}}. If that is you, please fill this in. You can then read the form before you sign.",
+    "name": "Your full name",
+    "phone": "Your phone number",
+    "contactHelp": "Please fill in a phone number, an email address, or both. Messages about these records go to you.",
+    "email": "Your email address",
+    "authority": "You sign for {{name}} as",
+    "PARENT": "A parent",
+    "GUARDIAN": "A guardian",
+    "ATTORNEY": "An attorney, under a power of attorney",
+    "OTHER": "Someone else who may sign",
+    "words": "What should the form say you are?",
+    "wordsHelp": "A few words are enough. The form will show your words.",
+    "next": "Show the form",
+    "busy": "One moment",
+    "not-sent": "We couldn't send it. Please try again.",
+    "wrong": {
+      "HELPER_MISSING": "Please type the full name of the person who helps you, or take away the tick.",
+      "HELPER_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "HELPER_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only the name.",
+      "HELPER_OTHER_SIGNS": "Please type only the name, without any of these signs: @ : ; ! ? /",
+      "NAME_MISSING": "Please type your full name.",
+      "NAME_TOO_LONG": "This name is too long. Please use 200 characters at most.",
+      "NAME_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out the number, and type only your name.",
+      "NAME_OTHER_SIGNS": "Please type only your name, without any of these signs: @ : ; ! ? /",
+      "PHONE_WRONG": "This isn't a complete Australian phone number. Please type it with its area code, such as (02) 5550 1234, or a mobile number.",
+      "EMAIL_WRONG": "This isn't a complete email address.",
+      "CONTACT_MISSING": "Please type a phone number or an email address.",
+      "AUTHORITY_MISSING": "Please choose as what you sign.",
+      "AUTHORITY_WORDS_MISSING": "Please say what you are.",
+      "AUTHORITY_WORDS_TOO_LONG": "This is too long. Please use 200 characters at most.",
+      "AUTHORITY_WORDS_LIKE_NUMBER": "This seems to have the number of a document in it. Please take out every long number, also a phone number."
+    }
+  },
+  "read": {
+    "title": "Please read this form",
+    "changed": "The staff changed something on this form. Please read it again.",
+    "wrong": "Something isn't right",
+    "next": "Go on to sign",
+    "unwilling": {
+      "TABLET": "If you don't want to sign, please give the tablet back to the staff.",
+      "PHONE": "If you don't want to sign, please tell the staff.",
+      "EMAIL": "If you don't want to sign, please phone the practice. The number is in the email."
+    },
+    "helped": "Someone is helping me",
+    "helper": "The full name of the person who helps you",
+    "showHelper": "Put this name on the form",
+    "helperShown": "The form now says who is helping you. Please read it again.",
+    "other": "Change who signs"
+  },
+  "confirm": {
+    "no": "No, something isn't right",
+    "back": "Go back to the form"
+  },
+  "sign": {
+    "title": "Your signature",
+    "label": "How would you like to sign?",
+    "DRAWN": "Draw my signature",
+    "TYPED": "Type my name",
+    "pad": "Draw your signature in this box with a finger, a pen or a mouse. If that's hard for you, type your name instead.",
+    "empty": "The box is empty",
+    "drawn": "There is a drawing in the box",
+    "clear": "Clear the box",
+    "name": "Your full name, as it is on this form",
+    "send": "Sign",
+    "busy": "Signing",
+    "back": "Go back to the form",
+    "wrong": {
+      "NOT_CONFIRMED": "Please go back and say whether the name and the date of birth are right.",
+      "NOT_DRAWN": "Please draw your signature in the box.",
+      "NAME_MISSING": "Please type your full name.",
+      "OTHER_NAME": "This isn't the name on the form. Please type the full name as it is there. If that one is wrong, go back and choose \"Something isn't right\".",
+      "OTHER_SIGNER": "This isn't the name of whoever signs this form. Please type your full name as it is there. If that one is wrong, go back to the form and choose \"Change who signs\".",
+      "NOT_TICKED": "Please tick the box beside your name."
+    },
+    "not-saved": "The form couldn't be saved, so it isn't signed yet. Please press \"Sign\" again.",
+    "unsure": "We don't know yet whether the form was signed. Please press \"Sign\" again. It will only be signed once.",
+    "too-often": {
+      "TABLET": "We tried to save it too many times. Please give the tablet back to the staff. They can see whether the form is signed.",
+      "PHONE": "We tried to save it too many times. Please speak to the staff. They can see whether the form is signed.",
+      "EMAIL": "We tried to save it too many times. Please phone the practice. They can see whether the form is signed. The number is in the email."
+    }
+  },
+  "wrong": {
+    "title": "What isn't right?",
+    "help": "We'll close the form and tell the staff what to correct. You won't have signed anything.",
+    "label": "Choose one",
+    "NAME": "A name",
+    "DATE_OF_BIRTH": "The date of birth",
+    "OLD_PRACTICE": "A practice that will be asked",
+    "SOMETHING_ELSE": "Something else",
+    "send": "Close the form and tell the staff",
+    "busy": "Telling the staff",
+    "back": "Go back to the form",
+    "missing": "Please choose what isn't right.",
+    "changed": "The staff changed something on this form. Please go back and read it again.",
+    "notSent": "We couldn't tell the staff. Please try again."
+  },
+  "warning": {
+    "title": "Do you need more time?",
+    "text_one": "Nobody has used this form for a while. It will close in less than {{count}} minute.",
+    "text_other": "Nobody has used this form for a while. It will close in less than {{count}} minutes.",
+    "stay": "I need more time",
+    "notSent": "The system doesn't answer, so the form can still close. Please try again.",
+    "waiting": "That didn't work yet, because there's too much traffic from your network. We'll try again by ourselves in a moment.",
+    "lastTitle": "This form will close soon",
+    "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. After that, nobody can sign it. If you'd like to go on then, please ask the staff for a new code.",
+    "goOn": "Go on"
+  },
+  "link": {
+    "opening": {
+      "title": "Opening the request",
+      "waiting": "Please wait a moment.",
+      "again": "Try again"
+    },
+    "ask": {
+      "title": "{{name}} is asking for a patient's records",
+      "text": "To protect the patient, we'll first send a code to your practice's inbox.",
+      "send": "Send me a code",
+      "busy": "Sending the code",
+      "have": "I already have a code",
+      "checked": "FilesAcross has checked that {{name}} is a real practice. You can phone it on {{phone}}.",
+      "limit": "We've sent as many codes as we can for now. You can ask for another one at {{time}}. A code that you have already may still work.",
+      "not-sent": "We don't know whether the code was sent. Please try again.",
+      "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "gone": "The last code doesn't work any more, or its email couldn't be sent. Please press the button for a new one."
+    },
+    "code": {
+      "title": "Check your practice's inbox",
+      "text": "We've sent a 6-digit code to the address that got the request. It works for a short time.",
+      "sentAgain": "We've sent another code. If an earlier one arrives first, you can try that too.",
+      "already": "We didn't send another code now, because one was sent just before. Please look for the newest email.",
+      "label": "6-digit code",
+      "remember": "Remember this computer for this request",
+      "rememberHelp_one": "You won't need a code here for {{count}} day. Don't tick this on a shared computer.",
+      "rememberHelp_other": "You won't need a code here for {{count}} days. Don't tick this on a shared computer.",
+      "open": "Open the request",
+      "busy": "Checking the code",
+      "another": "Send another code",
+      "nothing": "Nothing arrived? Look in junk mail, or phone {{name}} on {{phone}}.",
+      "not-a-code": "The code has 6 digits.",
+      "wrong_one": "That code isn't right. Check the newest email. {{count}} try left.",
+      "wrong_other": "That code isn't right. Check the newest email. {{count}} tries left.",
+      "too-old": "That code doesn't work any more. Please send another one.",
+      "blocked": "Too many tries. You can try again at {{time}}, or phone the number in the request email.",
+      "not-sent": "We couldn't check it. Please try again."
+    },
+    "request": {
+      "title": "The records of {{name}}",
+      "urgent": "This request is urgent.",
+      "moreTitle": "{{name}} needs more files",
+      "moreAsked": "Asked on {{day}}.",
+      "moreOnly": "Please send only what is asked for here.",
+      "born": "Date of birth",
+      "previousName": "Previous name",
+      "reference": "Reference",
+      "asks": "{{name}} is asking for these records. You can phone them on {{phone}}.",
+      "formatWith": "{{name}} uses {{software}}. An XML export is best. A PDF is fine too.",
+      "format": "An XML export is best. A PDF is fine too.",
+      "fee": "If you charge a fee, the patient pays it, not {{name}}.",
+      "signed": "Who signed",
+      "signedAlone": "{{name}} signed the form.",
+      "signedWithHelp": "{{name}} signed the form. {{helper}} helped.",
+      "signedFor": {
+        "PARENT": "{{signer}} signed the form for {{name}}, as a parent.",
+        "GUARDIAN": "{{signer}} signed the form for {{name}}, as a guardian.",
+        "ATTORNEY": "{{signer}} signed the form for {{name}}, as an attorney under a power of attorney.",
+        "OTHER": "{{signer}} signed the form for {{name}}."
+      },
+      "ownWords": "Signs as, in their own words",
+      "contact": "Contact details",
+      "contactFirst": "Contact the patient using the details on your file, not only those on this form.",
+      "name": "Name",
+      "phoneNumber": "Phone",
+      "email": "Email",
+      "form": "The signed form",
+      "namedAs": "The form has the name {{name}}. That is another name for {{now}}.",
+      "notNow": "We can't show the signed form at the moment.",
+      "again": {
+        "coming": "Getting the signed form",
+        "failed": "We still can't show the signed form. Please try again later.",
+        "too-busy": "We still can't show the signed form, because there's too much traffic from your network at the moment. Please try again in a minute."
+      },
+      "read": "See signed form",
+      "copyFor": "Copy of the signed form for {{name}}",
+      "drawing": "The drawn signature",
+      "boxes": "The PDF can't show some letters, and has an empty box in the place of each one.",
+      "copy": {
+        "download": "Download signed form (PDF)",
+        "coming": "Getting the PDF",
+        "given": "Your browser has the PDF. If you can't find it, download it again. It holds private information, so please keep it safe.",
+        "limit": "This form was downloaded too often. You can download it again at {{time}}.",
+        "too-busy": "The PDF wasn't downloaded, because there's too much traffic from your network at the moment. Please try again in a minute.",
+        "not-saved": "We couldn't get the PDF. Please try again."
+      },
+      "sending": "Sending the records",
+      "phone": "You can't send the records on this page yet. Until you can, please phone {{name}} on {{phone}}.",
+      "noUsb": "Please don't post a USB stick. For security reasons we can't use them.",
+      "close": "Close the request",
+      "closing": "Closing the request"
+    },
+    "answer": {
+      "help": "I need help uploading",
+      "cannot": "I can't send this",
+      "kind": {
+        "NEEDS_HELP": "I need help uploading",
+        "PHONE_FIRST": "Please phone us first",
+        "NOT_A_PATIENT": "Not a patient here",
+        "CANNOT_SEND": "Can't send this"
+      },
+      "whyTitle": "Why can't you send it?",
+      "why": "Nothing is sent to {{name}} yet. You can check your answer first.",
+      "question": {
+        "NEEDS_HELP": {
+          "title": "Ask {{name}} for help?",
+          "text": "They can phone you and help you upload. The link will still work afterwards.",
+          "confirm": "Yes, I need help"
+        },
+        "PHONE_FIRST": {
+          "title": "Ask {{name}} to phone you?",
+          "text": "The link will still work afterwards.",
+          "confirm": "Yes, please phone us"
+        },
+        "NOT_A_PATIENT": {
+          "title": "Tell {{name}} that {{patient}} isn't your patient?",
+          "text": "You won't be able to send files after this. If you're not sure, choose \"Please phone us first\" instead.",
+          "confirm": "Yes, not a patient here"
+        },
+        "CANNOT_SEND": {
+          "title": "Tell {{name}} that you can't send these records?",
+          "text": "You won't be able to send files after this. If you're not sure, choose \"Please phone us first\" instead.",
+          "confirm": "Yes, we can't send them"
+        }
+      },
+      "reason": "Is there anything to add?",
+      "reasonHelp": "You can leave this empty. Use 500 characters at most. Please don't write medical details. Only {{name}} sees this.",
+      "back": "Go back",
+      "busy": "Sending your answer",
+      "too-long": "This is too long. Use 500 characters at most. Your answer wasn't sent.",
+      "not-sent": "We don't know whether your answer arrived. Please try again. It never counts twice.",
+      "too-busy": "Your answer wasn't sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "saved": "Thank you. {{name}} can see your answer.",
+      "kept": "Your answer was kept. {{name}} can see it.",
+      "already": "Your answer wasn't kept, because this request was answered before. The answer that counts: \"{{answer}}\".",
+      "already-same": "What you wrote now wasn't kept, because this request was answered with \"{{answer}}\" before. To add something, please phone {{name}} on {{phone}}.",
+      "changed": "Your answer wasn't kept, because this request can't be answered at the moment. Please phone {{name}} on {{phone}}.",
+      "chosen": "Your practice's answer: {{answer}}",
+      "next": {
+        "NEEDS_HELP": "{{name}} can phone you and help you upload.",
+        "PHONE_FIRST": "{{name}} can phone your practice.",
+        "NOT_A_PATIENT": "You don't need to do anything else.",
+        "CANNOT_SEND": "They may phone you."
+      },
+      "stillWorks": "This link still works, so you can come back to it. If something changed, please phone {{name}} on {{phone}}.",
+      "thanksTitle": "Thank you. {{name}} can see your answer",
+      "ended": "The link doesn't work any more. You can close this page.",
+      "mistake": "Was this a mistake? Please phone {{name}} on {{phone}}."
+    },
+    "remind": {
+      "start": "Remind me on…",
+      "another": "Choose another day",
+      "title": "When should we remind you?",
+      "text": "We send one email with this link on that day. If it's on a weekend, on the next Monday. You can still send the records at any time.",
+      "day": "Day",
+      "dayHelp": "Such as 18/1/2027. It can be from {{first}} to {{last}}.",
+      "confirm": "Remind me",
+      "busy": "Saving the day",
+      "saved": "Thank you. The day is saved.",
+      "chosen": "We'll remind you by email on {{day}}.",
+      "changed": "Nothing was saved, because no day can be chosen for this request at the moment.",
+      "not-sent": "We don't know whether this arrived. Please try again.",
+      "too-busy": "Nothing was saved, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "limit": "Nothing was saved, because the day was changed too often. You can choose another one at {{time}}.",
+      "wrong": {
+        "MISSING": "Please type a day, from {{first}} to {{last}}.",
+        "NO_SUCH_DAY": "This isn't a day in the calendar. Please write it like 18/1/2027, from {{first}} to {{last}}.",
+        "TOO_EARLY": "This day is too early. The first possible day is {{first}}, and the last one is {{last}}.",
+        "TOO_LATE": "This day is too late. The first possible day is {{first}}, and the last one is {{last}}."
+      }
+    },
+    "changed": {
+      "title": "This request can't be shown",
+      "text": "There is a problem with the signed form, so we don't show anything about the patient. Please phone {{name}} on {{phone}}, and tell them the Reference {{reference}}."
+    },
+    "failed": {
+      "title": "We couldn't get the request",
+      "text": "The request may still be open in this browser. Please try again.",
+      "too-busy": "The request is still open in this browser, but there's too much traffic from your network at the moment. Please try again in a minute."
+    },
+    "warning": {
+      "title": "Do you need more time?",
+      "text_one": "Nobody has used this page for a while. The request will close here in less than {{count}} minute.",
+      "text_other": "Nobody has used this page for a while. The request will close here in less than {{count}} minutes.",
+      "stay": "I need more time",
+      "notSent": "The system doesn't answer, so the request can still close. Please try again.",
+      "waiting": "That didn't work yet, because there's too much traffic from your network. We'll try again by ourselves in a moment."
+    },
+    "locked": {
+      "title": "This link is locked",
+      "text": "Too many wrong codes were typed. {{name}} can unlock the link. Please phone {{name}} on {{phone}}."
+    },
+    "ended": {
+      "title": "This link doesn't work any more",
+      "text": "Please phone {{name}} on {{phone}}. They can tell you whether they still need the records."
+    },
+    "expired": {
+      "title": "This request has ended",
+      "text": "The time to send these records is over. If you still want to send them, please phone {{name}} on {{phone}}.",
+      "adding_one": "The time to add files is over. If you still have the missing file, please phone {{name}} on {{phone}}.",
+      "adding_other": "The time to add files is over. If you still have the missing files, please phone {{name}} on {{phone}}."
+    },
+    "stopped": {
+      "title": "This request has ended",
+      "text": "The practice that asked for these records has ended its request. Please don't send anything for it.",
+      "phone": "If something is already on its way, please phone {{name}} on {{phone}}."
+    },
+    "hold": {
+      "title": "This request is on hold",
+      "text": "It can't be used for now.",
+      "adding": "Nothing can be added for now. Please phone the practice that asked for the records.",
+      "phone": "Please phone {{name}} on {{phone}} if you have a question."
+    },
+    "unknown": {
+      "title": "This link doesn't work",
+      "text": "Please open the link in the email again. If it still doesn't work, phone the number in that email."
+    },
+    "lost": {
+      "title": "Please open the link again",
+      "text": "The request isn't open in this browser now. To go on, open the link in the email again, or type the reference."
+    },
+    "timedOut": {
+      "title": "The request has closed",
+      "text": "Nobody used it for a while, so we closed it here to keep it private.",
+      "again": "Open it again"
+    },
+    "closed": {
+      "text": "It isn't open in this browser any more. If you still need it, you can open it again."
+    },
+    "left": {
+      "title": "You've closed the request",
+      "text": "To come back to it, open the link in the email again, or type the reference."
+    },
+    "notLeft": {
+      "title": "The request may still be open",
+      "text": "We couldn't reach the system, so we don't know whether the request is closed. When nobody uses it, it closes by itself after a while.",
+      "again": "Try again"
+    },
+    "noCookies": {
+      "title": "This browser blocks cookies",
+      "text": "The request needs them to stay open. Please allow cookies for this page, and then open the link in the email again."
+    },
+    "paper": {
+      "heading": "Signed on paper",
+      "alone": "{{practice}} says: signed on paper by {{name}} on {{date}}. {{practice}} checked the scan.",
+      "withHelp": "{{practice}} says: signed on paper by {{name}} on {{date}}, with the help of {{helper}}. {{practice}} checked the scan.",
+      "signedFor": {
+        "PARENT": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as a parent. {{practice}} checked the scan.",
+        "GUARDIAN": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as a guardian. {{practice}} checked the scan.",
+        "ATTORNEY": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}, as an attorney under a power of attorney. {{practice}} checked the scan.",
+        "OTHER": "{{practice}} says: signed on paper by {{signer}} for {{name}} on {{date}}. {{practice}} checked the scan."
+      },
+      "show": "Show the signed form",
+      "savePdf": "Save the signed form",
+      "save": "Save",
+      "coming": "Getting the signed form",
+      "given": "Your browser has the signed form. If you can't find it, save it again. It holds private information, so please keep it safe.",
+      "picture": "Scan of the signed form",
+      "cannotSee": "We can't read this picture, so a screen reader can't say what is on it. If you can't see it, please ask a colleague, or phone {{name}} on {{phone}}.",
+      "larger": "Larger",
+      "turn": "Turn",
+      "place": "The picture, which can be moved",
+      "failed": "This browser can't show the picture. You can still save it.",
+      "limit": "This form was opened too often. You can open it again at {{time}}.",
+      "too-busy": "The signed form wasn't opened, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "not-saved": "We couldn't get the signed form. The server didn't answer, or the connection is too slow. Please try again."
+    }
+  },
+  "upload": {
+    "loading": "Looking for files that were added before.",
+    "failed": "We couldn't get the list of files. Please try again.",
+    "too-busy": "We couldn't get the list of files, because there's too much traffic from your network at the moment. Please try again in a minute.",
+    "closed": "Files can't be added to this request at the moment. If you have a question, please phone {{name}} on {{phone}}.",
+    "noKinds": "Files can't be added at the moment. Please phone {{name}} on {{phone}}.",
+    "files": "Files",
+    "drop": "Drop the records here",
+    "choose": "Choose files",
+    "more": "Add another file",
+    "same": "Choose the same file again",
+    "timeOver": "The time for this request is over. You can still send the files that are here, until {{time}}. You can't add others.",
+    "limits": "You can add {{endings}} files, {{most}} at most and up to {{size}} together.",
+    "count_one": "{{arrived}} of {{count}} file has arrived.",
+    "count_other": "{{arrived}} of {{count}} files have arrived.",
+    "notYet_one": "Nothing is sent until you press \"{{button}}\". Files that aren't sent are deleted {{count}} hour after they were added.",
+    "notYet_other": "Nothing is sent until you press \"{{button}}\". Files that aren't sent are deleted {{count}} hours after they were added.",
+    "notYetUntil": "Nothing is sent until you press \"{{button}}\". Files that aren't sent before {{time}} are deleted.",
+    "waiting": "Waiting for the connection. We'll go on by ourselves.",
+    "keepOpen": "Please keep this page open until every file has arrived.",
+    "progress": "Uploading {{file}}",
+    "again": "Try again with {{file}}",
+    "remove": "Remove {{file}}",
+    "state": {
+      "sending": "Uploading: {{percent}}%",
+      "checking": "Checking the file…",
+      "passed": "No viruses found",
+      "unfinished": "This file hasn't arrived whole. To go on, choose the same file again. If a colleague is uploading it now, wait for them.",
+      "failed": "This file couldn't be uploaded. Please try again. If that doesn't help, phone {{name}} on {{phone}}.",
+      "stuck": "This file couldn't be uploaded, although we tried many times. Please remove it, or phone {{name}} on {{phone}}.",
+      "changed": "This file was changed or moved, so we can't go on with it. Please remove it here, and choose it again.",
+      "changedOver": "This file was changed or moved, so we can't go on with it. To go on, choose the same file again, as it was before.",
+      "removing": "Removing this file"
+    },
+    "not": {
+      "KIND": "{{file}} wasn't added. Files of this kind aren't accepted.",
+      "HEIC": "{{file}} wasn't added. Photos of this kind aren't accepted. Send it as a JPG instead.",
+      "FOLDER": "{{file}} wasn't added, because it's a folder. Add the files in it, or make a ZIP.",
+      "EMPTY": "{{file}} wasn't added, because it's empty.",
+      "TOO_LARGE": "{{file}} wasn't added. All files together can have {{size}} at most.",
+      "TOO_MANY": "{{file}} wasn't added. You can add {{most}} files at most.",
+      "NAME": "{{file}} wasn't added, because its name is too long. Give it a shorter name, and add it again.",
+      "TWICE": "{{file}} is already on the page.",
+      "GONE": "{{file}} isn't here any more. Somebody removed it, or its time was over.",
+      "LIMIT": "{{file}} wasn't added, because too much was uploaded for this request within a day. You can add it at {{time}}. The files that have arrived can still be sent.",
+      "NOT_REMOVED": "We don't know whether {{file}} was removed. Please try again.",
+      "KEPT": "{{file}} wasn't removed, because something has changed. Look at the files again.",
+      "KEPT_LAST": "{{file}} wasn't removed, because it's the only file left. To stop all of it, choose \"Cancel sending\".",
+      "NOT_LEFT_OUT": "We don't know whether {{file}} was left out. Please try again.",
+      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file.",
+      "TIME_OVER": "{{file}} wasn't added, because the time for this request is over. You can still send the others.",
+      "TIME_OVER_ALONE": "{{file}} wasn't added, because the time for this request is over."
+    },
+    "name": "Your name",
+    "kind": "What are you sending?",
+    "FULL": "Full record",
+    "SUMMARY": "Summary",
+    "what": {
+      "FULL": "Everything you hold: notes, results and letters",
+      "SUMMARY": "Main points only: conditions, medicines and allergies"
+    },
+    "summary": "{{name}} asked for the full record. We'll tell them this is a summary.",
+    "forMore": {
+      "FULL": "Everything that is asked for here",
+      "SUMMARY": "Only a part of it",
+      "what": {
+        "FULL": "Nothing that {{name}} asks for here is missing",
+        "SUMMARY": "Something is still missing, or you don't have it"
+      },
+      "summary": "We'll tell {{name}} that a part is still missing.",
+      "kind-missing": "Choose whether this is everything or only a part of it."
+    },
+    "send": "Send records",
+    "sending": "Sending the records",
+    "problem": {
+      "no-files": "Add at least one file.",
+      "refused": "Replace the refused file, or choose \"Continue without it\".",
+      "waiting": "Open the marked file and say whose it is.",
+      "refusedOver": "Choose \"Continue without it\" for the refused file.",
+      "unfinished": "Wait until every file has arrived, or remove what isn't finished.",
+      "name-missing": "Type your name.",
+      "name-too-long": "This name is too long. Please use 200 characters at most.",
+      "kind-missing": "Choose full record or summary.",
+      "files-changed": "Nothing was sent, because somebody added or removed a file. Look at the files again, and then send them.",
+      "not-sent": "We don't know whether the records were sent. Please press \"Send records\" again. They're never sent twice.",
+      "too-busy": "Nothing was sent, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "send-limit": "Nothing was sent, because the records were sent too often within a day. You can send them at {{time}}. If you can't wait, please phone {{name}} on {{phone}}.",
+      "taken-back": "Nothing is sent at the moment, because somebody else took the files back to replace some of them. Look at the files again, and then send them.",
+      "cancelled": "Nothing is sent at the moment, because somebody else stopped the sending. Look at the files again, and then send them."
+    },
+    "sent": "Your files were sent, and we're checking them. You can close this page.",
+    "sentLate": "The check is taking longer than usual. You don't need to do anything. We'll email you if we need you.",
+    "asked": {
+      "text_one": "We couldn't accept {{count}} of your files. Send the others, or replace it.",
+      "text_other": "We couldn't accept {{count}} of your files. Send the others, or replace them.",
+      "textOver_one": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace it. You can send the others.",
+      "textOver_other": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace them. You can send the others.",
+      "noneOver": "We couldn't accept your files, and the time for this request is over. Please phone {{name}} on {{phone}}.",
+      "until": "Please choose before {{time}}. Without an answer, we delete all of these files, and you'd have to add them again.",
+      "untilOver": "Please choose before {{time}}. Without an answer, we delete all of these files.",
+      "sendOthers": "Send the others",
+      "replace": "Replace files",
+      "lost": "We don't know whether your answer arrived. Please try again.",
+      "too-busy": "Your answer isn't complete, because there's too much traffic from your network at the moment. Please try again in a minute.",
+      "last-file": "The others can't be sent, because there's no other file left. Please replace the files.",
+      "changed": "Your answer wasn't taken, because something has changed. Look at the files again.",
+      "answered": "Somebody else has already answered, so your answer changed nothing.",
+      "late": "The check of the other files is taking longer than usual."
+    },
+    "returned": {
+      "ALL_REFUSED": "We couldn't accept your files. Please add them again.",
+      "NO_ANSWER": "The time to answer is over, so we deleted your files. Please add them again.",
+      "NOT_CHECKED": "We couldn't finish checking your files, so we deleted them. Please add them again.",
+      "each": "For each file that wasn't accepted, choose another file. When you have added other files, you can also continue without it."
+    },
+    "notSent": "Somebody else sent the records before these files were added: {{files}}. They weren't sent. If they are missing, please phone {{name}} on {{phone}}.",
+    "sentAt": "Sent",
+    "sentBy": "Sent by",
+    "kindSent": "What was sent",
+    "question": "If something is missing or wrong, please phone {{name}} on {{phone}}.",
+    "compared": {
+      "MATCHED_PDF": "Name and date of birth found",
+      "MATCHED": "Name and date of birth match",
+      "NOT_READABLE": "Please check this file yourself",
+      "NOT_FOUND": "We couldn't find {{patient}}'s name and date of birth",
+      "DIFFERENT": "The name in this file is a little different"
+    },
+    "look": {
+      "NOT_READABLE": "It's a picture or a scan, so we can't read it. Open it and check the patient's name and date of birth.",
+      "NOT_FOUND": "Open the file and check whose it is.",
+      "DIFFERENT": "The date of birth matches. Open the file and check whose it is."
+    },
+    "refused": {
+      "VIRUS": "Not accepted: we found a virus",
+      "PASSWORD_ZIP": "Not accepted: this ZIP has a password",
+      "PASSWORD_PDF": "Not accepted: this PDF has a password",
+      "PASSWORD_UNKNOWN": "Not accepted: this file has a password",
+      "PASSWORD_INSIDE": "Not accepted: a file in it has a password",
+      "NOT_ACCEPTED": "Not accepted: we don't take this kind of file",
+      "WRONG_KIND": "Not accepted: the file isn't what its name says",
+      "DAMAGED": "Not accepted: the file is damaged or not complete",
+      "TOO_MUCH": "Not accepted: this file holds too much to check",
+      "NOT_SCANNABLE": "Not accepted: we couldn't check this file",
+      "OTHER_PERSON": "Not accepted: this file seems to be for a different patient",
+      "SEVERAL_PEOPLE": "Not accepted: this file seems to be about more than one patient",
+      "NOT_THEIRS": "Removed, because it's someone else's"
+    },
+    "help": {
+      "VIRUS": "The file was deleted. Ask whoever looks after your computers to check it, then send a clean copy.",
+      "PASSWORD_ZIP": "We can't check it for viruses. Make the ZIP again without a password, then add it here.",
+      "PASSWORD_PDF": "We can't check it for viruses. Save it again without a password, then add it here.",
+      "PASSWORD_XML": "We can't check it for viruses. Export it again without that file, then add it here.",
+      "NOT_ACCEPTED": "You can send {{endings}} files.",
+      "NOT_ACCEPTED_PDF": "There's something in it that we don't take. Save it as a new PDF without it, then add that here.",
+      "NOT_ACCEPTED_XML": "There's something in it that we don't take. Export it again without attached files, then add it here.",
+      "WRONG_KIND": "Export or save it again, then add it here.",
+      "DAMAGED": "Export or save it again, then add it here.",
+      "TOO_MUCH": "Send its files in several smaller ZIPs, or one by one.",
+      "TOO_MUCH_ALONE": "Split it into several smaller files, then add them here.",
+      "NOT_SCANNABLE": "Save it as a PDF, then add it here.",
+      "OTHER_PERSON": "We deleted it. Choose {{patient}}'s file. If the name or date of birth in this request is wrong, phone {{name}} on {{phone}}.",
+      "SEVERAL_PEOPLE": "We deleted it. Export only {{patient}}'s record, then add it here. If the name or date of birth in this request is wrong, phone {{name}} on {{phone}}.",
+      "IN_ZIP": "The problem is in \"{{inner}}\". Take it out of the ZIP, then add the ZIP again.",
+      "IN_PDF": "The problem is in \"{{inner}}\", which is attached to it. Save the PDF without it, then add it here.",
+      "IN_XML": "The problem is in \"{{inner}}\", which is part of it. Export it again without this file, then add it here.",
+      "OF_MAC": "Your Mac added hidden files to this ZIP. Add the files one by one instead, without a ZIP."
+    },
+    "another": "Choose another file",
+    "without": "Continue without it",
+    "leaveOut": {
+      "title": "The record will be incomplete",
+      "text_one": "{{files}} won't be sent. We'll tell {{practice}} that a file was left out, and it may ask you for it later.",
+      "text_other": "{{files}} won't be sent. We'll tell {{practice}} that {{count}} files were left out, and it may ask you for them later.",
+      "yes": "Leave it out",
+      "back": "Go back"
+    },
+    "removeForGood": {
+      "title": "Remove this file?",
+      "text": "The time for this request is over. If you remove {{file}}, you can't add it again, and no other file can take its place.",
+      "last": "The time for this request is over, and {{file}} is the only file. If you remove it, this request ends and you can't send anything for it.",
+      "keep": "Keep the file",
+      "yes": "Remove it"
+    },
+    "incomplete": {
+      "about": "This record is incomplete",
+      "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
+      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept.",
+      "over": "{{file}} was left out. We'll tell {{practice}}."
+    },
+    "received": {
+      "title": "Sent. No USB, no post office.",
+      "text": "{{practice}} has {{patient}}'s record now.",
+      "short": "{{practice}} has your files now.",
+      "receipt": "We're emailing a receipt to your practice's inbox.",
+      "files": "What you sent",
+      "file": "{{size}}, sent {{time}}",
+      "leftOut": "Left out",
+      "oneFile": "One file",
+      "knows_one": "{{practice}} knows that a file was left out.",
+      "knows_other": "{{practice}} knows that {{count}} files were left out.",
+      "found_one": "If you find it, phone {{practice}}: {{phone}}.",
+      "found_other": "If you find them, phone {{practice}}: {{phone}}.",
+      "end": "You can close this page."
+    },
+    "adding": {
+      "start_one": "Add the missing file",
+      "start_other": "Add the missing files",
+      "day": "the end of {{day}}",
+      "later": "You can also do this later. Your link stays open until {{until}}, only for adding what's missing.",
+      "title_one": "Add the missing file to {{patient}}'s record",
+      "title_other": "Add the missing files to {{patient}}'s record",
+      "checking_one": "We're checking the missing file",
+      "checking_other": "We're checking the missing files",
+      "off": "Files can't be added now",
+      "somebody": "the patient",
+      "text": "You can see what you sent, but you can't open or change it here.",
+      "until": "Your link works until {{until}}.",
+      "heading_one": "The missing file",
+      "heading_other": "The missing files",
+      "drop_one": "Drop the missing file here",
+      "drop_other": "Drop the missing files here",
+      "all": "Add everything that is missing before you send. This link closes once the files have arrived, unless one is left out again.",
+      "full": "No more files can be added here. Please phone {{name}} on {{phone}}.",
+      "send_one": "Send missing file",
+      "send_other": "Send {{count}} missing files",
+      "sending_one": "Sending the missing file",
+      "sending_other": "Sending the missing files",
+      "no-files_one": "Add the missing file first.",
+      "no-files_other": "Add the missing files first.",
+      "not-sent": "We don't know whether this was sent. Please press \"{{button}}\" again. Nothing is ever sent twice.",
+      "phone": "Can't find it? Please phone {{name}} on {{phone}}.",
+      "doneTitle_one": "Missing file sent",
+      "doneTitle_other": "Missing files sent",
+      "done": "{{practice}} has been told that the record is complete now.",
+      "added": "{{practice}} has the files that you added. Your link is closed now. Is something still missing? Phone {{practice}} on {{phone}}."
+    },
+    "invitation": {
+      "ask": "May we email you about FilesAcross?",
+      "yes": "Yes",
+      "no": "No thanks",
+      "thanks": "Thank you. You can unsubscribe in every email.",
+      "gone": "Your answer can't be saved any more. You don't need to do anything.",
+      "failed": "We couldn't save your answer. Please try again."
+    },
+    "nameless": "A file about somebody else",
+    "news": "{{file}}: {{result}}.",
+    "late": "The check is taking longer than usual. You don't need to do anything.",
+    "lateOnly": "The check is taking longer than usual.",
+    "sentWithout": "{{file}} was left out. {{reason}}. We'll tell {{practice}}.",
+    "whose": {
+      "open": "Open the file",
+      "openAgain": "Open it again",
+      "onComputer": "Open {{file}} on your computer and check whose it is. Then come back here.",
+      "opened": "I've opened it",
+      "notShown": "If it doesn't open here, open {{file}} on your computer.",
+      "zip": "Look at every file in it.",
+      "question": "Is this {{patient}}, born {{date}}?",
+      "previous": "Previous name: {{previous}}",
+      "yes": "Yes, it's {{patient}}'s",
+      "no": "No, it's someone else's",
+      "confirmed": "Confirmed: this file is {{patient}}'s",
+      "change": "Change",
+      "openFirst": "Open the file first.",
+      "answerFirst": "Answer the question above.",
+      "answered": "Somebody else has answered this. This is how it stands now.",
+      "sending_one": "You're also saying that this file is {{patient}}'s: {{files}}. {{name}} sees your name with this.",
+      "sending_other": "You're also saying that these files are {{patient}}'s: {{files}}. {{name}} sees your name with this.",
+      "sent_one": "We need you to look at {{count}} file before {{name}} can get your files.",
+      "sent_other": "We need you to look at {{count}} files before {{name}} can get your files."
+    },
+    "notTheirs": {
+      "removed": "Removed. Nothing was sent.",
+      "text": "We've deleted {{file}}. Now choose {{patient}}'s file.",
+      "textOver": "We've deleted {{file}}. The time for this request is over, so no other file can take its place.",
+      "help": "Can't find it? Use \"I need help uploading\" below, and {{name}} can phone you.",
+      "sent_one": "We've deleted {{files}}. {{name}} doesn't get it.",
+      "sent_other": "We've deleted {{files}}. {{name}} doesn't get them.",
+      "last": "No files left. Nothing was sent.",
+      "search": "Search your system for {{patient}}, born {{date}}.",
+      "searchPrevious": "Try the previous name too: {{previous}}."
+    },
+    "removeSent": {
+      "ask": "Remove {{file}}?",
+      "text": "We'll delete it for good, and {{name}} won't get it.",
+      "yes": "Remove it"
+    },
+    "cancel": {
+      "open": "Cancel sending",
+      "text_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can change them and send them again.",
+      "text_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can change them and send them again.",
+      "textOver_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can send them again. You can't add others, because the time for this request is over.",
+      "textOver_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can send them again. You can't add others, because the time for this request is over.",
+      "back": "Go back"
+    }
+  },
+  "reference": {
+    "title": "Received a request for records?",
+    "text": "Type the reference from the email. We'll send a code to your practice's inbox.",
+    "label": "Reference",
+    "help": "A reference has 6 letters and numbers. It is in the email subject.",
+    "busy": "Please wait",
+    "go": "Type the reference",
+    "not-a-reference": "This isn't a reference. It has 6 letters and numbers, such as 7KQ-4TX, and never a 0 or a 1. Please check the email subject.",
+    "limit": "That's as many codes as you can ask for with this reference for now. You can ask for another one at {{time}}. If you have a code already, it may still work.",
+    "blocked": "Too many tries. You can try again at {{time}}, or phone the practice that contacted you.",
+    "not-sent": "We couldn't reach the system, so we don't know whether that worked. Please try again.",
+    "back": "Try again",
+    "noCookies": "The request needs them to stay open. Please allow cookies for this page, and then try again.",
+    "code": {
+      "title": "Check your practice's inbox",
+      "asked": "If {{reference}} is right, we've sent a 6-digit code. It works for a short time.",
+      "notAsked": "Type the 6-digit code from the newest email about {{reference}}. A code works for a short time.",
+      "askedAgain": "If the reference is right, we've sent another code.",
+      "change": "Change the reference",
+      "wrong_one": "That code isn't right, or doesn't work any more. Check the reference and the newest email. {{count}} try left.",
+      "wrong_other": "That code isn't right, or doesn't work any more. Check the reference and the newest email. {{count}} tries left.",
+      "nothing": "Nothing arrived? Check the reference, look in junk mail, or phone the practice that contacted you. We send only a few codes an hour for one request."
+    }
+  },
+  "end": {
+    "bad-code": {
+      "title": "This code doesn't work",
+      "text": "Please ask the staff to show a new code, and scan that one."
+    },
+    "no-cookies": {
+      "title": "This browser blocks cookies",
+      "text": "The form needs them to stay open. Please allow cookies for this page and then scan the code again, or ask the staff for another device."
+    },
+    "not-kept": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Either the staff closed it, or this browser blocks cookies, which the form needs. Please speak to the staff."
+    },
+    "signed": {
+      "title": {
+        "TABLET": "Thank you. Please return the tablet.",
+        "PHONE": "Thank you. You can close this page.",
+        "EMAIL": "Thank you. You can close this page."
+      },
+      "text": "The form is signed. The staff can see it, and there is nothing else to do here."
+    },
+    "returned": {
+      "title": "Thank you",
+      "text": {
+        "TABLET": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please give the tablet back to the staff.",
+        "PHONE": "We've told the staff what isn't right. The form is closed, and you haven't signed anything. Please speak to the staff.",
+        "EMAIL": "We've told the practice what isn't right. The form is closed, and you haven't signed anything. The practice can correct it and email you a new link."
+      }
+    },
+    "locked": {
+      "title": "Too many tries",
+      "text": "The form is closed, because the date of birth didn't match. Please ask the staff to check the date that they typed, and to show a new code."
+    },
+    "timed-out": {
+      "title": "The form has closed",
+      "text": "Its time was over, so we closed it to keep the details private. Nothing was signed. If you'd like to go on, please ask the staff for a new code."
+    },
+    "ended": {
+      "title": "This form is closed",
+      "text": "Nothing was signed. Please speak to the staff."
+    },
+    "stopped": {
+      "title": "This form can't be used now",
+      "text": "Nothing was signed. Please speak to the staff."
+    },
+    "unknown": {
+      "title": "This form is closed",
+      "text": "We can't say here whether it is signed. Please ask the staff. They can see it."
+    }
+  },
+  "atHome": {
+    "birth": {
+      "help": "Please type the date of birth of the person whom the form is about: day, month and year, such as 23/4/1961.",
+      "wrong": "This isn't the date of birth on the form. Please check what you typed. If it's right, phone the practice. The number is in the email."
+    },
+    "warning": {
+      "last_one": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minute. If you'd like to go on then, open the link in your email again.",
+      "last_other": "No form stays open for long, to keep the details private. This one will close in less than {{count}} minutes. If you'd like to go on then, open the link in your email again."
+    },
+    "end": {
+      "bad-code": {
+        "title": "This link doesn't work",
+        "text": "Perhaps its time is over, the form is signed already, or a newer email replaced it. Please open the link in the newest email. If that doesn't help, phone the practice. The number is in the email."
+      },
+      "no-cookies": {
+        "text": "The form needs them to stay open. Please allow cookies for this page and then open the link in your email again."
+      },
+      "not-kept": {
+        "text": "You haven't signed anything here. Either the practice closed it, or this browser blocks cookies, which the form needs. Open the link in your email again, or phone the practice. The number is in the email."
+      },
+      "signed": {
+        "text": "The form is signed. The practice can see it, and there is nothing else to do here."
+      },
+      "locked": {
+        "text": "The form is closed, because the date of birth didn't match. Please phone the practice. The number is in the email."
+      },
+      "timed-out": {
+        "text": "Its time was over, so we closed it to keep the details private. Nothing was signed. If you'd like to go on, open the link in your email again."
+      },
+      "ended": {
+        "text": "You haven't signed anything here. Either the practice closed it, or it was opened somewhere else. Open the link in your email again, or phone the practice. The number is in the email."
+      },
+      "stopped": {
+        "text": "Nothing was signed. Please phone the practice. The number is in the email."
+      },
+      "unknown": {
+        "text": "We can't say here whether it is signed. Please phone the practice. They can see it. The number is in the email."
+      }
+    }
+  },
+  "page": {
+    "opening": {
+      "title": "Opening the page",
+      "waiting": "Please wait a moment.",
+      "again": "Try again"
+    },
+    "none": {
+      "title": "This page isn't available",
+      "text": "Please phone the practice."
+    },
+    "how": {
+      "title": "Ask for your medical record from your old practice",
+      "who": "Say who you are, and which practice you went to before.",
+      "sign": "Read the form, and sign it on your screen.",
+      "ask": "Your old practice is then asked to send your records to {{name}}."
+    },
+    "phone": "Can't use this page?",
+    "call": "Phone {{phone}}",
+    "warning": {
+      "title": "Are you still there?",
+      "text_one": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minute.",
+      "text_other": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minutes.",
+      "stay": "Yes, I'm still here",
+      "lastTitle": "This page will start again soon",
+      "last_one": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minute.",
+      "last_other": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minutes.",
+      "goOn": "Go on",
+      "notSent": "The system doesn't answer, so the page can still start again. Please try again."
+    }
+  }
+}

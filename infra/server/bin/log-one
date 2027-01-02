@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Adds one entry to the log outside the database, in Amazon S3. The server asks for it through
+# filesacross-log.socket, because it can't reach AWS itself. One line comes in:
+#   add 1 <line> <number> <entry> <kind> <practice> <subject> <mark> <moment>
+#        The 1 is the version of this form. The rest is kept as it is, as one file. The mark says
+#        which confirmation of an address ended, and is "-" for every other kind. Gives "ok",
+#        also when this entry is there already, because the answer to an earlier try can have been
+#        lost. Gives "refused" when this isn't an entry, or not of a kind that is known here. It
+#        wasn't added, and another try gives the same
+# Every other answer is "failed", and says nothing about whether it happened.
+set -uo pipefail
+
+failed() { echo "$1" >&2; echo failed; exit 0; }
+refused() { echo "$1" >&2; echo refused; exit 0; }
+
+read -r -t 2 -n 400 what entry || failed "nothing was asked"
+[ "$what" = add ] || failed "unknown question"
+id='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
+moment='20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z'
+# Only IDs, one word and a moment, so that nothing about a patient can get into the log.
+about="(REQUEST_WITHDRAWN|REQUEST_CLOSED|REQUEST_EXPIRED|REQUEST_REOPENED|PERSON_NOT_BELIEVED|NOTE_DELETED|FILES_CONFIRMED|FILES_NOT_COLLECTED) $id $id -|(ADDRESS_STOPPED|ADDRESS_REPLACED|ADDRESS_REVERSED|ADDRESS_CONFIRMED_AGAIN) $id $id $id"
+[[ $entry =~ ^1\ ($id)\ ([1-9][0-9]{0,11})\ ($id)\ ($about)\ $moment$ ]] ||
+  refused "this is not an entry"
+name=$(printf '%s/%012d-%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")
+
+# In memory, only for this one question, and gone with it.
+file=$RUNTIME_DIRECTORY/entry complaints=$RUNTIME_DIRECTORY/complaints
+printf '%s\n' "$entry" >"$file" || failed "the entry could not be prepared"
+sum=$(python3 -I -c '
+import base64, hashlib, sys
+print(base64.b64encode(hashlib.sha256(sys.stdin.buffer.read()).digest()).decode())' <"$file") ||
+  failed "the entry could not be prepared"
+# One try only, because filesacross-log@.service ends all of it after 11 seconds.
+export AWS_DEFAULT_REGION=$AWS_REGION AWS_RETRY_MODE=standard AWS_MAX_ATTEMPTS=1
+# S3 checks the sum, and never puts an entry in the place of another one.
+if ! aws s3api put-object --bucket "$CHANGES_BUCKET" --key "$name" --body "$file" --if-none-match '*' \
+  --checksum-sha256 "$sum" --output text --cli-connect-timeout 2 --cli-read-timeout 7 \
+  >/dev/null 2>"$complaints"; then
+  # What it says can name the store, so only the name of the problem goes to the log.
+  problem=$(grep -oE '\([A-Za-z0-9]{1,60}\)' "$complaints" | head -n 1)
+  # The name holds the ID of the entry, so what is there is this one.
+  [ "$problem" = "(PreconditionFailed)" ] || failed "Amazon S3 could not add an entry $problem"
+fi
+echo ok

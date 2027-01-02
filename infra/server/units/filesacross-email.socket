@@ -1,0 +1,16 @@
+# The narrow way from the server to Amazon SES. Only the user filesacross can open it, and all it can
+# ask is to send one email from our own address, or to read and remove reports about sent ones.
+[Unit]
+Description=Where the FilesAcross server asks for emails
+
+[Socket]
+ListenStream=/run/filesacross-email.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

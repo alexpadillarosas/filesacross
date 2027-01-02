@@ -1,0 +1,13 @@
+[Unit]
+Description=Return to the previous FilesAcross release after an interrupted one
+ConditionPathExists=/opt/filesacross/unconfirmed
+Before=filesacross.service caddy.service amazon-ssm-agent.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/filesacross/return-unconfirmed
+StandardOutput=append:/var/log/filesacross/release.log
+StandardError=inherit
+
+[Install]
+WantedBy=multi-user.target

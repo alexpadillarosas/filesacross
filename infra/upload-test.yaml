@@ -1,0 +1,292 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: FilesAcross, a test of uploads from a clinic. Temporary, without anything about patients. Delete it after the test.
+
+Rules:
+  OnlySydney:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: Everything must be in Sydney (ap-southeast-2).
+
+Resources:
+  # Takes the test files. Only somebody with a signed address can add one. S3 deletes each about two
+  # days later: it counts a day, rounds up to midnight UTC, and then takes its time.
+  Uploads:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub 'https://${Page.DomainName}']
+            AllowedMethods: [GET, PUT]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-test-files
+            Status: Enabled
+            ExpirationInDays: 1
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+  UploadsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Uploads
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Uploads.Arn, !Sub '${Uploads.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  # The scanner, with the rights that AWS documents for it, on this one store.
+  ScannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: malware-protection-plan.guardduty.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: scan
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: ManageItsOwnRule
+                Effect: Allow
+                Action: [events:PutRule, events:DeleteRule, events:PutTargets, events:RemoveTargets]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*
+                Condition:
+                  StringLike:
+                    { 'events:ManagedBy': malware-protection-plan.guardduty.amazonaws.com }
+              - Sid: LookAtItsOwnRule
+                Effect: Allow
+                Action: [events:DescribeRule, events:ListTargetsByRule]
+                Resource: !Sub arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*
+              - Sid: ReadAndMarkFiles
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:GetObjectTagging
+                  - s3:GetObjectVersionTagging
+                  - s3:PutObjectTagging
+                  - s3:PutObjectVersionTagging
+                Resource: !Sub ${Uploads.Arn}/*
+              - Sid: HearAboutNewFiles
+                Effect: Allow
+                Action: [s3:PutBucketNotification, s3:GetBucketNotification, s3:ListBucket]
+                Resource: !GetAtt Uploads.Arn
+              - Sid: TryItsAccess
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub ${Uploads.Arn}/malware-protection-resource-validation-object
+  Scanner:
+    Type: AWS::GuardDuty::MalwareProtectionPlan
+    Properties:
+      Role: !GetAtt ScannerRole.Arn
+      ProtectedResource:
+        S3Bucket: { BucketName: !Ref Uploads }
+      # The result is then written on the file, where test.mjs reads it.
+      Actions:
+        Tagging: { Status: ENABLED }
+
+  # The whole answers of the scanner, also with the reason why a file was not scanned.
+  ResultsRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Description: What the scanner said about the test files
+      EventPattern:
+        source: [aws.guardduty]
+        detail-type: [GuardDuty Malware Protection Object Scan Result]
+        detail:
+          s3ObjectDetails:
+            bucketName: [!Ref Uploads]
+      Targets:
+        - Id: results
+          Arn: !GetAtt Results.Arn
+  Results:
+    Type: AWS::SQS::Queue
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      MessageRetentionPeriod: 345600
+      SqsManagedSseEnabled: true
+  ResultsPolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref Results]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyFromOurRule
+            Effect: Allow
+            Principal: { Service: events.amazonaws.com }
+            Action: sqs:SendMessage
+            Resource: !GetAtt Results.Arn
+            Condition:
+              ArnEquals: { aws:SourceArn: !GetAtt ResultsRule.Arn }
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: sqs:*
+            Resource: !GetAtt Results.Arn
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+
+  # The page itself, which stays until step 7 of the guide, and a ticket for each visit, which doesn't.
+  Pages:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: delete-tickets
+            Status: Enabled
+            Prefix: tickets/
+            ExpirationInDays: 1
+  PagesPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Pages
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyOurPageReads
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub ${Pages.Arn}/*
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${Page}
+          - Sid: OnlyEncryptedConnections
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource: [!GetAtt Pages.Arn, !Sub '${Pages.Arn}/*']
+            Condition:
+              Bool: { aws:SecureTransport: 'false' }
+  PagesAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: filesacross-upload-test
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+  # As strict as the real page, plus the storage. Any store in Sydney, because the name of this one is
+  # known only after the page exists.
+  Headers:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: filesacross-upload-test
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            ContentSecurityPolicy: "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://*.s3.ap-southeast-2.amazonaws.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            Override: true
+          ContentTypeOptions: { Override: true }
+          FrameOptions: { FrameOption: DENY, Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, Override: true }
+        CustomHeadersConfig:
+          Items:
+            - { Header: Cross-Origin-Opener-Policy, Value: same-origin, Override: true }
+            - { Header: X-Robots-Tag, Value: noindex, Override: true }
+  # Without logs, so nobody's address is kept.
+  Page:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: FilesAcross, a temporary test of uploads
+        Enabled: true
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        # The cheaper classes leave out Australia.
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: pages
+            DomainName: !GetAtt Pages.RegionalDomainName
+            OriginAccessControlId: !GetAtt PagesAccess.Id
+            S3OriginConfig: { OriginAccessIdentity: '' }
+        DefaultCacheBehavior:
+          TargetOriginId: pages
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD]
+          Compress: true
+          # "CachingDisabled" of AWS, so that a corrected page is seen at once.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          ResponseHeadersPolicyId: !Ref Headers
+
+  # The commands use this role and not the founder's own rights. The signed addresses end with its
+  # session, so it lasts for a visit to a clinic.
+  Tester:
+    Type: AWS::IAM::Role
+    Properties:
+      MaxSessionDuration: 43200
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:root' }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: test
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: UploadAndReadResults
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:ListMultipartUploadParts
+                  - s3:GetObjectTagging
+                Resource: !Sub ${Uploads.Arn}/*
+              - Sid: PublishThePage
+                Effect: Allow
+                Action: [s3:PutObject, s3:GetObject]
+                Resource: !Sub ${Pages.Arn}/*
+
+Outputs:
+  UploadsBucket:
+    Description: The value for UPLOADS.
+    Value: !Ref Uploads
+  PagesBucket:
+    Description: The value for PAGES.
+    Value: !Ref Pages
+  PageAddress:
+    Description: The value for PAGE.
+    Value: !Sub https://${Page.DomainName}
+  TesterRole:
+    Description: The role that the commands use. It can do nothing else.
+    Value: !GetAtt Tester.Arn
+  ResultsQueue:
+    Description: The queue with the whole answers of the scanner.
+    Value: !GetAtt Results.QueueName

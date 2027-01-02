@@ -1,0 +1,29 @@
+:root {
+  font:
+    1.125rem/1.5 system-ui,
+    sans-serif;
+}
+
+main {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem;
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  font: inherit;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 1.5rem;
+  margin: 1rem 0;
+}
+
+pre {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

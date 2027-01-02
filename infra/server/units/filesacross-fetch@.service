@@ -1,0 +1,39 @@
+[Unit]
+Description=Fetch one incoming file for its check
+CollectMode=inactive-or-failed
+
+[Service]
+EnvironmentFile=/etc/filesacross/settings
+Environment=HOME=/tmp
+# As root, and it waits for their end. A check that somebody took over can outlive its answer, and then it would
+# still be there with the next file.
+ExecStartPre=+/usr/bin/systemctl --quiet stop filesacross-check@*.service
+ExecStart=/usr/local/lib/filesacross/fetch-one
+# As root. After a success the file must stay for the check, and otherwise nothing may.
+ExecStopPost=+/bin/sh -c '[ "$SERVICE_RESULT" = success ] || find /var/lib/filesacross-check -mindepth 1 -delete'
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# A user that exists only while this runs. It must reach AWS, so nothing else runs here.
+DynamicUser=yes
+SupplementaryGroups=filesacross-check
+ReadWritePaths=/var/lib/filesacross-check
+# Less than the 310 seconds that the server waits (CheckHelper), and it ends at once.
+RuntimeMaxSec=300
+KillSignal=SIGKILL
+
+MemoryMax=64M
+# More than the largest file that can be uploaded (UPLOAD_SIZE).
+LimitFSIZE=1100M
+LimitCORE=0
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077
