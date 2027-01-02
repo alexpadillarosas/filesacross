@@ -84,7 +84,7 @@ public class Arrivals {
               || notices.tellingOf(connection, request) != shown.telling()) {
             return new ArrivalResult.ChangedMeanwhile();
           }
-          if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent() && route == null) {
+          if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent()) {
             return new ArrivalResult.FilesHeld();
           }
           lifecycle.arrive(connection, Actor.person(who.person()), request, route);
@@ -133,7 +133,7 @@ public class Arrivals {
    */
   private static boolean isAsShown(Connection connection, UUID request, Held now, Shown shown)
       throws SQLException {
-    if (!FilesAsked.newest(connection, request).equals(Optional.ofNullable(shown.asked()))) {
+    if (!FilesAsked.newest(connection, request).equals(Optional.ofNullable(shown.asked())) && shown.since() == null) {
       return false;
     }
     if (now.status() == Status.READY_TO_SEND
