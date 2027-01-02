@@ -255,7 +255,7 @@ public class RequestLifecycle {
         ClosedReason.CLOSED_BY_STAFF,
         null,
         null,
-        ForPatient.EDIT);
+        ForPatient.NEWS);
   }
 
   /**
