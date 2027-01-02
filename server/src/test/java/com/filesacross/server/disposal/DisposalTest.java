@@ -598,8 +598,11 @@ class DisposalTest {
   /** DELETE: an email told the Patient of its end, came back, and became a call (Story 5.9). */
   @Test
   void aRequestWithMessagesToThePatientGoesToo() {
-    // Before that, nothing could be emailed.
+    // Only a practice that was checked emails, and only whoever signs alone is known before that.
     practices.checkCompletely(both.one(), "0255501199");
+    helper.asAdministrator(
+        "UPDATE transfers.signing_pack SET someone_else_signs = false WHERE id = '%s'"
+            .formatted(pack));
     closeWithWords();
     emails.sendDue();
     ways.report(
