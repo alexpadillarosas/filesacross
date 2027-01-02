@@ -115,7 +115,7 @@ public class ReleaseNews {
             .filter(newest -> newest.id().equals(link.id()))
             .isPresent()
         ? ReleaseRows.released(connection, link.subject())
-            .filter(released -> true)
+            .filter(released -> !released.sentAt().isBefore(link.madeAt()))
         : Optional.empty();
   }
 }
