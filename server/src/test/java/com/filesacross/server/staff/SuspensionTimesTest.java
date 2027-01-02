@@ -19,6 +19,7 @@ import com.filesacross.server.files.LocalFileStore;
 import com.filesacross.server.testing.AuthenticatorApp;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -73,6 +74,7 @@ class SuspensionTimesTest {
   @Inject Deadlines deadlines;
   @Inject CleanUp cleanUp;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject OpenedRequests requests;
 
   private AuthenticatorApp app;
@@ -706,18 +708,32 @@ class SuspensionTimesTest {
     sendings.runDue();
     assertThat(stateOf(both.other())).isEqualTo("SENT");
     suspended();
-    SentEmails.clear();
-    emails.sendDue();
-    assertThat(SentEmails.all())
-        .singleElement()
-        .satisfies(email -> assertThat(email.to()).isEqualTo(to));
+    assertOneLeavesTo(to, both.other());
     end();
-    clock.forward(Duration.ofMinutes(15));
+    assertOneLeavesTo(address, both.one());
+  }
+
+  /** And the Patient of this practice hears that it was sent. Nobody else gets anything. */
+  private void assertOneLeavesTo(String address, Practice practice) {
     SentEmails.clear();
-    emails.sendDue();
-    assertThat(SentEmails.all())
+    for (var look = 0; look < 2; look++) {
+      clock.forward(PersonEmails.LOOK_AGAIN);
+      emails.sendDue();
+    }
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(people.others())
         .singleElement()
         .satisfies(email -> assertThat(email.to()).isEqualTo(address));
+    assertThat(people.left())
+        .singleElement()
+        .satisfies(email ->
+            assertThat(email.to())
+                .isEqualTo(
+                    helper
+                        .asAdministrator(
+                            "SELECT patient_email FROM transfers.signing_pack WHERE id = '%s'"
+                                .formatted(practice.signingPack()))
+                        .getFirst()));
   }
 
   /** What a practice added to the shared list, and the address that it confirmed, stay for all. */

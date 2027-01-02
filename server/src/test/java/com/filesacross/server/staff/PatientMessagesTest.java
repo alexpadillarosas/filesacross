@@ -74,6 +74,7 @@ class PatientMessagesTest {
   @BeforeEach
   void aPatientWithAnEmailAddress() {
     ways.begin();
+    helper.asAdministrator("TRUNCATE transfers.form_spam_report");
     changeForm("patient_email = '%s', patient_phone = '0491570156'".formatted(PATIENT));
     people.stay();
   }
@@ -108,6 +109,21 @@ class PatientMessagesTest {
                 all.one().signingPack(),
                 email == null ? "NULL" : "'" + email + "'",
                 all.one().id()));
+    behindTheDatabase(
+        """
+        INSERT INTO transfers.signer_check (pack_id, seen, checked_by, checked_at, practice_id)
+        VALUES ('%s', 'An invented licence', '%s', '%s', '%s')\
+        """
+            .formatted(
+                all.one().signingPack(),
+                all.one().practiceAdmin(),
+                clock.instant(),
+                all.one().id()));
+  }
+
+  /** It is complete, but something is missing. No button does this yet. */
+  private void askAgain(Sent which) {
+    move(which, Status.SENT, null);
   }
 
   private void move(Sent which, Status to, ClosedReason why) {
@@ -232,7 +248,7 @@ class PatientMessagesTest {
     reopen(which);
     which = all.sendReopened(which);
     all.move(which, Status.COMPLETE);
-    all.sendAgain(which);
+    askAgain(which);
     leave();
     assertThat(history(which)).filteredOn(one -> one.startsWith("EMAILED SENT")).hasSize(1);
     assertThat(rows(which)).filteredOn(one -> one.startsWith("SENT")).containsExactly("SENT SENT");
@@ -278,8 +294,8 @@ class PatientMessagesTest {
         .satisfies(email -> assertThat(email.text()).contains("have arrived"));
 
     clock.forward(Duration.ofDays(1));
-    var again = all.sendAgain(which);
-    all.move(again, Status.COMPLETE);
+    askAgain(which);
+    all.move(which, Status.COMPLETE);
     assertThat(leave()).isEmpty();
     assertThat(history(which)).containsExactly("EMAILED SENT PATIENT", "EMAILED ARRIVED PATIENT");
   }
@@ -296,7 +312,7 @@ class PatientMessagesTest {
             "EMAILED SENT PATIENT",
             "NOT_EMAILED SENT OVERTAKEN PATIENT",
             "EMAILED ARRIVED PATIENT");
-    all.sendAgain(which);
+    askAgain(which);
     leave();
     assertThat(rows(which)).filteredOn(one -> one.startsWith("SENT")).isEmpty();
   }
@@ -414,6 +430,8 @@ class PatientMessagesTest {
       var other = all.sent();
       if (number <= closed) {
         closeByStaff(other);
+        // The Old Practice hears of it, before the next one is sent.
+        people.sendOthers();
       }
     }
     var last = all.opened();
@@ -487,12 +505,12 @@ class PatientMessagesTest {
   /** The status changes all the same, and the row has no number. */
   @Test
   void whenNobodyKnowsWhoSignedSomebodyPhones() {
+    var which = told();
     changeForm("someone_else_signs = true, signed_at = prepared_at");
-    var which = all.opened();
     refuse(which);
     assertThat(all.statusOf(which)).isEqualTo("REFUSED");
-    assertThat(rows(which)).isEmpty();
-    assertThat(calls(which)).containsExactlyInAnyOrder("SENT", "PROBLEM");
+    assertThat(rows(which)).containsExactly("SENT SENT");
+    assertThat(calls(which)).containsExactly("PROBLEM");
     assertThat(shown(which)).containsExactly("PROBLEM");
     assertThat(all.page(which).getString("waiting.calls[0].phone")).isNull();
   }
@@ -525,7 +543,7 @@ class PatientMessagesTest {
       assertThat(
               seen.of(all.one())
                   .getBoolean(
-                      "tasks.find { it.id == 'request-%s' }.stillToSign"
+                      "tasks.find { it.id == 'patient-%s' }.stillToSign"
                           .formatted(which.request())))
           .isTrue();
     } else {
@@ -559,6 +577,10 @@ class PatientMessagesTest {
     assertThat(calls(which)).containsExactly("PROBLEM");
     var isThere =
         "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
+    // The database trusts only its own clock for how long ago it was closed.
+    behindTheDatabase(
+        "UPDATE transfers.request SET closed_at = now() - interval '7 days' WHERE id = '%s'"
+            .formatted(which.request()));
     clock.forward(Duration.ofDays(29));
     all.cleanUp();
     assertThat(all.ask(isThere)).isEqualTo("1");
@@ -581,7 +603,7 @@ class PatientMessagesTest {
     clock.forward(Duration.ofSeconds(1));
     all.move(which, Status.COMPLETE);
     assertThat(shown(which)).containsExactly("ARRIVED");
-    which = all.sendAgain(which);
+    askAgain(which);
     assertThat(shown(which)).containsExactly("SENT", "ARRIVED");
     clock.forward(Duration.ofSeconds(1));
     closeByStaff(which);
@@ -673,7 +695,7 @@ class PatientMessagesTest {
   void anOldOneThatCameBackIsNoCall(PatientMessage message, EmailReports.Kind kind) {
     var which = after(message);
     if (message == PatientMessage.ARRIVED) {
-      which = all.sendAgain(which);
+      askAgain(which);
     }
     move(which, Status.CLOSED, ClosedReason.WITHDRAWN);
     leave();
@@ -766,7 +788,7 @@ class PatientMessagesTest {
     var which = told();
     changeForm("patient_email = NULL");
     all.move(which, Status.COMPLETE);
-    which = all.sendAgain(which);
+    askAgain(which);
     assertThat(calls(which)).containsExactly("ARRIVED");
     report(which, PatientMessage.SENT, EmailReports.Kind.RETURNED);
     assertThat(calls(which)).containsExactly("ARRIVED");
@@ -846,8 +868,8 @@ class PatientMessagesTest {
     refuse(which);
     which = all.sendAgain(which);
     all.move(which, Status.COMPLETE);
-    which = all.sendAgain(which);
-    all.openAgain(which);
+    askAgain(which);
+    all.move(which, Status.OPENED);
     clock.forward(Duration.ofDays(2));
     refuse(which);
     assertThat(calls(which)).containsExactly("SENT", "PROBLEM", "ARRIVED");
@@ -1007,6 +1029,10 @@ class PatientMessagesTest {
       assertThat(calls(which)).isEqualTo(hasEmail ? List.of() : List.of("SENT"));
 
       var address = why == NotThere.REMOVED ? "third@middle.example" : which.address();
+      if (why != NotThere.REMOVED) {
+        // Without this, nobody can send it there again.
+        ways.confirm(all.two(), which.entry(), address);
+      }
       which = all.sendAgain(ways.sentTo(which, address));
       assertThat(leave()).hasSize(hasEmail ? 1 : 0);
       assertThat(shown(which)).isEqualTo(hasEmail ? List.of() : List.of("SENT"));
@@ -1329,24 +1355,26 @@ class PatientMessagesTest {
     var which = all.ready();
     var changes = 0;
     for (var change : StatusTable.ALL) {
-      if (change.from() == null) {
+      if (change.from() == null || change.from() == Status.CLOSED) {
+        // Nobody hears of it. ReopenRequestTest has the real ways to open one again.
+        assertThat(dueBy(change.to(), null)).isNull();
         continue;
       }
-      // For a Request that is closed, the reasons are those that it was closed for.
-      var wasClosed = change.from() == Status.CLOSED;
       for (var reason :
           change.reasons().isEmpty()
               ? Collections.<ClosedReason>singletonList(null)
               : List.copyOf(change.reasons())) {
         helper.asAdministrator("DELETE FROM core.email WHERE template <> 'REQUEST'");
         helper.asAdministrator("TRUNCATE core.history, transfers.patient_call");
-        clock.forward(Duration.ofDays(2));
         behindTheDatabase(
-            "UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s'"
-                .formatted(
-                    change.from(), wasClosed ? "'" + reason + "'" : "NULL", which.request()));
-        move(which, change.to(), wasClosed ? null : reason);
-        var due = dueBy(change.to(), wasClosed ? null : reason);
+            """
+            UPDATE transfers.request r SET status = '%s', closed_reason = NULL, closed_at = NULL,
+              delete_at = NULL, sent_to = a.address, sent_mark = a.mark
+            FROM transfers.directory_address a WHERE a.entry_id = r.entry_id AND r.id = '%s'\
+            """
+                .formatted(change.from(), which.request()));
+        move(which, change.to(), reason);
+        var due = dueBy(change.to(), reason);
         var as = change.from() + " to " + change.to() + " " + reason;
         assertThat(history(which))
             .as(as)
