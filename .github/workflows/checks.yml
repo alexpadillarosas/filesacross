@@ -117,6 +117,10 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          # As above: these build the whole package, and the quicker jobs need less.
+          cache-dependency-path: |
+            **/pom.xml
+            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -150,6 +154,9 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          cache-dependency-path: |
+            **/pom.xml
+            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -208,6 +215,9 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          cache-dependency-path: |
+            **/pom.xml
+            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -258,6 +268,9 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          cache-dependency-path: |
+            **/pom.xml
+            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -279,6 +292,9 @@ jobs:
           distribution: corretto
           java-version: '25'
           cache: maven
+          cache-dependency-path: |
+            **/pom.xml
+            .node-version
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version

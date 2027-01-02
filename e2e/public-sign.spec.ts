@@ -28,9 +28,11 @@ const SIGN = '**/api/visitor/public-pages/*/signature';
 const search = (page: Page) => page.getByRole('combobox', { name: 'Name of the old practice' });
 const code = (page: Page) => field(page, '6-digit code');
 
+const CLINICS = ['Signing', 'Changing', 'Repeating'] as const;
+
 /** A practice with its page, and one Old Practice that everybody can find. */
-function newClinic(label: string, which: 'Signing' | 'Changing') {
-  const place = Object.keys(INVENTED).indexOf(label) + (which === 'Signing' ? 0 : 6);
+function newClinic(label: string, which: (typeof CLINICS)[number]) {
+  const place = Object.keys(INVENTED).indexOf(label) + CLINICS.indexOf(which) * 6;
   const practice = newPractice(`${which} ${label} Clinic`);
   const admin = newPerson(practice, `${which} Wattle ${label}`, 'PRACTICE_ADMIN');
   checkCompletely(practice, admin);
@@ -57,7 +59,34 @@ async function fillIn(page: Page, name: string, email: string, old: string) {
   await button(page, 'Next').press('Enter');
 }
 
-const codeFor = async (email: string) => secret(await inEmailTo(email, /^Your code is (\d{6})$/m));
+/** The email shows it in two halves, and both ways are secret. */
+async function codeFor(email: string) {
+  const shown = secret(await inEmailTo(email, /^Your code is (\d{3} \d{3})$/m));
+  return secret(shown.replace(' ', ''));
+}
+
+/** From the whole form to the question whose it is. */
+async function confirm(page: Page, email: string) {
+  await button(page, 'Next').press('Enter');
+  await expectHeading(page, ADDRESS);
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await button(page, 'Send me a code').press('Enter');
+  await expectHeading(page, CODE);
+  await code(page).fill(await codeFor(email));
+  await code(page).press('Enter');
+  await expectHeading(page, QUESTION);
+}
+
+/** The server signs it, and the browser never hears that. */
+async function loseTheAnswer(page: Page) {
+  await page.route(SIGN, async (route) => {
+    expect((await route.fetch()).status()).toBe(204);
+    await route.abort();
+  });
+  await button(page, 'Sign').press('Enter');
+  await expect(page.getByText(/^We don't know whether it arrived\./)).toBeFocused();
+  await page.unroute(SIGN);
+}
 
 const packsOf = (practice: string) =>
   fromDatabase(`SELECT count(*) FROM transfers.signing_pack WHERE practice_id = '${practice}'`);
@@ -217,25 +246,15 @@ for (const mode of MODES) {
     await button(page, 'Next').press('Enter');
     await expectHeading(page, WHOLE);
 
-    const confirm = async (email: string) => {
-      await button(page, 'Next').press('Enter');
-      await expectHeading(page, ADDRESS);
-      await expect(page.getByText(email, { exact: true })).toBeVisible();
-      await button(page, 'Send me a code').press('Enter');
-      await expectHeading(page, CODE);
-      await code(page).fill(await codeFor(email));
-      await code(page).press('Enter');
-      await expectHeading(page, QUESTION);
-    };
     await test.step('the code for one address is none for another one', async () => {
-      await confirm(first);
+      await confirm(page, first);
       await button(page, "No, something isn't right").press('Enter');
       await expectHeading(page, WHOLE);
       await button(page, 'Correct: Contact details').press('Enter');
       await field(page, 'Your email address').fill(second);
       await button(page, 'Save and go to the whole form').press('Enter');
       await expectHeading(page, WHOLE);
-      await confirm(second);
+      await confirm(page, second);
       await button(page, YES).press('Enter');
       await expectHeading(page, SIGNATURE);
     });
@@ -243,20 +262,59 @@ for (const mode of MODES) {
     await test.step('a lost answer is said, and the next press signs nothing twice', async () => {
       await draw(page);
       await expect(page.getByRole('img', { name: 'There is a drawing in the box' })).toBeVisible();
-      await page.route(SIGN, async (route) => {
-        expect((await route.fetch()).status()).toBe(204);
-        await route.abort();
-      });
-      await button(page, 'Sign').press('Enter');
-      await expect(page.getByText(/^We don't know whether it arrived\./)).toBeFocused();
+      await loseTheAnswer(page);
       await expectAccessible(page);
       await expectUsableWhenNarrow(page);
       expect(packsOf(practice.id)).toBe('1');
-      await page.unroute(SIGN);
       await button(page, 'Sign').press('Enter');
       await expectHeading(page, `Thank you. ${practice.name} will check your details.`);
       expect(packsOf(practice.id)).toBe('1');
     });
+    expect(mistakes).toEqual([]);
+    await context.close();
+  });
+
+  /** LOST, and then something else is corrected: the form that was signed first counts, and that is said. */
+  test(`what is corrected after the signature is not in it in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(240_000);
+    const label = `${project.name} ${mode}`;
+    const { practice, old, link: start } = newClinic(label, 'Repeating');
+    const tail = `${project.name}${mode}`;
+    const email = secret(`yarrow.${tail}@patient.example`);
+    const { context, page, mistakes } = await open(browser, mode);
+    page.on('dialog', (dialog) => void dialog.accept());
+    await page.goto(start);
+    await fillIn(page, secret(`Invented Yarrow${tail}`), email, old);
+    await button(page, 'Next').press('Enter');
+    await expectHeading(page, WHOLE);
+    await confirm(page, email);
+    await button(page, YES).press('Enter');
+    await expectHeading(page, SIGNATURE);
+    await draw(page);
+    await loseTheAnswer(page);
+
+    await button(page, 'Go back to the form').press('Enter');
+    await expectHeading(page, WHOLE);
+    await button(page, 'Correct: Your details').press('Enter');
+    await field(page, 'Your full name').fill(secret(`Invented Later${tail}`));
+    await button(page, 'Save and go to the whole form').press('Enter');
+    await expectHeading(page, WHOLE);
+    await button(page, 'Next').press('Enter');
+    await expect(page.getByText('You have confirmed this address.')).toBeVisible();
+    await button(page, 'Next').press('Enter');
+    await button(page, YES).press('Enter');
+    await expectHeading(page, SIGNATURE);
+    await draw(page);
+    await button(page, 'Sign').press('Enter');
+    await expectScreen(
+      page,
+      `${practice.name} already has your form, as you signed it first.`,
+      mode,
+    );
+    await expectUsableWhenNarrow(page);
+    expect(packsOf(practice.id)).toBe('1');
     expect(mistakes).toEqual([]);
     await context.close();
   });
