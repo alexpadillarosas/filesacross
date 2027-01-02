@@ -2,6 +2,7 @@ package com.filesacross.core.email;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -22,12 +23,13 @@ public interface ModuleEmails {
   /**
    * An email of this module.
    *
+   * @param id its own
    * @param template its kind
    * @param subject what it is about
    * @param grant that its link or its code belongs to, or null when it has neither
    * @param code that it brings, or null
    */
-  record Sent(Template template, UUID subject, UUID grant, UUID code) {}
+  record Sent(UUID id, Template template, UUID subject, UUID grant, UUID code) {}
 
   /** Whether the module adds emails of this kind. At most one module does. */
   boolean isFor(Template template);
@@ -51,6 +53,15 @@ public interface ModuleEmails {
    * @param recipient the address that it would go to
    */
   Validity validity(Connection connection, Sent email, String recipient) throws SQLException;
+
+  /**
+   * What it must say by now, or nothing when its words are still right. Only for one that can wait
+   * until they aren't. Asked after {@link #validity}, in the same transaction. It has no link and
+   * no code.
+   */
+  default Optional<Letter> wordsNow(Connection connection, Sent email) throws SQLException {
+    return Optional.empty();
+  }
 
   /**
    * It has never left, and nothing tries it again. In the transaction that ends it, while its row

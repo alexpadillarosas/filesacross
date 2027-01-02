@@ -284,6 +284,13 @@ class ReferenceTest {
   private static final String HOLD_ENDED = "HELD FOR TWO DAYS, AND WORKS AGAIN";
   private static final String TRIED_BY_LINK = "WRONG CODES BY LINK";
   private static final String TWENTY = "TWENTY WRONG CODES BY LINK, NOT LOCKED YET";
+
+  /** The time of the link is over, and what was sent before is being checked. */
+  private static final String FINISHING =
+      "UPDATE core.access_grant SET expires_at = made_at + interval '1 minute'"
+          + " WHERE purpose = 'UPLOAD'; UPDATE transfers.request SET status = 'BEING_CHECKED'"
+          + " WHERE status = 'SENT'";
+
   private static final String STATUS = "STATUS ";
   private static final String SUSPENDED = "SUSPENDED BY THE SUPER ADMIN";
   private static final String SUSPENSION_ENDED = "SUSPENDED FOR TEN DAYS, AND WORKS AGAIN";
@@ -302,6 +309,7 @@ class ReferenceTest {
                 + " WHERE purpose = 'UPLOAD'",
             "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED'"
                 + " WHERE purpose = 'UPLOAD'",
+            FINISHING,
             ANOTHER_ADDRESS,
             HELD,
             HOLD_ENDED,
@@ -969,6 +977,7 @@ class ReferenceTest {
         kind.equals("OPEN")
             || kind.equals(TRIED_BY_LINK)
             || kind.equals(SUSPENSION_ENDED)
+            || kind.equals(FINISHING)
             || kind.equals(HOLD_ENDED)
             || kind.contains("unlocked_at")
             || Stream.of(Status.SENT, Status.OPENED, Status.CANNOT_UPLOAD, Status.BEING_CHECKED)

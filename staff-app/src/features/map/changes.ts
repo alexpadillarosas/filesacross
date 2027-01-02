@@ -8,7 +8,8 @@ const isSame = (one: OpenRequest, other: OpenRequest) =>
   one.status === other.status &&
   one.aboutToLeave === other.aboutToLeave &&
   one.locked === other.locked &&
-  one.onHold === other.onHold;
+  one.onHold === other.onHold &&
+  one.needsAction === other.needsAction;
 
 /** One in words, and several as a number. A corrected name is nothing that happened. */
 export function whatChanged(before: OpenRequest[], after: OpenRequest[]): Change | undefined {

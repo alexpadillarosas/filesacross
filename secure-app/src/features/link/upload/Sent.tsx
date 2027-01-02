@@ -26,13 +26,16 @@ interface SentProps {
   sent: NonNullable<UploadedFiles['sent']>;
   answerBy: UploadedFiles['answerBy'];
   limits: UploadedFiles['limits'];
+  /** Whether nothing can take the place of a refused file any more. */
+  isTimeOver: boolean;
   view: UploadView;
   store: UploadStore;
   people: People;
 }
 
 /** What was sent. It doesn't say that the other practice has it, because the checks still go on. */
-export function Sent({ sent, answerBy, limits, view, store, people }: SentProps) {
+export function Sent(props: SentProps) {
+  const { sent, answerBy, limits, isTimeOver, view, store, people } = props;
   const { t } = useTranslation();
   const { practice } = people;
   const { files, notSent } = view;
@@ -108,8 +111,10 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
           notAccepted.length === 0
             ? undefined
             : files.length === 0
-              ? t('upload.returned.ALL_REFUSED')
-              : t('upload.asked.text', { count: notAccepted.length })
+              ? t(isTimeOver ? 'upload.asked.noneOver' : 'upload.returned.ALL_REFUSED', practice)
+              : t(isTimeOver ? 'upload.asked.textOver' : 'upload.asked.text', {
+                  count: notAccepted.length,
+                })
         }
       />
       <Notice
@@ -141,11 +146,13 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
               }}
             />
           )}
-          <TextButton
-            label={t('upload.asked.replace')}
-            busy={view.answering}
-            onClick={store.takeBack}
-          />
+          {!isTimeOver && (
+            <TextButton
+              label={t('upload.asked.replace')}
+              busy={view.answering}
+              onClick={store.takeBack}
+            />
+          )}
         </div>
       )}
       <Notice
@@ -172,7 +179,11 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
         </>
       )}
       {isWaiting && files.length > 0 && answerBy && (
-        <p>{t('upload.asked.until', { time: momentOf(answerBy) })}</p>
+        <p>
+          {t(isTimeOver ? 'upload.asked.untilOver' : 'upload.asked.until', {
+            time: momentOf(answerBy),
+          })}
+        </p>
       )}
       <ConfirmProblems view={view} />
       {leaving && (
@@ -180,10 +191,14 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
           files={leaving.filter(({ why }) => why !== 'NOT_THEIRS')}
           isSent
           practice={practice}
-          onReplace={() => {
-            setLeaving(undefined);
-            store.takeBack();
-          }}
+          onReplace={
+            isTimeOver
+              ? undefined
+              : () => {
+                  setLeaving(undefined);
+                  store.takeBack();
+                }
+          }
           onLeaveOut={() => {
             setLeaving(undefined);
             store.sendOthers(leaving.map(({ id }) => id));
@@ -260,7 +275,9 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
               <p data-whose tabIndex={-1} className="rounded-xl bg-needbg px-3 py-2 text-need">
                 {reasonOf(t, file)}
               </p>
-              {file.why !== 'NOT_THEIRS' && <p>{helpFor(t, file, limits.endings, people)}</p>}
+              {!isTimeOver && file.why !== 'NOT_THEIRS' && (
+                <p>{helpFor(t, file, limits.endings, people)}</p>
+              )}
             </li>
           ))}
         </ul>
@@ -293,6 +310,7 @@ export function Sent({ sent, answerBy, limits, view, store, people }: SentProps)
         <CancelSending
           practice={practice}
           hours={limits.unsentHours}
+          isTimeOver={isTimeOver}
           onCancel={() => {
             setCancelling(undefined);
             store.cancel(cancelling);

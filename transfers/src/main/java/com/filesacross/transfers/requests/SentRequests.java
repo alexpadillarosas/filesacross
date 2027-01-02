@@ -334,7 +334,7 @@ public class SentRequests {
         held.practice().name(),
         held.practice().phone(),
         AnswerRows.current(connection, held.request()).orElse(null),
-        AnswerKind.possibleAt(RequestRows.statusOf(connection, held.request())),
+        RequestAnswers.possible(connection, held),
         reminders.choice(connection, held.request()).orElse(null),
         RequestEmails.isUsbRefused(connection),
         isShown && facts.who() != null

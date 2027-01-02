@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
 
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.OpenedRequests;
@@ -19,6 +20,7 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.transfers.requests.LinkDeadlines;
 import com.filesacross.transfers.requests.Reminders;
 import com.filesacross.transfers.requests.Status;
 import io.restassured.path.json.JsonPath;
@@ -60,6 +62,7 @@ class ChosenReminderTest {
   @Inject OpenedRequests requests;
   @Inject RemindedRequests all;
   @Inject Reminders reminders;
+  @Inject LinkDeadlines deadlines;
   @Inject EmailWorker emails;
 
   @BeforeEach
@@ -254,15 +257,25 @@ class ChosenReminderTest {
     return days("REMINDER_NEVER_LEFT JOB", null, "2027-02-19");
   }
 
-  /** The job finds it in the morning too, before any clean-up. */
-  @Test
-  void theJobNeverSaysThatItRanOut() {
+  /**
+   * The job finds it in the morning too, before any clean-up. By then the time of the link is over,
+   * so the same clean-up closes the Request, before or after it looks at the day.
+   */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void theJobNeverSaysThatItRanOut(boolean isClosedFirst) {
     var which = all.opened();
     all.endLinkAt(which, "2027-01-11T12:00");
     chosen(which, "8/1/2027");
     assertThat(all.daysOfReminders("2027-01-09", "2027-01-12")).isEmpty();
     assertThat(all.historyOf(which)).containsExactly(days(CHOSEN, null, "2027-01-08"));
+    if (isClosedFirst) {
+      deadlines.run(
+          PracticeScope.of(which.practice().id()), clock.instant().plus(Duration.ofMinutes(1)));
+      assertThat(all.statusOf(which)).isEqualTo("CLOSED EXPIRED");
+    }
     all.cleanUp();
+    assertThat(all.statusOf(which)).isEqualTo("CLOSED EXPIRED");
     assertThat(all.historyOf(which))
         .hasSize(2)
         .endsWith(days("REMINDER_NEVER_LEFT JOB", null, "2027-01-08"));

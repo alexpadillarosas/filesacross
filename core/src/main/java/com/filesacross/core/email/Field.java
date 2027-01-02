@@ -8,9 +8,14 @@ public enum Field {
   ROLE(Audience.PEOPLE_OF_A_PRACTICE),
   /** The last checked one, or the one that the Super Admin gave it (AD-9). */
   PRACTICE_NAME(
-      Audience.PEOPLE_OF_A_PRACTICE, Audience.SUPER_ADMIN, Audience.OUTSIDER, Audience.SIGNER),
+      Audience.PEOPLE_OF_A_PRACTICE,
+      Audience.SUPER_ADMIN,
+      Audience.OUTSIDER,
+      Audience.SIGNER,
+      Audience.PAGE_VISITOR,
+      Audience.PRIVATE_PERSON),
   /** Of the practice, the last checked one, and never a newer one. */
-  PHONE(Audience.OUTSIDER, Audience.SIGNER),
+  PHONE(Audience.OUTSIDER, Audience.SIGNER, Audience.PAGE_VISITOR, Audience.PRIVATE_PERSON),
   /** Of the other business itself, as it stands in the shared list. */
   BUSINESS_NAME(Audience.OUTSIDER),
   /** Whether it is urgent, in words of ours, or empty. */
@@ -28,11 +33,19 @@ public enum Field {
   /** How long the link works, when that is a day or so. */
   HOURS(Audience.PEOPLE_OF_A_PRACTICE),
   /** How long the code works. */
-  MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
+  MINUTES(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** The ID of a stored file. */
   FILE(Audience.SUPER_ADMIN),
   /** How many files wait too long and for what, in sentences of ours. */
   LATE_FILES(Audience.SUPER_ADMIN),
+  /** When something happened, to the minute, with the name of the time zone. */
+  SENT_AT(Audience.OUTSIDER),
+  /** How many files somebody sent. Only the number. */
+  NUMBER_OF_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /** When the practice confirmed something, in the same way. */
+  CONFIRMED_AT(Audience.REPLY_INBOX, Audience.OUTSIDER),
+  /** That others were blocked because of a virus and are deleted too, when there are any. */
+  BLOCKED_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
@@ -42,9 +55,11 @@ public enum Field {
   /** As above, but it is nowhere at all while the email waits: it is made again from its grant. */
   UPLOAD_LINK(Audience.OUTSIDER),
   /** Like a link: whoever has it can use it. */
-  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER),
+  CODE(Audience.PEOPLE_OF_A_PRACTICE, Audience.OUTSIDER, Audience.PAGE_VISITOR),
   /** Never stored readable, as {@link #LINK}. */
-  FORM_LINK(Audience.SIGNER);
+  FORM_LINK(Audience.SIGNER),
+  /** That it is about a request, or about one of several, in words of ours. Never which one. */
+  WHICH(Audience.PRIVATE_PERSON);
 
   private final Set<Audience> readers;
 
@@ -64,12 +79,12 @@ public enum Field {
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */
   boolean isNeededOnce() {
-    return isSecret() || this == SO_FAR;
+    return isSecret() || this == SO_FAR || this == BLOCKED_FILES || this == WHICH;
   }
 
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
-    return this == URGENT || this == USB;
+    return this == URGENT || this == USB || this == BLOCKED_FILES;
   }
 
   public boolean isFor(Audience audience) {
