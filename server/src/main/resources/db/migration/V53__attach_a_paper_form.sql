@@ -161,6 +161,8 @@ CREATE FUNCTION transfers.check_paper_form() RETURNS trigger
     END IF;
     RETURN NEW;
   END $$;
+CREATE TRIGGER check_paper_form AFTER INSERT ON transfers.paper_form
+  FOR EACH ROW EXECUTE FUNCTION transfers.check_paper_form();
 
 -- As in V23, and never for a Request that has a form on paper.
 CREATE OR REPLACE FUNCTION transfers.check_signed_recipient() RETURNS trigger
@@ -170,7 +172,7 @@ CREATE OR REPLACE FUNCTION transfers.check_signed_recipient() RETURNS trigger
         SELECT FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
         WHERE (r.pack_id, r.entry_id) = (NEW.pack_id, NEW.entry_id)
           AND r.status IN ('WAITING_FOR_SIGNATURE', 'NEW_FROM_WEBSITE') AND p.signed_at IS NOT NULL
-          AND NOT EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id)) THEN
+          ) THEN
       RAISE EXCEPTION 'Only a signature names an Old Practice'
         USING ERRCODE = 'check_violation', CONSTRAINT = 'signed_recipient_at_signature';
     END IF;
