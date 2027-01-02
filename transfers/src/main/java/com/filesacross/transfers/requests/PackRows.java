@@ -71,7 +71,7 @@ final class PackRows {
                 + DETAILS
                 + """
                 , p.version, prepared_at, p.signed_at IS NOT NULL, f.signed_at, f.method,
-                  f.device, f.helper_name, p.frozen_at IS NOT NULL
+                  f.device, f.helper_name, p.signed_at IS NOT NULL
                 FROM transfers.signing_pack p LEFT JOIN transfers.signed_form f ON f.pack_id = p.id
                 WHERE p.id = ?\
                 """)) {
