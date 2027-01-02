@@ -384,6 +384,28 @@ public enum Action implements Gate.Rule {
   SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
   /** That the practice has the form. It waits for the end of a suspension. */
   SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN),
+  /**
+   * That all received files belong to the right person. Then every copy is deleted for good. As
+   * with downloading, never the Super Admin, in no mode.
+   */
+  CONFIRM_FILES(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * Received files that nobody confirmed in time, and the warnings before. Not while the practice
+   * is suspended, because then nobody of it can do anything about it, and the time stands still.
+   */
+  END_UNCONFIRMED_RECORDS(Who.WORKER, Work.OPEN),
+  /** These warnings, and the receipts after a confirmation. They wait as the one above. */
+  EMAIL_ABOUT_RECORDS(Who.WORKER, Work.OPEN),
+  /** Puts off a call about something open, for everybody of the practice. It sends nothing. */
+  CHOOSE_CALL_AGAIN(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /** That somebody told a private person on the phone what no email could. */
+  END_CALL_TO_PERSON(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  /**
+   * For a request that is complete already. It goes to the other business again, as new work does,
+   * so it can be stopped without stopping what is open. From every other status it is {@link
+   * #SEND_REQUEST_AGAIN}.
+   */
+  ASK_FOR_FILES_AFTER_COMPLETE(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** What somebody signs on paper, for one recipient. It names the practice, as the screen does. */
   PRINT_FORM(Who.PERSON_OF_PRACTICE, Work.SHOWN_TO_VISITORS),
   /** The scan of it, and to say that it is the right one. */

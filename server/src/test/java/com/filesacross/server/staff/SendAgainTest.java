@@ -776,7 +776,9 @@ class SendAgainTest {
       assertThat(page.getString("sending.address")).isNull();
       assertRefused(sendAgain(side, address), 409, "request-not-ready");
       // Neither whose email it was, nor how it came back.
-      assertThat(page.prettify()).doesNotContain(three.practice().name(), kind.name());
+      assertThat(page.getList("waiting.reasons.reason")).containsExactly("EMAIL_RETURNED");
+      assertThat(page.prettify().replace("EMAIL_RETURNED", ""))
+          .doesNotContain(three.practice().name(), kind.name());
       var entry = get(side, "directory/entries/" + ENTRY);
       // The address stands only in the call of the practice itself.
       assertThat(entry.jsonPath().getString("oldPractice.email")).isNull();

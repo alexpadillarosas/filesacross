@@ -156,7 +156,9 @@ describe('the files', () => {
     expect(text()).toContain(
       "You need to check every file yourself. Our hints are only a help, and they can be wrong. A match doesn't prove that every page is Quokka Inventedson's. You're responsible for opening each file and checking the name and date of birth before adding it to their record.",
     );
-    const rows = [...document.querySelectorAll('li')].filter((one) => one.querySelector('bdi'));
+    const rows = [...document.querySelectorAll('li')].filter((one) =>
+      one.querySelector('bdi.font-semibold'),
+    );
     expect(rows.map((one) => one.querySelector('bdi')?.textContent)).toEqual([
       'Inventedson record.pdf',
       'Quokka scan.jpg',

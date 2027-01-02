@@ -11,6 +11,7 @@ import { forgetNotes } from './features/requests/keptNote';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { PRIMEREACT } from './shared/primereact';
+import { waiting } from './testing/inventedRequests';
 
 /** Notes on a Request (Story 5.5). */
 
@@ -56,12 +57,20 @@ const request =
       ...{ id: 'one', pack: 'pack', packVersion: 1, reference: '7KQ-4TX', status: 'CLOSED' },
       ...{ since: '2026-12-20T13:30:00Z', days: 4, patient: 'Zoë Invented', answers: [] },
       ...{ dateOfBirth: '1961-04-03', someoneElseSigns: false, canCheckPatient: false },
-      ...{ notBelieved: false, missing: [], history: [], moreHistory: false },
+      ...{ notBelieved: false, missing: [], history: [], moreHistory: false, waiting },
       oldPractice: {
         ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
         ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
       },
-      ...{ notes, moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [] },
+      ...{
+        notes,
+        moreNotes: false,
+        refusedToo: [],
+        perhapsWrong: [],
+        rounds: [],
+        ended: [],
+        askedFiles: [],
+      },
       ...more,
     });
 const saved: Answer = () => new Response(null, { status: 204 });

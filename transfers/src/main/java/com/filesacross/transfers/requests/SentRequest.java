@@ -1,6 +1,7 @@
 package com.filesacross.transfers.requests;
 
 import com.filesacross.core.files.FileKind;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -35,10 +36,24 @@ public record SentRequest(
    * @param patient with a phone number as people write it
    * @param who signed, also with such a number
    * @param form null when it can't be read now, or is on paper
+   * @param asked what is still missing, or null when it is only asked for the Record
    * @param paper null unless it was signed on paper
    */
   public record Shown(
-      String software, PatientDetails patient, WhoSigns who, Form form, Paper paper) {}
+      String software, PatientDetails patient, WhoSigns who, Form form, Asked asked, Paper paper) {}
+
+  /**
+   * What somebody of the practice wrote. It can name the Patient, so it is nowhere but on the page
+   * after a code. It never says who wrote it, or what came before.
+   */
+  public record Asked(String message, Instant at) {
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked at " + at;
+    }
+  }
 
   /**
    * @param oldPractice whose copy it is, by the name that was signed

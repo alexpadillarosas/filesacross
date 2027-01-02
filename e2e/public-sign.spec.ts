@@ -302,8 +302,8 @@ for (const mode of MODES) {
     await button(page, 'Save and go to the whole form').press('Enter');
     await expectHeading(page, WHOLE);
     await button(page, 'Next').press('Enter');
-    await expect(page.getByText('You have confirmed this address.')).toBeVisible();
-    await button(page, 'Next').press('Enter');
+    // The address is confirmed, so nobody is asked for it again.
+    await expectHeading(page, QUESTION);
     await button(page, YES).press('Enter');
     await expectHeading(page, SIGNATURE);
     await draw(page);

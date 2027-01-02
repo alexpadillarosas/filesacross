@@ -272,7 +272,7 @@ CREATE OR REPLACE FUNCTION transfers.may_be_forgotten(about uuid) RETURNS boolea
 DROP POLICY disposal_only_unsigned ON transfers.signing_pack;
 CREATE POLICY disposal_only_unsigned ON transfers.signing_pack AS RESTRICTIVE FOR DELETE
   TO filesacross_disposal USING (frozen_at IS NULL);
--- The list of V40, and the three that a Request can have before anybody signs it.
+-- The list of V51, and the three that a Request can have before anybody signs it.
 DROP POLICY disposal_only_unsigned ON core.history;
 CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
   TO filesacross_disposal
@@ -283,6 +283,7 @@ CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
       'PRIVATE_PERSON_CHECK_WITHDRAWN', 'PRIVATE_PERSON_CHECK_ENDED',
       'PRIVATE_PERSON_NOT_BELIEVED', 'NOTE_DELETED', 'RECIPIENT_MERGED',
       'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
+      'CALL_AGAIN_CHOSEN', 'PERSON_TOLD',
       'FORM_PRINTED', 'PAPER_FORM_ATTACHED', 'PAPER_FORM_OPENED')
     AND transfers.may_be_forgotten(subject_id));
 

@@ -14,6 +14,7 @@ import com.filesacross.core.files.FilePurpose;
 import com.filesacross.core.files.FileVault;
 import com.filesacross.core.files.FileVault.NewFile;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.Detail;
 import com.filesacross.core.history.History;
 import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.identity.Identities;
@@ -24,6 +25,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
@@ -151,22 +153,8 @@ public class Receipts implements ModuleEmails {
       NewFile file,
       boolean isComplete)
       throws SQLException {
-    if (!files.keep(connection, file)) {
+    if (!keep(connection, request, delivery, "SENDING", file, clock.instant())) {
       return false;
-    }
-    var now = clock.instant();
-    try (var change =
-        connection.prepareStatement(
-            """
-            INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at)
-            VALUES (?, ?, ?, 'SENDING', ?, ?)\
-            """)) {
-      change.setObject(1, Ids.next(now));
-      change.setObject(2, request);
-      change.setObject(3, delivery);
-      change.setObject(4, file.id());
-      change.setObject(5, now.atOffset(ZoneOffset.UTC));
-      change.executeUpdate();
     }
     var practice = Identities.standing(connection).lastChecked().identity();
     outbox.addFromPractice(
@@ -177,7 +165,37 @@ public class Receipts implements ModuleEmails {
         new Outbox.FromPractice(
             new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
             null),
-        now.plus(LONGEST_WAIT));
+        clock.instant().plus(LONGEST_WAIT));
+    return true;
+  }
+
+  /**
+   * Of each kind, a Delivery has one.
+   *
+   * @param kind as the database names it
+   * @param at when that happened of which it is the receipt
+   * @return as {@link #give}
+   */
+  boolean keep(
+      Connection connection, UUID request, UUID delivery, String kind, NewFile file, Instant at)
+      throws SQLException {
+    if (!files.keep(connection, file)) {
+      return false;
+    }
+    try (var change =
+        connection.prepareStatement(
+            """
+            INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at)
+            VALUES (?, ?, ?, ?, ?, ?)\
+            """)) {
+      change.setObject(1, Ids.next(at));
+      change.setObject(2, request);
+      change.setObject(3, delivery);
+      change.setString(4, kind);
+      change.setObject(5, file.id());
+      change.setObject(6, at.atOffset(ZoneOffset.UTC));
+      change.executeUpdate();
+    }
     return true;
   }
 
@@ -214,7 +232,7 @@ public class Receipts implements ModuleEmails {
 
   @Override
   public void neverLeft(Connection connection, Sent email) throws SQLException {
-    recordNotDelivered(connection, email);
+    recordNotDelivered(connection, email, ReceiptKind.SENDING);
   }
 
   /** It stops no address, as every email but the one with the Request itself. */
@@ -223,14 +241,22 @@ public class Receipts implements ModuleEmails {
       Connection connection, Sent email, EmailReports.Kind before, EmailReports.Kind kind)
       throws SQLException {
     if (EndNotices.isNotDelivered(kind) && !EndNotices.isNotDelivered(before)) {
-      recordNotDelivered(connection, email);
+      recordNotDelivered(connection, email, ReceiptKind.SENDING);
     }
   }
 
-  private void recordNotDelivered(Connection connection, Sent email) throws SQLException {
+  /** An entry without a kind is about the first one, because at first there was no other. */
+  void recordNotDelivered(Connection connection, Sent email, ReceiptKind kind) throws SQLException {
     var request = DeliveryRows.requestOf(connection, email.subject());
     if (request.isPresent()) {
-      history.record(connection, HistoryEvent.RECEIPT_NOT_DELIVERED, Actor.JOB, request.get());
+      history.record(
+          connection,
+          HistoryEvent.RECEIPT_NOT_DELIVERED,
+          Actor.JOB,
+          request.get(),
+          kind == ReceiptKind.SENDING
+              ? new Detail[0]
+              : new Detail[] {Detail.of(Detail.Name.CHOICE, kind)});
     }
   }
 }

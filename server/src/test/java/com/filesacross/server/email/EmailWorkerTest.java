@@ -502,7 +502,9 @@ class EmailWorkerTest {
           ADDRESS_REPLACED,
           CHECK_DELAYED_FOR_PRACTICE,
           RECORD_ARRIVED,
-          PAGE_CODE ->
+          PAGE_CODE,
+          DELIVERY_RECEIPT_COPY,
+          FILES_DELETED_SOON ->
           columns.put("about_id", "gen_random_uuid()");
       case REQUEST, REQUEST_REMINDER, FORM_TO_SIGN -> {
         columns.put("about_id", "gen_random_uuid()");
@@ -518,7 +520,8 @@ class EmailWorkerTest {
           CHECK_DELAYED,
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
-          PAGE_FORM_SIGNED -> {
+          PAGE_FORM_SIGNED,
+          DELIVERY_RECEIPT -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
@@ -580,7 +583,9 @@ class EmailWorkerTest {
         "CHANGE_WAITS_FOR_SUPER_ADMIN",
         "SCANS_LATE",
         "CHECK_DELAYED_FOR_PRACTICE",
-        "RECORD_ARRIVED"
+        "RECORD_ARRIVED",
+        "DELIVERY_RECEIPT_COPY",
+        "FILES_DELETED_SOON"
       })
   void aNoticeIsStoredWithoutAnAddress(Template template) {
     assertThatThrownBy(() ->

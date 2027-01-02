@@ -976,8 +976,9 @@ class PublicFormTest {
             "{\"form\": \"%s\", \"oldPractices\": [{\"state\": \"Secretname\"}]}".formatted(FORM),
             "{\"oldPractices\": [], \"name\": \"Secretname\"}",
             "{\"form\": \"%s\", \"name\": \"Secretname\"}".formatted(FORM),
-            // Nested too deep, and a number that is too long.
-            "{\"name\": \"Secretname\", \"form\": " + "[".repeat(2_000) + "]".repeat(2_000) + "}",
+            // Nested too deep, and a number that is too long. Quarkus answers both by itself. A
+            // field that we know would be refused at its first bracket, before it is too deep.
+            "{\"name\": \"Secretname\", \"more\": " + "[".repeat(2_000) + "]".repeat(2_000) + "}",
             "{\"name\": \"Secretname\", \"phone\": " + "1".repeat(2_000) + "}")) {
       var logged = new Logged();
       var answer = logged.during(() -> send(both.one().publicPage(), "form", cookie, body));

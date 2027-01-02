@@ -87,6 +87,7 @@ public final class EndpointRegistry {
           "listed",
           "listing",
           "lockedAt",
+          "message",
           "method",
           "mode",
           "modified",
@@ -167,6 +168,7 @@ public final class EndpointRegistry {
           "details",
           "shownUntil",
           "extendTo",
+          "about",
           // What somebody typed and ticked about a form on paper.
           "signedOn",
           "readable",
@@ -591,6 +593,22 @@ public final class EndpointRegistry {
               "requests/{request}/files/{file}/download",
               new Id("request", Practice::request),
               new Id("file", Practice::upload)),
+          // And in RightPatientTest, with files that the other practice really has.
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/right-patient",
+              new Id("request", Practice::request),
+              new Id("newest", Practice::delivery),
+              new Id("files", practice -> List.of(practice.upload())),
+              new Id("blocked", practice -> List.of(practice.upload()))),
+          // And in MoreFilesTest, as above. From a complete one it is work of another kind.
+          workOfPractice(
+              "POST",
+              "requests/{request}/more-files",
+              Work.SENDING_AGAIN,
+              new Id("request", Practice::request),
+              new Id("press", practice -> UUID.randomUUID()),
+              new Id("newest", Practice::delivery)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.
@@ -639,6 +657,16 @@ public final class EndpointRegistry {
               "POST", "requests/{request}/pause", new Id("request", Practice::request)),
           openWorkOfPractice(
               "POST", "requests/{request}/pause/end", new Id("request", Practice::request)),
+          // And of these four in NeedsYouTest and CallAgainTest.
+          openWorkOfPractice("GET", "needs-you"),
+          openWorkOfPractice("GET", "needs-you/mark"),
+          openWorkOfPractice(
+              "POST", "requests/{request}/call-again", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/told",
+              new Id("request", Practice::request),
+              new Id("calls", practice -> List.of(practice.patientCall()))),
           // And of these three in NotesTest.
           openWorkOfPractice(
               "POST",

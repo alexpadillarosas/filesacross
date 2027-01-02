@@ -1,17 +1,29 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.DoubleEntries.decide;
+import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.database.PracticeScope;
+import com.filesacross.core.database.Transactions;
 import com.filesacross.core.jobs.CleanUp;
+import com.filesacross.server.testing.OpenedRequests;
+import com.filesacross.server.testing.OpenedRequests.How;
 import com.filesacross.server.testing.OpenedRequests.Opened;
+import com.filesacross.server.testing.ReceivedFiles;
+import com.filesacross.server.testing.SeenTasks;
+import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignedPapers;
 import com.filesacross.server.testing.SignedPapers.Desk;
 import com.filesacross.server.testing.StoredFiles;
 import com.filesacross.server.testing.TestPapers.Question;
+import com.filesacross.server.testing.TestRecords;
+import com.filesacross.server.testing.TestSender;
 import com.filesacross.transfers.requests.EntryMoves;
+import com.filesacross.transfers.requests.PatientCalls;
+import com.filesacross.transfers.requests.PatientMessage;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
@@ -20,6 +32,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -31,6 +44,12 @@ class PaperSentTest extends PaperCase {
 
   @Inject CleanUp cleanUp;
   @Inject EntryMoves moves;
+  @Inject ReceivedFiles received;
+  @Inject TestSender sender;
+  @Inject TestRecords records;
+  @Inject PatientCalls calls;
+  @Inject Transactions transactions;
+  @Inject SeenTasks seen;
 
   private UUID pack;
   private Desk by;
@@ -128,7 +147,7 @@ class PaperSentTest extends PaperCase {
   @Test
   void aFormOnAScreenIsNoPaper() {
     pack = prepared(patient(), harbour);
-    requests.sign(practice.withPack(pack), com.filesacross.server.testing.OpenedRequests.How.DRAWN);
+    requests.sign(practice.withPack(pack), How.DRAWN);
     by = desk(pack, harbour);
     var opened = openedThere(by, harbour);
     assertThat(shown(opened).getString("paper")).isNull();
@@ -232,8 +251,7 @@ class PaperSentTest extends PaperCase {
                 by.request()))
         .isEqualTo(harbour + " " + waiting);
     var opened = openedAfterTheMove();
-    assertThat(shown(opened).getString("paper.oldPractice"))
-        .isEqualTo("Harbour Inv. Medical");
+    assertThat(shown(opened).getString("paper.oldPractice")).isEqualTo("Harbour Inv. Medical");
     assertThat(shown(opened).getString("paper.sameAs")).isEqualTo(HARBOUR);
   }
 
@@ -299,5 +317,195 @@ class PaperSentTest extends PaperCase {
       assertRefused(by.press(what), 403, "practice-suspended");
     }
     assertThat(store.opened()).isEmpty();
+  }
+
+  // Together with what an Old Practice sends, and with calls
+
+  @AfterEach
+  void nothingArrives() {
+    sender.clear();
+    records.clear();
+  }
+
+  private Response press(String what, Object body) {
+    return postIn(
+        practices.sessionOf(staff), base() + "/requests/" + by.request() + "/" + what, body);
+  }
+
+  private List<String> received(Opened opened) {
+    var files = received.receive(opened, 1);
+    press("files/" + files.getFirst() + "/download", Map.of("openedBy", staff.email()))
+        .then()
+        .statusCode(200);
+    return files;
+  }
+
+  private List<String> emailsOf(String template) {
+    return helper.asAdministrator("SELECT id FROM core.email WHERE template = '" + template + "'");
+  }
+
+  /**
+   * The scan that arrived is still being removed, with the marks of something that the practice
+   * has. It is none of the files that an Old Practice sent, and no clean-up takes it for one.
+   */
+  @Test
+  void aScanThatIsStillThereIsNoReceivedFile() {
+    signed(harbour);
+    var opened = openedThere(by, harbour);
+    var scan =
+        "SELECT concat_ws(' ', state, number, passed_at IS NOT NULL) FROM core.incoming_file"
+            + " WHERE purpose = 'PAPER_FORM'";
+    assertThat(one(scan)).isEqualTo("REMOVING 1 t");
+    var files = received(opened);
+    assertThat(one(scan)).isEqualTo("REMOVING 1 t");
+    assertThat(one("SELECT number FROM core.incoming_file WHERE id = '%s'", files.getFirst()))
+        .isEqualTo("1");
+    var page = page(by);
+    assertThat(page.getList("rounds")).hasSize(1);
+    assertThat(page.getList("rounds[0].files.id")).isEqualTo(files);
+    assertThat(page.getInt("received.files")).isEqualTo(1);
+    assertThat(seen.reasons(practice, "request-" + by.request())).containsExactly("RECORD_ARRIVED");
+
+    // Long after the end of a scan, and long before that of the file.
+    clock.forward(Duration.ofDays(3));
+    runTheCleanUp();
+    assertThat(emailsOf("FILES_DELETED_SOON")).isEmpty();
+    assertThat(one("SELECT transfers.count_late_ends('%s')", clock.instant())).isEqualTo("0");
+    // Years later only that file is late.
+    assertThat(
+            one(
+                "SELECT transfers.count_late_ends('%s')",
+                clock.instant().plus(Duration.ofDays(4000))))
+        .isEqualTo("1");
+    assertThat(historyOf(by)).noneMatch(entry -> entry.startsWith("UNCONFIRMED_FILES_DELETED"));
+    assertThat(scanState(files.getFirst())).isEqualTo("PASSED");
+
+    assertDone(press("right-patient", received.press(staff, files)));
+    assertThat(statusOf(by)).isEqualTo("COMPLETE");
+    assertThat(historyOf(by))
+        .filteredOn(entry -> entry.startsWith("RECEIVED_FILES_CONFIRMED"))
+        .singleElement()
+        .asString()
+        .contains("1")
+        .doesNotContain("2");
+    assertThat(seen.ids(practice)).isEmpty();
+  }
+
+  /** Nobody signs again for more files, and the new link shows the same scan. */
+  @Test
+  void aPaperIsGoodForASecondSending() {
+    signed(harbour);
+    var opened = openedThere(by, harbour);
+    var files = received(opened);
+    assertDone(press("right-patient", received.press(staff, files)));
+    assertThat(statusOf(by)).isEqualTo("COMPLETE");
+    emails.sendDue();
+    SentEmails.clear();
+
+    // A check of the Patient that is missing can still be recorded, or nobody could ask.
+    assertThat(page(by).getBoolean("canCheckPatient")).isFalse();
+    helper.asAdministrator("DELETE FROM transfers.patient_check");
+    assertThat(page(by).getList("moreFiles.missing")).isEqualTo(List.of("PATIENT_CHECK"));
+    assertThat(page(by).getBoolean("canCheckPatient")).isTrue();
+    practices.checkPatient(practice, pack);
+
+    var page = page(by);
+    assertThat(page.getList("moreFiles.missing")).isEmpty();
+    var message = remember("Page two of the invented letter");
+    assertDone(
+        press(
+            "more-files",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "press",
+                UUID.randomUUID(),
+                "status",
+                "COMPLETE",
+                "newest",
+                page.getString("moreFiles.newest"),
+                "address",
+                page.getString("moreFiles.address"),
+                "message",
+                message)));
+    assertThat(statusOf(by)).isEqualTo("SENT");
+    assertRefused(opened.post("/paper-form", null), 401, "not-signed-in");
+
+    var again = requests.openNewest(opened);
+    var shown = shown(again);
+    assertThat(shown.getString("asked.message")).isEqualTo(message);
+    assertThat(shown.getString("paper.signedOn")).isEqualTo("2026-12-24");
+    assertThat(shown.getString("paper.oldPractice")).isEqualTo(HARBOUR);
+    var scan = again.post("/paper-form", null);
+    scan.then().statusCode(200);
+    assertThat(scan.asByteArray()).isEqualTo(SignedPapers.SCAN);
+    assertThat(one("SELECT count(*) FROM transfers.paper_form")).isEqualTo("1");
+  }
+
+  private void tell(Desk about) {
+    transactions.run(
+        PracticeScope.of(practice.id()),
+        connection -> {
+          calls.add(connection, UUID.fromString(about.request()), PatientMessage.SENT);
+          return null;
+        });
+  }
+
+  /**
+   * One form, signed on paper by one person and for the other Old Practice on a screen by another
+   * one. Each Request names whoever signed it, in the list, on its page and when the call is done.
+   */
+  @Test
+  void whoeverSignedOnPaperIsPhonedAboutThatRequestOnly() {
+    pack = prepared(patient("someoneElseSigns", "true", "phone", "0491 570 006"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    var version = SignedPapers.print(by);
+    var typed = papers.typed(papers.ready(by), version);
+    var signer = SignedPapers.signer();
+    signer.put("phone", "0491 570 157");
+    typed.put("signer", signer);
+    tell(other);
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+    assertDone(by.post("/confirm", typed));
+    tell(by);
+    assertThat(calledAbout(by)).isEqualTo(SignedPapers.SIGNER + " 0491570157 true");
+    // Nobody has signed this one yet.
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+
+    requests.sign(practice.withPack(pack), How.PARENT);
+    assertThat(calledAbout(by)).isEqualTo(SignedPapers.SIGNER + " 0491570157 true");
+    assertThat(calledAbout(other)).isEqualTo(OpenedRequests.SIGNER + " 0491570156 true");
+
+    assertDone(
+        press(
+            "told",
+            Map.of(
+                "pressedBy",
+                staff.email(),
+                "calls",
+                helper.asAdministrator(
+                    "SELECT id FROM transfers.patient_call WHERE request_id = '%s'"
+                        .formatted(by.request())))));
+    assertThat(seen.ids(practice))
+        .contains("patient-" + other.request())
+        .doesNotContain("patient-" + by.request());
+    assertThat(historyOf(by)).anyMatch(entry -> entry.startsWith("PERSON_TOLD PERSON"));
+    assertThat(historyOf(other)).noneMatch(entry -> entry.startsWith("PERSON_TOLD"));
+  }
+
+  /** The list and the page of the Request say the same. */
+  private String calledAbout(Desk about) {
+    var row = "tasks.find { it.id == 'patient-%s' }.".formatted(about.request());
+    var tasks = seen.of(practice);
+    var call = "waiting.calls.find { it.about == 'PATIENT' }.";
+    var page = page(about);
+    assertThat(page.getString(call + "name")).isEqualTo(tasks.getString(row + "callName"));
+    assertThat(page.getString(call + "phone")).isEqualTo(tasks.getString(row + "phone"));
+    return tasks.getString(row + "callName")
+        + " "
+        + tasks.getString(row + "phone")
+        + " "
+        + Boolean.TRUE.equals(tasks.getObject(row + "signer", Boolean.class));
   }
 }

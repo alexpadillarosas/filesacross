@@ -71,7 +71,8 @@ class PaperScanTest extends PaperCase {
   @Test
   void aScanGoesThroughEveryCheckBeforeAnybodyOpensIt() {
     var by = waiting();
-    assertThat(by.see().jsonPath().getMap("$")).containsEntry("file", null)
+    assertThat(by.see().jsonPath().getMap("$"))
+        .containsEntry("file", null)
         .containsEntry("refused", null)
         .containsEntry("keptUntil", null);
     var answer = add(by, FILE_NAME, SignedPapers.SCAN.length);
@@ -235,7 +236,8 @@ class PaperScanTest extends PaperCase {
 
     removals.runDue();
     assertThat(scanState(file)).isEqualTo("REMOVING");
-    assertThat(by.see().jsonPath().getMap("$")).containsEntry("file", null)
+    assertThat(by.see().jsonPath().getMap("$"))
+        .containsEntry("file", null)
         .containsEntry("keptUntil", null);
     clock.forward(Duration.ofHours(2));
     removals.runDue();

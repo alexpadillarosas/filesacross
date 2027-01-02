@@ -27,6 +27,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -74,17 +75,24 @@ public class RecordDownloads {
   /**
    * What came at one time, as the page shows it.
    *
+   * @param id of the Delivery
    * @param senderName as somebody of the Old Practice typed it
    * @param round which sending it was. The History says it, too
    * @param kind null when only a later release knows it
+   * @param isForMore whether it came after somebody asked for more files. Then the kind is about
+   *     what was asked for, and not about the whole Record
    * @param leftOut as in {@link OpenedRequest.Received}
+   * @param deletedOn the day on which its files are deleted that nobody confirmed until then
    */
   public record Round(
+      UUID id,
       int round,
       Instant at,
       String senderName,
       DeliveryKind kind,
+      boolean isForMore,
       SortedMap<RefusedWhy, Integer> leftOut,
+      LocalDate deletedOn,
       List<Shown> files) {
 
     /** Never the name, because this can get into a log. */
@@ -139,7 +147,8 @@ public class RecordDownloads {
    * download it, because already the name of a file can say a lot. Whoever may open a Request may
    * that, too.
    */
-  static List<Round> rounds(Connection connection, UUID request) throws SQLException {
+  static List<Round> rounds(Connection connection, UUID request, Instant now) throws SQLException {
+    var askedAfter = FilesAsked.firstAfter(connection, request);
     var found = new ArrayList<Round>();
     var reference = RequestRows.referenceOf(connection, request);
     for (var round : ReleaseRows.rounds(connection, request)) {
@@ -156,14 +165,19 @@ public class RecordDownloads {
                       file.isBlocked(),
                       file.firstDownloadedAt()))
               .toList();
-      if (!shown.isEmpty()) {
+      var end = RecordEnd.of(connection, round.delivery(), now);
+      // In between, somebody can have confirmed them.
+      if (!shown.isEmpty() && end.isPresent()) {
         found.add(
             new Round(
+                round.delivery(),
                 round.round(),
                 round.at(),
                 round.senderName(),
                 round.kind(),
+                askedAfter.isPresent() && round.round() > askedAfter.getAsInt(),
                 Requests.countOf(round.leftOut()),
+                end.get().day(connection),
                 shown));
       }
     }

@@ -43,7 +43,8 @@ class TemplateTest {
           + "|FILES_NEED_ANSWER|FILES_NOT_ACCEPTED|FILES_DELETED|CHECK_DELAYED|CHECK_DELAYED_FOR_PRACTICE"
           + "|FORM_TO_SIGN|FILES_GONE|SENDING_RECEIPT|SENDING_RECEIPT_INCOMPLETE"
           + "|RECORD_ARRIVED"
-          + "|PAGE_FORM_SIGNED";
+          + "|PAGE_FORM_SIGNED"
+          + "|DELIVERY_RECEIPT|DELIVERY_RECEIPT_COPY|FILES_DELETED_SOON";
 
   private static final Pattern FIELD = Pattern.compile("\\{([^}]*)}");
 
@@ -294,7 +295,9 @@ class TemplateTest {
             Field.CODE,
             Field.MINUTES,
             Field.SENT_AT,
-            Field.NUMBER_OF_FILES);
+            Field.CONFIRMED_AT,
+            Field.NUMBER_OF_FILES,
+            Field.BLOCKED_FILES);
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactlyInAnyOrder(
@@ -309,7 +312,8 @@ class TemplateTest {
             Template.FILES_GONE,
             Template.CHECK_DELAYED,
             Template.SENDING_RECEIPT,
-            Template.SENDING_RECEIPT_INCOMPLETE);
+            Template.SENDING_RECEIPT_INCOMPLETE,
+            Template.DELIVERY_RECEIPT);
   }
 
   /** The address can be a wrong one, so there is no field for whom the form is about. */
@@ -648,6 +652,9 @@ class TemplateTest {
                     || template == Template.RECORD_ARRIVED
                     || template == Template.PAGE_CODE
                     || template == Template.PAGE_FORM_SIGNED
+                    || template == Template.DELIVERY_RECEIPT
+                    || template == Template.DELIVERY_RECEIPT_COPY
+                    || template == Template.FILES_DELETED_SOON
                 ? Decision.PRACTICE_SUSPENDED
                 : Decision.ALLOWED);
   }

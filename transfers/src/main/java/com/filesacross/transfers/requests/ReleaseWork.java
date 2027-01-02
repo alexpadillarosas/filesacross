@@ -4,6 +4,7 @@ import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.ModuleEmails.Validity;
 import com.filesacross.core.files.FileVault.NewFile;
 import com.filesacross.core.files.LateAlert;
@@ -23,6 +24,8 @@ import com.filesacross.core.history.HistoryEvent;
 import com.filesacross.core.log.ErrorSummary;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.transfers.directory.Addresses;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
@@ -94,6 +97,9 @@ public class ReleaseWork {
 
   /** Then something must be wrong, and the Super Admin hears of it. */
   static final Duration TOO_LONG = Duration.ofHours(1);
+
+  /** The same for received files whose time is over. */
+  static final Duration END_TOO_LATE = Duration.ofHours(24);
 
   /** After this, no question is begun. What is open goes on in the next round. */
   static final Duration LONGEST_ROUND = Duration.ofMinutes(10);
@@ -280,6 +286,29 @@ public class ReleaseWork {
           });
     } catch (RuntimeException e) {
       LOG.errorf("Looking for releases that take too long failed: %s", ErrorSummary.of(e));
+    }
+    try {
+      run(
+          PracticeScope.PLATFORM,
+          connection -> {
+            alertLateEnds(connection);
+            return null;
+          });
+    } catch (RuntimeException e) {
+      LOG.errorf("Looking for files that are over failed: %s", ErrorSummary.of(e));
+    }
+  }
+
+  /** {@link UnconfirmedRecords} only knows one practice, and can itself be what fails. */
+  private void alertLateEnds(Connection connection) throws SQLException {
+    try (var question = connection.prepareStatement("SELECT transfers.count_late_ends(?)")) {
+      question.setObject(1, clock.instant().minus(END_TOO_LATE).atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        if (answer.getLong(1) > 0) {
+          alerts.send(connection, LateAlert.Kind.END_LATE, answer.getLong(1));
+        }
+      }
     }
   }
 
@@ -606,7 +635,11 @@ public class ReleaseWork {
     if (!ReleaseRows.release(connection, delivery, run.id, leftOut, now)) {
       return Outcome.NOT_OURS;
     }
-    ReleasedFiles.release(connection, asked.files(), now);
+    // By the calendar of the practice, and fixed from now on, whatever somebody chooses later.
+    var end =
+        TimeZones.after(
+            connection, now, SettingValues.period(connection, Setting.UNCONFIRMED_RECORD));
+    ReleasedFiles.release(connection, asked.files(), now, end);
     lifecycle.change(connection, Actor.JOB, request, Status.RECEIVED, null);
     history.record(
         connection,
@@ -619,7 +652,7 @@ public class ReleaseWork {
         connection, request, delivery, prepared.receipt(), prepared.file(), leftOut.isEmpty())) {
       throw new TemporarilyUnavailableException("A receipt was stored too long ago");
     }
-    arrivals.tell(connection, request, delivery);
+    arrivals.tell(connection, delivery);
     // Nobody can open the page any more that asked about them. What counts is written down above.
     RefusedFiles.forget(connection, delivery);
     return Outcome.RELEASED;

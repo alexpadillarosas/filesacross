@@ -42,7 +42,8 @@ public enum Running {
           UNSIGNED_REQUEST_KEPT,
           UPLOAD_LINK,
           UNSENT_UPLOAD,
-          EMAILED_FORM ->
+          EMAILED_FORM,
+          UNCONFIRMED_RECORD ->
           GIVEN_DEADLINE;
       case SIGN_IN_LOCK -> PROTECTS;
       case WRONG_SIGN_IN_TRIES,
@@ -133,7 +134,11 @@ public enum Running {
           WRONG_PAGE_CODES_BY_NETWORK,
           WRONG_PAGE_CODES_BY_WIDE_NETWORK,
           // As the block for links, its end is never stored.
-          PAGE_CODE_BLOCK ->
+          PAGE_CODE_BLOCK,
+          UNCONFIRMED_WARNING,
+          UNCONFIRMED_LAST_WARNING,
+          NOT_OPENED_CALL,
+          LATEST_CALL_AGAIN ->
           NOTHING;
     };
   }

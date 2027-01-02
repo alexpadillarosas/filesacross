@@ -12,7 +12,7 @@ import { PaperForm } from './PaperForm';
 import { ReminderPage } from './ReminderPage';
 import { Files } from './upload/Files';
 import type { LinkStore, LinkView } from './store';
-import { momentOf } from './time';
+import { dateOf, momentOf } from './time';
 
 interface RequestProps {
   view: LinkView;
@@ -119,6 +119,7 @@ export function RequestPage({ view, store }: RequestProps) {
           {t('link.request.urgent')}
         </p>
       )}
+      {request.asked && <MoreFiles practice={practice.name} asked={request.asked} />}
       <Lines
         lines={[
           { label: t('link.request.born'), value: dayOf(patient.dateOfBirth) },
@@ -153,6 +154,7 @@ export function RequestPage({ view, store }: RequestProps) {
           <Files
             store={view.uploads}
             people={{ practice, patient }}
+            isForMore={Boolean(request.asked)}
             others={{
               answers: request.answers,
               onAnswer: (kind) => {
@@ -217,6 +219,21 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
     {children}
   </section>
 );
+
+/** What is still missing. Only ever text, whatever somebody typed, and nothing about what came before. */
+function MoreFiles(props: { practice: string; asked: NonNullable<SentRequest['asked']> }) {
+  const { practice, asked } = props;
+  const { t } = useTranslation();
+  return (
+    <Part title={t('link.request.moreTitle', { name: practice })}>
+      <div className="rounded-xl border border-line px-4 py-3 wrap-anywhere">
+        <bdi className="block whitespace-pre-line [unicode-bidi:plaintext]">{asked.message}</bdi>
+      </div>
+      <p>{t('link.request.moreAsked', { day: dateOf(asked.at) })}</p>
+      <p>{t('link.request.moreOnly')}</p>
+    </Part>
+  );
+}
 
 type Patient = NonNullable<SentRequest['patient']>;
 

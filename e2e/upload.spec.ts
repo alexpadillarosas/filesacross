@@ -59,6 +59,10 @@ const recordOn = (page: Page) =>
     .filter({ has: page.getByRole('heading', { name: /'s record is here$/ }) })
     .last();
 
+/** Those that somebody can download. */
+const filesOn = (record: Locator) =>
+  record.getByRole('listitem').filter({ has: record.page().getByRole('button') });
+
 /** A file on this computer. Its name must be in no log. */
 function newFile(label: string, name: string, content: Buffer | string): string {
   const path = chosen(label, name);
@@ -272,10 +276,11 @@ for (const mode of MODES) {
       });
       await desk.page.goto(`${STAFF}/requests/${sent.request}`);
       const record = recordOn(desk.page);
-      await expect(record.getByRole('heading')).toContainText("'s record is here");
+      await expect(record.getByRole('heading').first()).toContainText("'s record is here");
       await expect(record).toContainText('Sent by');
       await expect(record).toContainText('Summary.');
-      await expect(record.getByRole('listitem')).toHaveCount(2);
+      // Two with a button each, and the same two in the list of what is still to download.
+      await expect(filesOn(record)).toHaveCount(2);
       await expect(record.getByText('Not downloaded yet')).toHaveCount(2);
       await expect(
         desk.page.getByText('Your practice received 2 files from the Old Practice.'),
@@ -327,6 +332,8 @@ for (const mode of MODES) {
           .filter({ hasText: staff.name }),
       ).toHaveCount(3);
       await expectScreen(desk.page, 'Request', mode);
+      // Every file was downloaded, so somebody can confirm them: requests.spec.ts does.
+      await expect(desk.page.getByRole('button', { name: /^Yes, all are / })).toBeVisible();
 
       // No name of a file or of a person is anywhere outside the page, and the page is still there.
       expect(desk.page.url()).toBe(`${STAFF}/requests/${sent.request}`);
@@ -932,6 +939,7 @@ test('what a browser could show is saved, also under a long name', async ({ brow
     if (await opened.isVisible()) {
       await opened.press('Enter');
       await button(visitor.page, yes(patient, name)).press('Enter');
+      // Nobody waits for the answer: it may not take the focus from what comes next.
     }
   }
   await field(visitor.page, 'Your name').fill('Priya Invented');
@@ -949,10 +957,10 @@ test('what a browser could show is saved, also under a long name', async ({ brow
   });
   await page.goto(`${STAFF}/requests/${sent.request}`);
   const record = recordOn(page);
-  await expect(record.getByRole('listitem')).toHaveCount(2);
+  await expect(filesOn(record)).toHaveCount(2);
   await expectNarrow(page);
   for (const name of names) {
-    const one = record.getByRole('listitem').filter({ hasText: name });
+    const one = filesOn(record).filter({ hasText: name });
     const saving = page.waitForEvent('download');
     await one.getByRole('button').press('Enter');
     const saved = await saving;

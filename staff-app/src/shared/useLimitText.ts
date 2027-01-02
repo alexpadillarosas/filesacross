@@ -21,6 +21,7 @@ export function useLimitText(
     | 'note.limit'
     | 'record.limit'
     | 'pause.limit'
+    | 'needsYou.limit'
     | 'publicPage.limit'
     | 'paper.limit',
 ) {

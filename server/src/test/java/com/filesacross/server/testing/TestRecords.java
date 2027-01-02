@@ -47,11 +47,14 @@ public class TestRecords implements RecordStore {
   private final Set<UUID> failing = ConcurrentHashMap.newKeySet();
   private volatile boolean isDown;
 
+  private Runnable beforeFind;
+
   public TestRecords(TestUploads uploads) {
     this.uploads = uploads;
   }
 
   public synchronized void clear() {
+    beforeFind = null;
     files.clear();
     beforeCopy.clear();
     afterCopy.clear();
@@ -162,8 +165,21 @@ public class TestRecords implements RecordStore {
     files.computeIfPresent(name, (_, file) -> new StoredFile(file.size() - 1, file.tag()));
   }
 
+  /** Once, when somebody asks whether a file is there. */
+  public synchronized void beforeFind(Runnable work) {
+    beforeFind = work;
+  }
+
   @Override
   public OptionalLong find(UUID name) {
+    Runnable work;
+    synchronized (this) {
+      work = beforeFind;
+      beforeFind = null;
+    }
+    if (work != null) {
+      work.run();
+    }
     if (isDown || failing.contains(name)) {
       throw new TemporarilyUnavailableException("The store of the Records doesn't answer");
     }

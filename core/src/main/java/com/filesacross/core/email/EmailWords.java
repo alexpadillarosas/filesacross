@@ -132,7 +132,7 @@ public class EmailWords {
       case PRACTICE_NAME -> "Example Practice";
       case BUSINESS_NAME -> "Example Business";
       case PHONE -> "(02) 5550 1234";
-      case URGENT, USB, SO_FAR ->
+      case URGENT, USB, SO_FAR, BLOCKED_FILES ->
           modules.stream()
               .filter(module -> module.isFor(template))
               .findFirst()
@@ -140,7 +140,7 @@ public class EmailWords {
               .orElse("");
       case RESET_BY -> Letter.resetBy(Role.PRACTICE_ADMIN);
       case HELP -> Letter.help(Role.STAFF);
-      case SENT_AT ->
+      case SENT_AT, CONFIRMED_AT ->
           Letter.moment(Instant.parse("2027-02-28T02:05:00Z"), ZoneId.of("Australia/Sydney"));
       case NUMBER_OF_FILES -> "3";
       case DAYS -> Letter.days(7);

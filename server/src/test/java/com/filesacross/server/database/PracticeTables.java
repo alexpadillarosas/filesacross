@@ -155,7 +155,8 @@ final class PracticeTables {
    *   <li>SCANS_LATE: to the Super Admin, about no practice
    *   <li>FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED,
    *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
-   *       RECORD_ARRIVED: about the Records that somebody sent for a Request
+   *       RECORD_ARRIVED, DELIVERY_RECEIPT, DELIVERY_RECEIPT_COPY, FILES_DELETED_SOON: about the
+   *       Records that somebody sent for a Request
    *   <li>PAGE_CODE, PAGE_FORM_SIGNED: to somebody who fills in the form on the public page
    * </ul>
    */
@@ -191,14 +192,17 @@ final class PracticeTables {
           "SENDING_RECEIPT_INCOMPLETE",
           "RECORD_ARRIVED",
           "PAGE_CODE",
-          "PAGE_FORM_SIGNED");
+          "PAGE_FORM_SIGNED",
+          "DELIVERY_RECEIPT",
+          "DELIVERY_RECEIPT_COPY",
+          "FILES_DELETED_SOON");
 
   /**
    * Those that stay closed then. Each needs a reason:
    *
    * <ul>
-   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, and who looked at
-   *       what. One person could otherwise propose another address and approve it
+   *   <li>everything of transfers: Requests, Patients, forms, answers, notes, what was asked for,
+   *       and who looked at what. One person could otherwise propose another address and approve it
    *   <li>stored_file: signed forms
    *   <li>incoming_file, incoming_part, upload_start: Records that somebody sends, with the names
    *       of their files
@@ -232,10 +236,12 @@ final class PracticeTables {
           "core.refused_file",
           "core.invitation_answer",
           "transfers.address_change",
+          "transfers.call_again",
           "transfers.directory_addition",
           "transfers.directory_call",
           "transfers.delivery",
           "transfers.file_confirmation",
+          "transfers.patient_call",
           "transfers.patient_check",
           "transfers.receipt",
           "transfers.request",
@@ -253,6 +259,7 @@ final class PracticeTables {
           "transfers.signer_check",
           "transfers.signing_pack",
           "transfers.typed_recipient",
+          "transfers.files_asked",
           "transfers.paper_print",
           "transfers.paper_form",
           "transfers.paper_signer_check");
@@ -306,6 +313,7 @@ final class PracticeTables {
    *   <li>request_opening.page_id: made by the browser for one page
    *   <li>request_answer.press: made by the browser for one answer
    *   <li>request_note.press, request_note_deletion.press: made by the browser for one note
+   *   <li>files_asked.press: made by the browser each time that somebody asks for more files
    *   <li>practice.form_id, invitation.form_id, directory_addition.form_id, directory_call.form_id,
    *       signing_pack.form_id, address_change.form_id: made by the browser for one form
    *   <li>access_grant.basis, request.sent_mark, address_change.old_mark, address_change.new_mark,
@@ -384,7 +392,8 @@ final class PracticeTables {
           "core.page_confirmation.visit_id",
           "core.page_confirmation.form_id",
           "core.page_confirmation.pack_id",
-          "core.page_confirmation.code_id");
+          "core.page_confirmation.code_id",
+          "transfers.files_asked.press");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

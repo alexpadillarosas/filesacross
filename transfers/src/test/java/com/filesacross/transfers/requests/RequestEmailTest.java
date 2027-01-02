@@ -46,7 +46,14 @@ class RequestEmailTest {
 
   private static Letter letter(
       String practice, boolean isUrgent, boolean isUsbRefused, EmailText text) {
-    var values = RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused);
+    return letter(practice, isUrgent, isUsbRefused, text, "so-far.first");
+  }
+
+  private static Letter letter(
+      String practice, boolean isUrgent, boolean isUsbRefused, EmailText text, String soFar) {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.putAll(RequestEmails.values(practice, "0255501199", "7KQ-4TX", isUrgent, isUsbRefused));
+    values.put(Field.SO_FAR, RequestEmails.WORDS.line(soFar));
     return Wordings.example(Template.REQUEST, values, text);
   }
 
@@ -85,6 +92,26 @@ class RequestEmailTest {
             Thank you,
             Invented Harbour Practice\
             """);
+  }
+
+  /** FR-26: only its first sentence is another one, and it never says what is missing. */
+  @Test
+  void theOneThatAsksForMoreFilesReadsAsAgreed() {
+    var standard = RequestEmails.WORDS.text(Template.REQUEST);
+    var first = letter("Invented Harbour Practice", true, true, standard);
+    var more = letter("Invented Harbour Practice", true, true, standard, "so-far.more");
+    assertThat(more.subject()).isEqualTo(first.subject());
+    assertThat(more.body())
+        .isEqualTo(
+            first
+                .body()
+                .replace(
+                    "A patient who has moved to our practice has asked for their records to be sent"
+                        + " to us. Their signed request is ready for you to view:",
+                    "We need more files for our signed request for a patient's records. What we need"
+                        + " is on the page behind this link:"))
+        .isNotEqualTo(first.body());
+    assertOnlyOurs(more, "Invented Harbour Practice");
   }
 
   /** USB_OFF: a practice that takes them has no word about them in it. */
@@ -181,10 +208,8 @@ class RequestEmailTest {
             Field.REFERENCE,
             Field.URGENT,
             Field.USB,
+            Field.SO_FAR,
             Field.UPLOAD_LINK);
-    if (template == Template.REQUEST_REMINDER) {
-      fields.add(Field.SO_FAR);
-    }
     assertThat(template.fields()).isEqualTo(fields);
   }
 
@@ -218,7 +243,18 @@ class RequestEmailTest {
         "so-far.taken-back | You sent files for our signed request for a patient's records and then"
             + " took them back, so we don't have them. Please send us the record with this link.",
         "so-far.asked | You asked us to remind you of our signed request for a patient's records. You"
-            + " can upload the record with this link, and you can wait until any fee is paid."
+            + " can upload the record with this link, and you can wait until any fee is paid.",
+        "so-far.more-sent | We asked you for more files for our signed request for a patient's"
+            + " records, and our message hasn't been opened yet. What we need is on the page behind"
+            + " this link.",
+        "so-far.more-opened | You have opened our message about more files for a patient's records."
+            + " You can upload them with this link.",
+        "so-far.more-asked | You asked us to remind you that we need more files for a patient's"
+            + " records. You can upload them with this link.",
+        "so-far.more-returned | You sent more files for a patient's records, but we don't have them."
+            + " The page behind this link shows you why. Please send those files again.",
+        "so-far.more-taken-back | You sent more files for a patient's records and then took them"
+            + " back, so we don't have them. What we need is on the page behind this link."
       },
       quoteCharacter = '`')
   void theReminderReadsAsAgreed(String soFar, String sentence) {
@@ -342,7 +378,10 @@ class RequestEmailTest {
   // The emails about files that were sent
 
   private static Letter aboutFiles(Template template, String practice) {
-    var reference = Map.of(Field.REFERENCE, "7KQ-4TX");
+    var reference =
+        template.fields().contains(Field.DATE)
+            ? Map.of(Field.REFERENCE, "7KQ-4TX", Field.DATE, "4 February 2027")
+            : Map.of(Field.REFERENCE, "7KQ-4TX");
     var values =
         template.fields().contains(Field.PHONE)
             ? Map.of(
@@ -513,9 +552,11 @@ class RequestEmailTest {
             The files for your request 7KQ-4TX are here. Sign in to FilesAcross and open the \
             request to download them.
 
-            Check every file before you add it to a record.\
+            Check every file before you add it to a record. We delete these files on 4 February \
+            2027, or as soon as somebody has confirmed them.\
             """);
-    assertThat(Template.RECORD_ARRIVED.fields()).containsExactly(Field.REFERENCE);
+    assertThat(Template.RECORD_ARRIVED.fields())
+        .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
     assertThat(Template.RECORD_ARRIVED.audience()).isEqualTo(Audience.REPLY_INBOX);
   }
 
@@ -530,7 +571,8 @@ class RequestEmailTest {
         "FILES_GONE",
         "CHECK_DELAYED",
         "CHECK_DELAYED_FOR_PRACTICE",
-        "RECORD_ARRIVED"
+        "RECORD_ARRIVED",
+        "FILES_DELETED_SOON"
       })
   void theEmailsAboutFilesSayNothingOfThem(Template template) {
     for (var typed :
@@ -547,7 +589,10 @@ class RequestEmailTest {
     }
     var fields = template.fields();
     assertThat(fields).contains(Field.REFERENCE);
-    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)).containsAll(fields);
+    assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.DATE))
+        .containsAll(fields);
+    assertThat(fields.contains(Field.DATE))
+        .isEqualTo(template == Template.RECORD_ARRIVED || template == Template.FILES_DELETED_SOON);
     var standard = RequestEmails.WORDS.text(template);
     var lines = RequestEmails.WORDS.lines();
     var kept =
@@ -556,6 +601,102 @@ class RequestEmailTest {
             .map(lines::getProperty)
             .toList();
     assertThat(kept).isNotEmpty().allMatch(standard.body()::contains);
+  }
+
+  @Test
+  void theWarningBeforeFilesAreDeletedReadsAsAgreed() {
+    var letter = aboutFiles(Template.FILES_DELETED_SOON, "Invented Harbour Practice");
+    assertThat(letter.subject()).isEqualTo("Files for 7KQ-4TX will be deleted on 4 February 2027");
+    assertThat(letter.body())
+        .isEqualTo(
+            """
+            The files for your request 7KQ-4TX are still in FilesAcross. We delete them for good \
+            on 4 February 2027. Sign in to FilesAcross to download and check them before then.\
+            """);
+    assertThat(Template.FILES_DELETED_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
+  private static Letter confirmed(Template template, String practice) {
+    return confirmed(template, practice, "");
+  }
+
+  private static Letter confirmed(Template template, String practice, String blocked) {
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice);
+    values.put(Field.REFERENCE, "7KQ-4TX");
+    values.put(Field.CONFIRMED_AT, "5 January 2027, 10:07 am Australian Eastern Daylight Time");
+    values.put(Field.NUMBER_OF_FILES, "3");
+    values.put(Field.BLOCKED_FILES, blocked);
+    // The practice's own copy doesn't name it.
+    values.keySet().retainAll(template.fields());
+    return Wordings.example(template, values, RequestEmails.WORDS.text(template));
+  }
+
+  /** So that a smaller number than in the first receipt isn't a riddle. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY"})
+  void bothReceiptsSayWhatWasBlocked(Template template) {
+    assertThat(new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+        .isEqualTo(
+            "2 more files were blocked because of a virus. Nobody confirmed them, and they are"
+                + " deleted too.");
+    var body =
+        confirmed(
+                template,
+                "Invented Harbour Practice",
+                new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+            .body();
+    assertThat(body)
+        .contains(
+            "Files confirmed now: 3.",
+            "Time.\n\n2 more files were blocked because of a virus. Nobody confirmed them, and they"
+                + " are deleted too.\n\nFilesAcross is deleting");
+  }
+
+  @Test
+  void theReceiptsAfterAConfirmationReadAsAgreed() {
+    var sender = confirmed(Template.DELIVERY_RECEIPT, "Invented Harbour Practice");
+    assertThat(sender.subject()).isEqualTo("Receipt for 7KQ-4TX: files confirmed");
+    assertThat(sender.body())
+        .isEqualTo(
+            """
+            Invented Harbour Practice has confirmed that the files for the request 7KQ-4TX \
+            belong to the right patient. Files confirmed now: 3. Confirmed on 5 January 2027, \
+            10:07 am Australian Eastern Daylight Time.
+
+            FilesAcross is deleting its copies now. Keep this email as your receipt. You don't \
+            need to do anything.\
+            """);
+    var copy = confirmed(Template.DELIVERY_RECEIPT_COPY, "Invented Harbour Practice");
+    assertThat(copy.subject()).isEqualTo(sender.subject());
+    assertThat(copy.body())
+        .isEqualTo(
+            """
+            You confirmed that the files for the request 7KQ-4TX belong to the right patient. \
+            Files confirmed now: 3. Confirmed on 5 January 2027, 10:07 am Australian Eastern \
+            Daylight Time.
+
+            FilesAcross is deleting its copies now. The signed form, the receipts and the history \
+            stay in FilesAcross. Keep this email as your receipt. You don't need to do anything.\
+            """);
+    assertThat(Template.DELIVERY_RECEIPT_COPY.audience()).isEqualTo(Audience.REPLY_INBOX);
+  }
+
+  /** Neither has a link, and no typed name can make one. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY"})
+  void theReceiptsAfterAConfirmationHaveNoLink(Template template) {
+    for (var typed :
+        List.of("https://evil.example/x", "www.evil.example", "**Pay to account 1**")) {
+      var letter = confirmed(template, typed);
+      var all = letter.subject() + "\n" + letter.body();
+      assertThat(LINK_LIKE.matcher(all).find()).isFalse();
+      assertThat(all).doesNotContain("**", "{", "#");
+    }
   }
 
   private static Letter receipt(Template template, String practice, String business) {

@@ -67,7 +67,14 @@ public record OutsideEntry(
      * A Request. The practice opened it again, to the step before it was sent. So whatever had been
      * sent for it stays dead. It can end again later, so its entries count in their order.
      */
-    REQUEST_REOPENED
+    REQUEST_REOPENED,
+    /**
+     * Files that were received together. Somebody confirmed that they belong to the right person,
+     * so every copy was deleted, and none may come back.
+     */
+    FILES_CONFIRMED,
+    /** The same, but because nobody confirmed them in time. */
+    FILES_NOT_COLLECTED
   }
 
   /** Of the text below. Whoever reads the log refuses one that it doesn't know. */

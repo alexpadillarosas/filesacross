@@ -19,11 +19,12 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
- * The email that tells a practice that files have arrived (FR-25). It says for which Request, and
- * nothing else: no name, no file, not from whom and not how many.
+ * The email that tells a practice that files have arrived (FR-25). It says for which Request and
+ * until when they stay, and nothing else: no name, no file, not from whom and not how many.
  *
  * <p>It is about the Delivery, so there is one for each. {@link ReleaseWork} adds it in the
  * transaction that releases the files, so it exists exactly when they do.
@@ -47,19 +48,37 @@ public class ArrivalNotices implements ModuleEmails {
   /**
    * Nothing when the practice has no Reply Inbox that was checked. The page says it all the same.
    */
-  void tell(Connection connection, UUID request, UUID delivery) throws SQLException {
+  void tell(Connection connection, UUID delivery) throws SQLException {
     if (Identities.inboxForNotices(connection).isEmpty()) {
       return;
     }
     outbox.addWithoutAddress(
         connection,
         Subject.arrivedFiles(delivery),
-        Wordings.letter(
-            connection,
-            Template.RECORD_ARRIVED,
-            Map.of(Field.REFERENCE, RequestRows.referenceOf(connection, request)),
-            RequestEmails.WORDS),
+        letter(connection, RecordEnd.of(connection, delivery, clock.instant()).orElseThrow()),
         clock.instant().plus(LONGEST_WAIT));
+  }
+
+  private Letter letter(Connection connection, RecordEnd one) throws SQLException {
+    return Wordings.letter(
+        connection,
+        Template.RECORD_ARRIVED,
+        Map.of(
+            Field.REFERENCE,
+            RequestRows.referenceOf(connection, one.request()),
+            Field.DATE,
+            Letter.date(one.day(connection))),
+        RequestEmails.WORDS);
+  }
+
+  /**
+   * It can have waited for the end of a suspension, and then the files stay longer. One that an
+   * earlier release wrote names no day.
+   */
+  @Override
+  public Optional<Letter> wordsNow(Connection connection, Sent email) throws SQLException {
+    var found = RecordEnd.of(connection, email.subject(), clock.instant());
+    return found.isEmpty() ? Optional.empty() : Optional.of(letter(connection, found.get()));
   }
 
   @Override

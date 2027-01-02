@@ -178,7 +178,12 @@ class SettingsTest {
             "LINK_AFTER_PAUSE",
             "EMAILED_FORM",
             "UPLOAD_LINK_EXTENSION",
-            "UPLOAD_LINK_WARNING");
+            "UPLOAD_LINK_WARNING",
+            "UNCONFIRMED_RECORD",
+            "UNCONFIRMED_WARNING",
+            "UNCONFIRMED_LAST_WARNING",
+            "NOT_OPENED_CALL",
+            "LATEST_CALL_AGAIN");
     assertThat(shown(admin, own(), Setting.UPLOAD_LINK))
         .containsEntry("value", 90)
         .containsEntry("source", "PLATFORM")

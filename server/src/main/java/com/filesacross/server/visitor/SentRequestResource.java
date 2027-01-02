@@ -201,6 +201,27 @@ public class SentRequestResource {
   }
 
   /**
+   * What is still missing, in the words of whoever asks. It can name the Patient.
+   *
+   * @param at when they asked
+   */
+  @Schema(
+      name = "AskedFiles",
+      requiredProperties = {"message", "at"})
+  public record AskedAnswer(String message, Instant at) {
+
+    private static AskedAnswer of(SentRequest.Asked asked) {
+      return asked == null ? null : new AskedAnswer(asked.message(), asked.at());
+    }
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked at " + at;
+    }
+  }
+
+  /**
    * @param answer what somebody answered and still counts. Left out without one, and never with
    *     what they wrote
    * @param answers what can be answered now
@@ -213,6 +234,7 @@ public class SentRequestResource {
    * @param form left out unless it is ready, and for one on paper
    * @param paper left out unless it was signed on paper. Then the state says "ready", and only
    *     opening the scan shows whether it still is what was confirmed
+   * @param asked left out when only the Record was asked for, and when the form can't be shown
    * @param uploads whether files can be sent on the page. Then only another call says more
    */
   @Schema(
@@ -240,6 +262,7 @@ public class SentRequestResource {
       String helper,
       SignerAnswer signer,
       FormAnswer form,
+      AskedAnswer asked,
       PaperAnswer paper,
       boolean uploads) {
 
@@ -262,6 +285,7 @@ public class SentRequestResource {
               null,
               null,
               null,
+              null,
               false)
           : new SentRequestAnswer(
               request.reference(),
@@ -277,6 +301,7 @@ public class SentRequestResource {
               shown.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
               SignerAnswer.of(shown.who()),
               FormAnswer.of(shown.form()),
+              AskedAnswer.of(shown.asked()),
               PaperAnswer.of(shown.paper()),
               isUploadOn);
     }

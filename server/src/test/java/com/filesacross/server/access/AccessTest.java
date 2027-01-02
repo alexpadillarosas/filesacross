@@ -570,7 +570,9 @@ class AccessTest {
   /** What the Super Admin sees only in the support view (FR-31): Requests, and who opened them. */
   private static boolean isHiddenFromSuperAdmin(Endpoints.Endpoint endpoint) {
     var path = endpoint.path();
-    return path.contains("/{practice}/requests/") || path.contains("/{practice}/signing-packs/");
+    return path.contains("/{practice}/requests/")
+        || path.contains("/{practice}/signing-packs/")
+        || path.contains("/{practice}/needs-you");
   }
 
   private static Response call(Endpoints.Endpoint endpoint, String token) {

@@ -42,6 +42,7 @@ class SuspendedActionsTest {
           PREPARE_REQUEST,
           REOPEN_REQUEST,
           SEND_REQUEST,
+          ASK_FOR_FILES_AFTER_COMPLETE,
           USE_PUBLIC_PAGE,
           SWITCH_PUBLIC_PAGE_ON,
           SEARCH_FROM_PUBLIC_PAGE,
@@ -126,6 +127,11 @@ class SuspendedActionsTest {
           DOWNLOAD_RECORD,
           EMAIL_RECORD_ARRIVED,
           SEND_PAGE_FORM_SIGNED,
+          CONFIRM_FILES,
+          END_UNCONFIRMED_RECORDS,
+          EMAIL_ABOUT_RECORDS,
+          CHOOSE_CALL_AGAIN,
+          END_CALL_TO_PERSON,
           PRINT_FORM,
           ATTACH_PAPER_FORM ->
           Stopped.BY_SUSPENSION;

@@ -230,7 +230,8 @@ class EndpointTest {
         .contains("PartAddress", "UploadedFile", "UploadedFiles");
     assertThat(document("staff").at("/components/schemas").propertyNames())
         .doesNotContain("UploadedFile", "UploadedFiles");
-    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing, the
+    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing,
+    // the
     // scan of a form on paper, and these three say how.
     var ofPaper =
         Map.of(
@@ -238,8 +239,7 @@ class EndpointTest {
             "PaperScanFile", Set.of("partSize", "begun"));
     for (var schema : document("staff").at("/components/schemas").properties()) {
       var hidden =
-          new HashSet<>(
-              Set.of("partSize", "begun", "etag", "storedName", "uploadId", "download"));
+          new HashSet<>(Set.of("partSize", "begun", "etag", "storedName", "uploadId", "download"));
       hidden.removeAll(ofPaper.getOrDefault(schema.getKey(), Set.of()));
       assertThat(schema.getValue().path("properties").propertyNames())
           .as(schema.getKey())

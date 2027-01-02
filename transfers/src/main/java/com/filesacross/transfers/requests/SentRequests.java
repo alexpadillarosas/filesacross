@@ -454,6 +454,7 @@ public class SentRequests {
                 facts.patient(),
                 facts.who(),
                 form,
+                FilesAsked.open(connection, held.request()).orElse(null),
                 facts.paper() == null
                     ? null
                     : new SentRequest.Paper(

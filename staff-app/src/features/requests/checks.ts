@@ -13,6 +13,8 @@ interface Checked {
   paperForm?: PaperForm;
   /** Of a Request that is ready to be sent, with every other reason too. */
   sending?: RequestSending;
+  /** The same for one where more files can be asked for. */
+  moreFiles?: OpenedRequest['moreFiles'];
 }
 
 /** The first of the two is missing from now on, or not any more. The other reasons stay. */
@@ -20,15 +22,16 @@ function missingNow(
   shown: Checked,
   what: 'PATIENT_CHECK' | 'SIGNER_CHECK',
   isMissing: boolean,
-): Pick<Checked, 'missing' | 'sending'> {
+): Pick<Checked, 'missing' | 'sending' | 'moreFiles'> {
   const change = <Why extends string>(all: Why[]) => [
     ...(isMissing ? [what as unknown as Why] : []),
     ...all.filter((one) => one !== (what as string)),
   ];
-  const { missing, sending } = shown;
+  const { missing, sending, moreFiles } = shown;
   return {
     missing: change(missing),
     ...(sending && { sending: { ...sending, missing: change(sending.missing) } }),
+    ...(moreFiles && { moreFiles: { ...moreFiles, missing: change(moreFiles.missing) } }),
   };
 }
 
@@ -71,6 +74,15 @@ export function withNewestChecks(now: SigningPack, before: SigningPack | undefin
   const shown = before?.patientCheck ? withPatientCheck(now, before.patientCheck) : now;
   const signer = before?.signedForm?.check;
   return signer ? withSignerCheck(shown, signer) : shown;
+}
+
+/** All files were confirmed. Nothing of them stays on the page while it is loaded again. */
+export function withoutFiles(shown: OpenedRequest): OpenedRequest {
+  const now: OpenedRequest = { ...shown, status: 'COMPLETE', rounds: [], ended: [] };
+  delete now.received;
+  delete now.moreFiles;
+  delete now.stop;
+  return now;
 }
 
 /** With the moment that the server has just said for one file. The first one stays for good. */

@@ -45,6 +45,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
+import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.RequestEmails;
@@ -108,11 +109,13 @@ class SendRequestTest {
   @Inject Gate gate;
   @Inject CleanUp cleanUp;
   @Inject DataSource dataSource;
+  @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
+  @Inject LinkKeys linkKeys;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
 
@@ -338,12 +341,14 @@ class SendRequestTest {
             });
     var opened =
         new Requests(
+                places,
                 new Transactions(between),
                 requestAnswers,
                 notices,
                 reminders,
                 extensions,
                 uploads,
+                linkKeys,
                 gate,
                 clock)
             .open(
@@ -456,6 +461,25 @@ class SendRequestTest {
     sendings.runDue();
     assertThat(helper.asAdministrator("SELECT expires_at FROM " + GRANTS))
         .containsExactly("2027-01-07 01:01:00+00");
+  }
+
+  /** What the practice chose stays, and the Super Admin can allow less later. */
+  @Test
+  void noLinkWorksForLongerThanTheSuperAdminAllows() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.practice_setting (practice_id, key, value)
+          VALUES ('%s', 'upload-link.length', 90);
+        INSERT INTO core.setting VALUES ('upload-link.longest', 75)\
+        """
+            .formatted(both.one().id()));
+    sent(first, address);
+    assertThat(
+            helper.asAdministrator(
+                "SELECT (expires_at AT TIME ZONE 'Australia/Sydney')::date"
+                    + " - (made_at AT TIME ZONE 'Australia/Sydney')::date FROM "
+                    + GRANTS))
+        .containsExactly("75");
   }
 
   // UNDO
@@ -1082,7 +1106,7 @@ class SendRequestTest {
     // Every email that another business ever gets. A new one must be tried too, as the code for a
     // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
     // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest, and the receipt
-    // in ReleaseWorkTest.
+    // in ReleaseWorkTest. The one after a confirmation is in RightPatientTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
@@ -1097,7 +1121,8 @@ class SendRequestTest {
             Template.SENDING_RECEIPT,
             Template.SENDING_RECEIPT_INCOMPLETE,
             Template.UPLOAD_CODE,
-            Template.ADDRESS_REPLACED);
+            Template.ADDRESS_REPLACED,
+            Template.DELIVERY_RECEIPT);
     var email = SentEmails.all().getFirst();
     var said =
         String.join(
@@ -1278,7 +1303,7 @@ class SendRequestTest {
         """
         INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
         SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
-          E'Good day,\\n\\n{UPLOAD_LINK}\\n\\n'
+          E'Good day,\\n\\n{SO_FAR}\\n\\n{UPLOAD_LINK}\\n\\n'
           '**If you charge a fee, the patient pays it, not us.**\\n\\n'
           '{USB}Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
           '{PHONE}. You can check that number on our website.', id, now()
@@ -1291,11 +1316,37 @@ class SendRequestTest {
         .satisfies(email -> {
           assertThat(email.subject()).startsWith("Records wanted by Invented Practice One (");
           assertThat(email.text())
-              .startsWith("Good day,\n\nhttp")
+              .startsWith("Good day,\n\nA patient who has moved to our practice")
+              .contains("ready for you to view:\n\nhttp")
               .contains("\n**If you charge a fee, the patient pays it, not us.**\n")
               .doesNotContain("{");
           assertThat(email.sender().name()).endsWith(", by FilesAcross");
           assertThat(SentEmails.tokenIn(email)).isNotBlank();
+        });
+  }
+
+  /** Words from before the sentence had a place of its own. They would say too little. */
+  @Test
+  void storedWordsWithoutThePlaceForTheFirstSentenceAreNotUsed() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
+        SELECT 'REQUEST', 1, '{URGENT}Records wanted by {PRACTICE_NAME} ({REFERENCE})',
+          E'Good day,\\n\\n{UPLOAD_LINK}\\n\\n'
+          '**If you charge a fee, the patient pays it, not us.**\\n\\n'
+          '{USB}Not sure this is genuine? Go to filesacross.com and type {REFERENCE}, or phone us on '
+          '{PHONE}. You can check that number on our website.', id, now()
+        FROM core.person LIMIT 1\
+        """);
+    sent(first, address);
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.subject()).startsWith("Records request from Invented Practice One (");
+          assertThat(email.text())
+              .contains("A patient who has moved to our practice has asked")
+              .doesNotContain("Good day", "{");
         });
   }
 

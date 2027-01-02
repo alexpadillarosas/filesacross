@@ -72,7 +72,8 @@ record SendingConditions(
       try (var answer = question.executeQuery()) {
         answer.next();
         var sendBy = answer.getObject(2, OffsetDateTime.class);
-        // Also before the job has closed it. What was sent before can be sent again later.
+        // Also before the job has closed it. What was sent before can be sent again later, and that
+        // is D-25, open: also when more files are asked for years after the signature.
         if (answer.getBoolean(3) && sendBy != null && !now.isBefore(sendBy.toInstant())) {
           missing.add(MissingForSending.SIGNATURE_TOO_OLD);
         }
