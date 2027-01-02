@@ -13,6 +13,17 @@ if [[ $1 == server && -n ${UPLOADS:-} && ${INCOMING_ADDRESS:-} != https://?* ]];
   exit 1
 fi
 
+if [[ $1 == server && -n ${UPLOADS:-} && ${RECORDS_ADDRESS:-} != https://?* ]]; then
+  echo "FAILED: UPLOADS is set, but RECORDS_ADDRESS doesn't begin with https://, so no file could be released"
+  exit 1
+fi
+
+# Also while nobody can send a file: what was sent before can have a copy there, so nothing could be deleted.
+if [[ $1 == server && -n ${INCOMING_ADDRESS:-} && -z ${RECORDS_ADDRESS:-} ]]; then
+  echo "FAILED: INCOMING_ADDRESS is set, but RECORDS_ADDRESS isn't, so no file could be deleted or released. See \"Before practices send files\" in infra/README.md"
+  exit 1
+fi
+
 if [[ $1 == server && -n ${UPLOADS:-} && -z ${SCAN_RESULTS:-} ]]; then
   echo "FAILED: UPLOADS is set, but SCAN_RESULTS isn't, so no file would ever pass its virus scan"
   exit 1
@@ -55,8 +66,12 @@ export FILESACROSS_SENDING_ADDRESS="$SENDING_ADDRESS"
 # filesacross-log.socket.
 export FILESACROSS_FILES=aws-s3
 # Practices can send files only when this is "aws-s3": see UPLOADS in infra/README.md. They go to the
-# store of incoming files: see filesacross-uploads.socket.
+# store of incoming files: see filesacross-uploads.socket. What was received is copied to the store of the
+# Records: see filesacross-records.socket.
 export FILESACROSS_UPLOADS="${UPLOADS:-}"
+# No practice has a public page yet. The server doesn't start with anything else here: see "Public pages"
+# in infra/README.md.
+export FILESACROSS_PUBLIC_PAGES=
 
 # A folder without settings files. The limits together stay below MemoryMax of the unit.
 cd "$release/server"

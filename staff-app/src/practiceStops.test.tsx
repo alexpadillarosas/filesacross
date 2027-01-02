@@ -149,6 +149,7 @@ describe('the people of a suspended practice', () => {
       ...['/', '/practice', '/practice/history', '/settings', '/old-practices', '/prepare'],
       ...[`/prepare/${STOP}`, '/requests', '/requests/finished', `/requests/${STOP}`],
       ...['/people', '/people/history', `/stops/${PRACTICE}`, '/practices', '/unknown'],
+      ...['/practice/poster', `/public-pages/${PRACTICE}`],
     ]) {
       await open(address);
       expect(heading(), address).toBe("Your practice's account is suspended");

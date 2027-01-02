@@ -176,7 +176,7 @@ describe('the settings for the Super Admin', () => {
   it('have no switch for a protection', async () => {
     const isChoice = (name: string) =>
       ['WHO_MAY_CONFIRM', 'NO_USB_STICKS'].includes(name) || name.startsWith('ACCEPT_');
-    const opensWork = ['REQUEST_TO_SIGN', 'REQUEST_TO_SEND'];
+    const opensWork = ['REQUEST_TO_SIGN', 'REQUEST_TO_SEND', 'UPLOAD_LINK'];
     const all = namesOf('Setting').map((name) =>
       setting(name, {
         unit: isChoice(name) ? 'CHOICE' : 'DAYS',

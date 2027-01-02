@@ -67,7 +67,10 @@ public enum RequestEvent {
   SIGNING_LINK_RETURNED,
   FILES_CONFIRMED,
   FILE_NOT_THEIRS,
-  SENT_FILE_REMOVED;
+  SENT_FILE_REMOVED,
+  LINK_END_WARNED,
+  FILES_RECEIVED,
+  RECEIPT_NOT_DELIVERED;
 
   /** Whether it says on which device. */
   boolean isOnADevice() {
@@ -130,7 +133,10 @@ public enum RequestEvent {
           SIGNING_LINK_RETURNED,
           FILES_CONFIRMED,
           FILE_NOT_THEIRS,
-          SENT_FILE_REMOVED ->
+          SENT_FILE_REMOVED,
+          LINK_END_WARNED,
+          FILES_RECEIVED,
+          RECEIPT_NOT_DELIVERED ->
           false;
     };
   }
@@ -144,7 +150,8 @@ public enum RequestEvent {
           FILES_RETURNED,
           FILES_CONFIRMED,
           FILE_NOT_THEIRS,
-          SENT_FILE_REMOVED ->
+          SENT_FILE_REMOVED,
+          FILES_RECEIVED ->
           true;
       default -> false;
     };

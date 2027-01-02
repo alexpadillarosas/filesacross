@@ -42,6 +42,7 @@ import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.ReminderPlans;
@@ -109,6 +110,7 @@ class SendRequestTest {
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
 
   private final List<EmailReports.Report> reports = new ArrayList<>();
@@ -335,7 +337,14 @@ class SendRequestTest {
             });
     var opened =
         new Requests(
-                new Transactions(between), requestAnswers, notices, reminders, uploads, gate, clock)
+                new Transactions(between),
+                requestAnswers,
+                notices,
+                reminders,
+                extensions,
+                uploads,
+                gate,
+                clock)
             .open(
                 PracticeScope.of(both.one().id()),
                 SignedIn.with(staff.id(), session),
@@ -1069,7 +1078,8 @@ class SendRequestTest {
     emails.sendDue();
     // Every email that another business ever gets. A new one must be tried too, as the code for a
     // link is in LinkTest, the end of a Request in WithdrawSentRequestTest, and the address that
-    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest.
+    // was replaced in AddressChangeTest. Those about files are in DeliveryWorkTest, and the receipt
+    // in ReleaseWorkTest.
     assertThat(Template.values())
         .filteredOn(template -> template.audience() == Audience.OUTSIDER)
         .containsExactly(
@@ -1079,7 +1089,10 @@ class SendRequestTest {
             Template.FILES_NEED_ANSWER,
             Template.FILES_NOT_ACCEPTED,
             Template.FILES_DELETED,
+            Template.FILES_GONE,
             Template.CHECK_DELAYED,
+            Template.SENDING_RECEIPT,
+            Template.SENDING_RECEIPT_INCOMPLETE,
             Template.UPLOAD_CODE,
             Template.ADDRESS_REPLACED);
     var email = SentEmails.all().getFirst();
@@ -1231,7 +1244,10 @@ class SendRequestTest {
         .containsExactlyInAnyOrder(secondAddress, address);
   }
 
-  /** It is no code on a screen, so the clean-up leaves it for as long as it works and after. */
+  /**
+   * It is no code on a screen, so the clean-up leaves it for as long as it works and after. One
+   * whose time is over ends with its Request, which the same job closes.
+   */
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   void theCleanUpLeavesTheLink(boolean hasEnded) {
@@ -1240,9 +1256,12 @@ class SendRequestTest {
     if (hasEnded) {
       move(first, Status.COMPLETE);
     }
-    clock.forward(Duration.ofDays(200));
+    clock.forward(Duration.ofDays(59));
     runTheCleanUp();
     assertThat(count(GRANTS + " AND (ended_at IS NOT NULL) = " + hasEnded)).isEqualTo("1");
+    clock.forward(Duration.ofDays(141));
+    runTheCleanUp();
+    assertThat(count(GRANTS + " AND ended_at IS NOT NULL")).isEqualTo("1");
     // So a report that comes late still finds its email.
     report(first, EmailReports.Kind.RETURNED);
     assertThat(one("SELECT report FROM " + EMAILS)).isEqualTo("RETURNED");

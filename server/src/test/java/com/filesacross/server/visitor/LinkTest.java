@@ -1921,7 +1921,7 @@ class LinkTest {
         "DELETE FROM transfers.directory_address | ENDED | true",
         ANOTHER_ADDRESS + " | ENDED | true",
         SAME_ADDRESS + " | ENDED | true",
-        "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | ENDED | true",
+        "UPDATE core.access_grant SET expires_at = '2026-12-24T01:00:30Z' WHERE purpose = 'UPLOAD' | EXPIRED | true",
         "UPDATE core.access_grant SET ended_at = made_at, end_reason = 'REPLACED' WHERE purpose = 'UPLOAD' | ENDED | true",
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'CLOSED_BY_STAFF' | STOPPED | true",
         TwoPractices.MARKED + " | ON_HOLD | true",

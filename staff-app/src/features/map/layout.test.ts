@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { OpenRequest } from '../../api/openRequests';
+import { keyOf, type OpenRequest } from '../../api/openRequests';
 import { whatChanged } from './changes';
-import { layOut, oldPracticesOf, placeIslands, placeOf, PLACES } from './layout';
+import { boatsTo, layOut, oldPracticesOf, placeIslands, placeOf, PLACES } from './layout';
 
 const HARBOUR = { id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' } as const;
 let number = 0;
@@ -15,10 +15,7 @@ const request = (more: Partial<OpenRequest> = {}): OpenRequest => {
   };
 };
 const slotsOf = (requests: OpenRequest[]) =>
-  placeIslands(
-    new Map(),
-    oldPracticesOf(requests).map(({ id }) => id),
-  );
+  placeIslands(new Map(), oldPracticesOf(requests).map(keyOf));
 const layoutOf = (requests: OpenRequest[], areHidden = false) =>
   layOut(requests, slotsOf(requests), areHidden);
 /** Where each one is drawn, by its ID. */
@@ -239,5 +236,40 @@ describe('what a screen reader hears', () => {
 
   it('is nothing when nothing happened', () => {
     expect(whatChanged([one, two], [two, { ...one, patient: 'Corrected' }])).toBeUndefined();
+  });
+});
+
+describe('an Old Practice that a patient wrote', () => {
+  const typed = (typedIn: string, name: string) => ({
+    oldPractice: { id: 'made-by-a-browser', typedIn, name, suburb: 'Geelong' },
+    status: 'NEW_FROM_WEBSITE' as const,
+  });
+
+  /** A browser makes the ID, so two forms can have the same one. */
+  it('is another one on each form, also with the same ID', () => {
+    const wharf = request(typed('form-a', 'Old Wharf Clinic'));
+    const quay = request(typed('form-b', 'Old Quay Clinic'));
+    const { islands, before } = layoutOf([wharf, quay]);
+    expect(islands.map(({ id, name, count }) => [id, name, count])).toEqual([
+      ['form-b_made-by-a-browser', 'Old Quay Clinic', 1],
+      ['form-a_made-by-a-browser', 'Old Wharf Clinic', 1],
+    ]);
+    expect(before.map(({ oldPractice }) => oldPractice)).toEqual([
+      'Old Wharf Clinic',
+      'Old Quay Clinic',
+    ]);
+    const key = keyOf(quay.oldPractice);
+    expect(boatsTo(key, [wharf, quay], false).map((boat) => boat.request.id)).toEqual([quay.id]);
+  });
+
+  it('has the same name as another one without a state between them', () => {
+    const both = [typed('form-a', 'Old Wharf Clinic'), typed('form-b', 'Old Wharf Clinic')];
+    const { islands, before } = layoutOf(both.map(request));
+    expect(islands.map(({ fullName }) => fullName)).toEqual([
+      'Old Wharf Clinic, Geelong',
+      'Old Wharf Clinic, Geelong',
+    ]);
+    // Nothing else tells them apart.
+    expect(before.every(({ reference }) => reference !== undefined)).toBe(true);
   });
 });

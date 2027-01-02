@@ -40,6 +40,9 @@ public enum Template {
       Audience.REPLY_INBOX,
       Action.EMAIL_REQUEST_ENDS_SOON,
       EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /** The time of a link that was sent is nearly over. As above. */
+  LINK_ENDS_SOON(
+      Audience.REPLY_INBOX, Action.EMAIL_LINK_ENDS_SOON, EnumSet.of(Field.REFERENCE, Field.DATE)),
   /** What was answered stands only on the screen, and so do the words of whoever answered. */
   REQUEST_ANSWERED(
       Audience.REPLY_INBOX, Action.EMAIL_REQUEST_ANSWERED, EnumSet.of(Field.REFERENCE)),
@@ -80,7 +83,7 @@ public enum Template {
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
   /**
    * To the same business, which must say whether what it sent goes on without some files. As the
-   * three below, it says nothing about the files, and has no link.
+   * four below, it says nothing about the files, and has no link.
    */
   FILES_NEED_ANSWER(
       Audience.OUTSIDER,
@@ -96,12 +99,27 @@ public enum Template {
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+  /**
+   * To the same, when they were deleted after the time of its link, for whichever reason. Nobody
+   * can send them again, so only the phone number helps.
+   */
+  FILES_GONE(
+      Audience.OUTSIDER,
+      Action.EMAIL_ABOUT_UPLOADS,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
   /** To the same, when the checks take long. */
   CHECK_DELAYED(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
       EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
-  /** The same for the practice that waits for the files. */
+  /**
+   * To the same business, once the practice has all that it sent. It is the receipt, so it says
+   * everything that counts, and has no link. It names neither a file nor whoever sent them.
+   */
+  SENDING_RECEIPT(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
+  /** The same when its sender left files out. Two, because the words have no conditions. */
+  SENDING_RECEIPT_INCOMPLETE(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
+  /** The same as CHECK_DELAYED for the practice that waits for the files. */
   CHECK_DELAYED_FOR_PRACTICE(
       Audience.REPLY_INBOX, Action.EMAIL_ABOUT_UPLOADS, EnumSet.of(Field.REFERENCE)),
   /**
@@ -155,7 +173,23 @@ public enum Template {
   FORM_TO_SIGN(
       Audience.SIGNER,
       Action.EMAIL_FORM_TO_SIGN,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK));
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.DATE, Field.FORM_LINK)),
+  /**
+   * To whoever fills in the form on a public page, to confirm the address. It comes from us, and
+   * anybody can have it sent to anybody, so it holds nothing that was typed.
+   */
+  PAGE_CODE(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_CODE,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.MINUTES, Field.CODE)),
+  /**
+   * To the same, from the practice, once that form is signed. It has no Reference, because nobody
+   * has looked at the form. The module that sends it brings the words.
+   */
+  PAGE_FORM_SIGNED(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_FORM_SIGNED,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE));
 
   private final Audience audience;
   private final Action action;
@@ -176,6 +210,16 @@ public enum Template {
     this.secret = secrets.isEmpty() ? null : secrets.getFirst();
   }
 
+  private static Set<Field> receiptFields() {
+    return EnumSet.of(
+        Field.BUSINESS_NAME,
+        Field.PRACTICE_NAME,
+        Field.PHONE,
+        Field.REFERENCE,
+        Field.SENT_AT,
+        Field.NUMBER_OF_FILES);
+  }
+
   public Audience audience() {
     return audience;
   }
@@ -192,8 +236,12 @@ public enum Template {
           FILES_NEED_ANSWER,
           FILES_NOT_ACCEPTED,
           FILES_DELETED,
+          FILES_GONE,
           CHECK_DELAYED,
-          FORM_TO_SIGN ->
+          SENDING_RECEIPT,
+          SENDING_RECEIPT_INCOMPLETE,
+          FORM_TO_SIGN,
+          PAGE_FORM_SIGNED ->
           true;
       default -> false;
     };

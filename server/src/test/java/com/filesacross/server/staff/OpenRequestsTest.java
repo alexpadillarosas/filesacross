@@ -55,14 +55,16 @@ class OpenRequestsTest {
 
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmpty();
     both = practices.add();
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email,"
@@ -440,9 +442,11 @@ class OpenRequestsTest {
     var marks = new ArrayList<>(List.of(mark()));
     lock(id);
     marks.add(mark());
-    // The link is over by then, and so is its lock.
+    // The link is over by then, and so is its lock. The list says that its time is over.
     clock.forward(Duration.ofHours(2));
-    assertThat(mark()).isEqualTo(marks.getFirst());
+    assertThat(map().getList("requests.locked")).containsExactly(false);
+    assertThat(list(null).getList("requests.linkOver")).containsExactly(true);
+    marks.add(mark());
     press(add(Status.READY_TO_SEND));
     marks.add(mark());
     clock.forward(Duration.ofHours(24));
@@ -669,6 +673,8 @@ class OpenRequestsTest {
                 both.one().id(),
                 both.one().directoryEntry(),
                 ADDRESS));
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
   }
 
   /** Nothing is cut in silence: the server says that there are too many, and the list goes on. */

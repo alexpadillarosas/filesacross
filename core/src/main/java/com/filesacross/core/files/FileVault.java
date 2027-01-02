@@ -96,8 +96,7 @@ public class FileVault {
   public Optional<NewFile> begin(
       Connection connection, FilePurpose purpose, UUID subject, byte[] content)
       throws SQLException {
-    if (unfinished(connection, subject)
-        >= SettingValues.count(connection, Setting.UNFINISHED_FILES)) {
+    if (!canBegin(connection, subject)) {
       return Optional.empty();
     }
     var now = clock.instant();
@@ -121,6 +120,15 @@ public class FileVault {
       change.executeUpdate();
     }
     return Optional.of(file);
+  }
+
+  /**
+   * Whether another one can be begun, for whoever asks before the work of making it. {@link #begin}
+   * asks again.
+   */
+  public boolean canBegin(Connection connection, UUID subject) throws SQLException {
+    return unfinished(connection, subject)
+        < SettingValues.count(connection, Setting.UNFINISHED_FILES);
   }
 
   private static int unfinished(Connection connection, UUID subject) throws SQLException {

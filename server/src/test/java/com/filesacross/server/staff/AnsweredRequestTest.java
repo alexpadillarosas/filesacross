@@ -271,7 +271,30 @@ class AnsweredRequestTest {
     answered("NEEDS_HELP");
     switch (state) {
       case WORKS -> {}
-      case ENDED -> helper.asAdministrator(SignInHelper.endingLink());
+      case ENDED ->
+          helper.asAdministrator(
+              """
+              SET LOCAL session_replication_role = replica;
+              UPDATE core.access_grant SET ended_at = made_at, end_reason = 'NOT_POSSIBLE'
+              WHERE purpose = 'UPLOAD'\
+              """);
+      case EXPIRED -> helper.asAdministrator(SignInHelper.endingLink());
+      // They had begun to send a file all the same.
+      case FINISHING -> {
+        opened
+            .post(
+                "/files/add",
+                Map.of("press", UUID.randomUUID(), "name", "a.pdf", "size", 9, "modified", 1))
+            .then()
+            .statusCode(200);
+        helper.asAdministrator(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE core.access_grant SET expires_at = '%s' WHERE purpose = 'UPLOAD'\
+            """
+                .formatted(clock.instant().plusSeconds(1)));
+        clock.forward(Duration.ofSeconds(2));
+      }
       case LOCKED ->
           helper.asAdministrator(
               "UPDATE core.access_grant SET locked_at = made_at WHERE purpose = 'UPLOAD'");
@@ -286,7 +309,7 @@ class AnsweredRequestTest {
     }
     // The page says of each what the Old Practice can do with it.
     assertThat(page().getString("resume.link")).isEqualTo(state.name());
-    if (state != LinkState.ENDED) {
+    if (List.of(LinkState.WORKS, LinkState.LOCKED, LinkState.ON_HOLD).contains(state)) {
       resume(newest()).then().statusCode(204);
     } else {
       var before = everything();

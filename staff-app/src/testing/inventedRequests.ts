@@ -56,6 +56,10 @@ const reminders = {
   ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
   ...{ linkWorks: true, goOn: true },
 };
+const linkTime = {
+  ...{ until: '2027-02-18T13:30:00Z', untilDay: '2027-02-19', moves: 0 },
+  ...{ extendedTo: '2027-03-22', last: false, onHold: false },
+};
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
   signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
@@ -94,7 +98,11 @@ export const SITUATIONS = {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     lastEmail,
   },
-  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  fromWebsite: {
+    ...{ status: 'NEW_FROM_WEBSITE', stop: undefined },
+    oldPractice: { id: 'typed', name: 'Old Wharf Clinic', suburb: 'Geelong' },
+    signedForm: { ...signedForm, device: 'PUBLIC_PAGE' },
+  },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
   notChecked: {
     ...{ status: 'READY_TO_SEND', canCheckPatient: true },
@@ -123,6 +131,7 @@ export const SITUATIONS = {
     },
   },
   locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  extendable: { status: 'OPENED', patientCheck, sent, linkTime },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
@@ -198,7 +207,7 @@ export const requestIn = (situation: Situation, more: object = {}) => ({
 
 /** What the Map says about it. A finished one isn't there. */
 export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
-  const { id, reference, patient, status, oldPractice } = shown;
+  const { id, pack, reference, patient, status, oldPractice } = shown;
   const {
     sending: now,
     sent: gone,
@@ -211,7 +220,8 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
-      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+      suburb: oldPractice.suburb,
+      ...('state' in oldPractice ? { state: oldPractice.state } : { typedIn: pack }),
     },
     ...more,
   };

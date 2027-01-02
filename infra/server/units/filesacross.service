@@ -1,7 +1,7 @@
 [Unit]
 Description=FilesAcross server
-Wants=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket filesacross-uploads.socket filesacross-scans.socket filesacross-fetch.socket filesacross-check.socket filesacross-log.socket
-After=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket filesacross-uploads.socket filesacross-scans.socket filesacross-fetch.socket filesacross-check.socket filesacross-log.socket data.mount
+Wants=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket filesacross-uploads.socket filesacross-records.socket filesacross-scans.socket filesacross-fetch.socket filesacross-check.socket filesacross-log.socket
+After=network-online.target postgresql.service filesacross-kms.socket filesacross-email.socket filesacross-files.socket filesacross-uploads.socket filesacross-records.socket filesacross-scans.socket filesacross-fetch.socket filesacross-check.socket filesacross-log.socket data.mount
 ConditionPathExists=/opt/filesacross/current/VERSION
 # A restored database stays closed until "filesacross-restore --open": no jobs, email or visitors.
 ConditionPathExists=!/data/filesacross/restored
@@ -17,16 +17,17 @@ ExecStartPre=+/usr/bin/systemctl start filesacross-secret@server.service
 EnvironmentFile=-/run/filesacross/server
 ExecStart=/usr/local/lib/filesacross/run-java server
 ExecStartPost=+/bin/rm -f /run/filesacross/server
-# Nobody waits for these any more, however the server ended. A fetch that went on would keep the only place, and
-# the server would lose its first question after the start. Then what they left goes.
-ExecStopPost=-+/usr/bin/systemctl stop filesacross-fetch@*.service filesacross-check@*.service
+# Nobody waits for these any more, however the server ended. A fetch or a copy that went on would keep the only place,
+# and the server would lose its first question after the start. Then what they left goes.
+ExecStopPost=-+/usr/bin/systemctl stop filesacross-fetch@*.service filesacross-check@*.service filesacross-records@*.service
 ExecStopPost=-+/usr/bin/find /var/lib/filesacross-check -mindepth 1 -delete
 Restart=always
 RestartSec=2
 # Longer than the jobs of the server may take to end, one after the other: first the one for emails
 # (Schedule), then the one that asks the store of incoming files (RemovalSchedule), then those that scan and
-# check them (CheckSchedule), then the one for what was sent (DeliverySchedule).
-TimeoutStopSec=90
+# check them (CheckSchedule), then the one for what was sent (DeliverySchedule), then the one that releases
+# it (ReleaseSchedule).
+TimeoutStopSec=100
 SuccessExitStatus=143
 StandardOutput=append:/var/log/filesacross/server.log
 StandardError=inherit

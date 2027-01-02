@@ -213,7 +213,7 @@ public class SigningFormResource {
     onlyOwn(practice);
     onlyTypedBy(ProblemException.unlessPresent(request).typedBy());
     var device = ProblemException.unlessPresent(request.device());
-    if (device == SigningDevice.EMAIL) {
+    if (device == SigningDevice.EMAIL || device == SigningDevice.PUBLIC_PAGE) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);
     }
     return switch (forms.showCode(caller.scope(), caller.signedIn(), pack, device)) {

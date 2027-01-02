@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.practices.PhoneNumber;
 import com.filesacross.transfers.requests.FormText.Detail;
 import com.filesacross.transfers.requests.FormText.Paragraph;
 import com.filesacross.transfers.requests.FormText.WhoPart;
@@ -28,7 +29,7 @@ import java.util.regex.Pattern;
 public class FormWords {
 
   /** The newest one, which everybody signs who signs now. */
-  public static final int VERSION = 2;
+  public static final int VERSION = 3;
 
   private static final Pattern PLACE = Pattern.compile("\\{([a-zA-Z]+)}");
   private static final DateTimeFormatter DATE =
@@ -88,6 +89,9 @@ public class FormWords {
               var all = new HashMap<>(values);
               all.put("oldPractice", one.name());
               all.put("suburb", one.suburb());
+              if (one.state() == null) {
+                return new Paragraph(one.id(), fill("oldPracticeAsTyped." + who.kind(), all));
+              }
               all.put("state", one.state().name());
               return new Paragraph(one.id(), fill("oldPractice." + who.kind(), all));
             })
@@ -154,10 +158,7 @@ public class FormWords {
 
   /** As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. */
   static String grouped(String digits) {
-    return digits
-        .replaceFirst("^(0[2378])(\\d{4})(\\d{4})$", "($1) $2 $3")
-        .replaceFirst("^(0[45]\\d\\d|1[38]00)(\\d{3})(\\d{3})$", "$1 $2 $3")
-        .replaceFirst("^(13)(\\d\\d)(\\d\\d)$", "$1 $2 $3");
+    return PhoneNumber.grouped(digits);
   }
 
   private static Properties read(int version) {

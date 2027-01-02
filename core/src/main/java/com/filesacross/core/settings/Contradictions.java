@@ -47,7 +47,28 @@ final class Contradictions {
               (person, practice) -> person - practice),
           // One sending would be stopped by the limit of a day.
           new Pair(Setting.UPLOAD_SIZE, Setting.UPLOAD_SIZE_PER_DAY, (once, day) -> once - day),
-          new Pair(Setting.UPLOAD_FILES, Setting.UPLOADS_PER_DAY, (once, day) -> once - day));
+          new Pair(Setting.UPLOAD_FILES, Setting.UPLOADS_PER_DAY, (once, day) -> once - day),
+          // The first one would never be reached.
+          new Pair(
+              Setting.PAGE_CODES_PER_NETWORK,
+              Setting.PAGE_CODES_PER_WIDE_NETWORK,
+              (network, wide) -> network - wide),
+          new Pair(
+              Setting.PAGE_CODES_PER_WIDE_NETWORK,
+              Setting.PAGE_CODES_OF_ALL,
+              (wide, all) -> wide - all),
+          new Pair(
+              Setting.WRONG_PAGE_CODES_BY_NETWORK,
+              Setting.WRONG_PAGE_CODES_BY_WIDE_NETWORK,
+              (network, wide) -> network - wide),
+          new Pair(
+              Setting.PAGE_CODES_PER_PAGE, Setting.PAGE_CODES_OF_ALL, (page, all) -> page - all),
+          new Pair(
+              Setting.PAGE_CODES_PER_ADDRESS,
+              Setting.PAGE_CODES_PER_ADDRESS_PER_DAY,
+              (hour, day) -> hour - day),
+          // Whoever comes back with a code that still works would find an empty form.
+          new Pair(Setting.PAGE_CODE, Setting.PHONE_IDLE, (code, idle) -> code - idle));
 
   private Contradictions() {}
 
