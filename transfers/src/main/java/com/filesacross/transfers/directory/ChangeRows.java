@@ -136,6 +136,25 @@ final class ChangeRows {
     }
   }
 
+  /**
+   * Those of them about which a second person of the practice can say something, and that this
+   * person didn't propose.
+   */
+  static List<Row> toDecide(Connection connection, UUID person) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            SELECT
+                + """
+                WHERE c.state = 'PENDING' AND c.second_by IS NULL
+                  AND NOT e.needs_approval AND e.same_as IS NULL AND NOT e.is_rejected
+                  AND NOT transfers.is_same_person(c.proposed_by, ?)
+                ORDER BY c.proposed_at, c.id\
+                """)) {
+      question.setObject(1, person);
+      return read(question);
+    }
+  }
+
   static List<Row> withIds(Connection connection, Collection<UUID> ids) throws SQLException {
     try (var question = connection.prepareStatement(SELECT + "WHERE c.id = ANY (?)")) {
       question.setArray(1, connection.createArrayOf("uuid", ids.toArray()));

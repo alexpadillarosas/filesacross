@@ -13,6 +13,7 @@ type Other =
   | 'help'
   | 'invitations'
   | 'people'
+  | 'public-page'
   | 'reply-inbox'
   | 'settings'
   | 'stop-new-requests'

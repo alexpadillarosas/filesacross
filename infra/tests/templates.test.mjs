@@ -467,7 +467,8 @@ describe('the log outside the database', () => {
 });
 
 describe('the store of incoming files', () => {
-  const { Incoming, IncomingPolicy, RecordsKey, RecordsRights } = records.Resources;
+  const { Incoming, IncomingPolicy, Records, RecordsPolicy, RecordsKey, RecordsRights } =
+    records.Resources;
   const {
     ScannerRole,
     Scanner,
@@ -479,31 +480,53 @@ describe('the store of incoming files', () => {
   const rights = RecordsRights.Properties.PolicyDocument.Statement;
 
   it('is private, encrypted with its own key, and keeps nothing that was deleted', () => {
-    const { Properties } = Incoming;
     expect(records.Rules.OnlySydney.Assertions[0].Assert).toContain('ap-southeast-2');
-    expect(ofType(records, 'AWS::S3::Bucket')).toEqual([Incoming]);
-    // An older version would still be there after we said that a file was deleted.
-    expect(Properties).not.toHaveProperty('VersioningConfiguration');
-    expect(new Set(Object.values(Properties.PublicAccessBlockConfiguration))).toEqual(
-      new Set([true]),
-    );
-    const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
-    expect(encryption.ServerSideEncryptionByDefault).toEqual({
-      SSEAlgorithm: 'aws:kms',
-      KMSMasterKeyID: 'GetAtt:RecordsKey.Arn',
-    });
-    for (const kept of [Incoming, RecordsKey]) {
+    expect(ofType(records, 'AWS::S3::Bucket')).toEqual([Incoming, Records]);
+    for (const { Properties } of [Incoming, Records]) {
+      // An older version would still be there after we said that a file was deleted.
+      expect(Properties).not.toHaveProperty('VersioningConfiguration');
+      expect(Object.values(Properties.PublicAccessBlockConfiguration)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      const [encryption] = Properties.BucketEncryption.ServerSideEncryptionConfiguration;
+      expect(encryption.ServerSideEncryptionByDefault).toEqual({
+        SSEAlgorithm: 'aws:kms',
+        KMSMasterKeyID: 'GetAtt:RecordsKey.Arn',
+      });
+    }
+    for (const kept of [Incoming, Records, RecordsKey]) {
       expect(kept).toMatchObject({
         DeletionPolicy: 'RetainExceptOnCreate',
         UpdateReplacePolicy: 'Retain',
       });
     }
-    const [encrypted, ...others] = IncomingPolicy.Properties.PolicyDocument.Statement;
-    expect(others).toEqual([]);
-    expect(encrypted).toMatchObject({
-      Effect: 'Deny',
-      Condition: { Bool: { 'aws:SecureTransport': 'false' } },
-    });
+    for (const [policy, store] of [
+      [IncomingPolicy, 'Incoming'],
+      [RecordsPolicy, 'Records'],
+    ]) {
+      expect(policy.Properties.Bucket).toBe(`Ref:${store}`);
+      const [encrypted, ...others] = policy.Properties.PolicyDocument.Statement;
+      expect(others).toEqual([]);
+      expect(encrypted).toMatchObject({
+        Effect: 'Deny',
+        Resource: [`GetAtt:${store}.Arn`, `Sub:\${${store}.Arn}/*`],
+        Condition: { Bool: { 'aws:SecureTransport': 'false' } },
+      });
+    }
+  });
+
+  it('never deletes a received file by its age, and gives none to a browser', () => {
+    expect(Records.Properties.LifecycleConfiguration.Rules).toEqual([
+      {
+        Id: 'RemoveUnfinishedUploads',
+        Status: 'Enabled',
+        AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+      },
+    ]);
+    expect(Records.Properties).not.toHaveProperty('CorsConfiguration');
   });
 
   it('forgets what our own server forgot', () => {
@@ -558,6 +581,10 @@ describe('the store of incoming files', () => {
       withEffect('Allow').flatMap((/** @type {Loose} */ { Action }) => [Action].flat()),
     ).toEqual([
       ...known,
+      's3:ListBucket',
+      's3:PutObject',
+      's3:DeleteObject',
+      's3:GetObject',
       'sqs:ReceiveMessage',
       'sqs:DeleteMessage',
       'guardduty:SendObjectMalwareScan',
@@ -568,9 +595,54 @@ describe('the store of incoming files', () => {
       withEffect('Allow')
         .filter((/** @type {Loose} */ { Action }) => /GetObject|sqs|guardduty/.test(String(Action)))
         .map((/** @type {Loose} */ { Resource }) => Resource),
-    ).toEqual(['Sub:${Incoming.Arn}/*', 'GetAtt:ScanResults.Arn', '*']);
-    const [refused, ...others] = withEffect('Deny');
+    ).toEqual(['Sub:${Incoming.Arn}/*', 'Sub:${Records.Arn}/*', 'GetAtt:ScanResults.Arn', '*']);
+    const [refused, withoutAddress, tooOld, refusedThere, ...others] = withEffect('Deny');
     expect(others).toEqual([]);
+    // Exactly these rights on exactly this store.
+    const named = (/** @type {string} */ wanted) =>
+      rights.find((/** @type {Loose} */ { Sid }) => Sid === wanted);
+    expect(named('FindReceivedFiles')).toEqual({
+      Sid: 'FindReceivedFiles',
+      Effect: 'Allow',
+      Action: 's3:ListBucket',
+      Resource: 'GetAtt:Records.Arn',
+    });
+    expect(named('KeepAndDeleteReceivedFiles')).toEqual({
+      Sid: 'KeepAndDeleteReceivedFiles',
+      Effect: 'Allow',
+      Action: ['s3:PutObject', 's3:DeleteObject'],
+      Resource: 'Sub:${Records.Arn}/*',
+    });
+    expect(named('GiveOutReceivedFiles')).toEqual({
+      Sid: 'GiveOutReceivedFiles',
+      Effect: 'Allow',
+      Action: 's3:GetObject',
+      Resource: 'Sub:${Records.Arn}/*',
+    });
+    // And only through an address that was signed less than a minute ago.
+    expect([withoutAddress, tooOld]).toEqual([
+      {
+        Sid: 'NoReceivedFileWithoutAnAddress',
+        Effect: 'Deny',
+        Action: 's3:GetObject',
+        Resource: 'Sub:${Records.Arn}/*',
+        Condition: { StringNotEquals: { 's3:authType': 'REST-QUERY-STRING' } },
+      },
+      {
+        Sid: 'NoAddressAfterAMinute',
+        Effect: 'Deny',
+        Action: 's3:GetObject',
+        Resource: 'Sub:${Records.Arn}/*',
+        Condition: { NumericGreaterThan: { 's3:signatureAge': 60_000 } },
+      },
+    ]);
+    // Nothing else with what was received: no other version, no tags, no rules of the store.
+    expect(refusedThere).toEqual({
+      Sid: 'NothingElseWithReceivedFiles',
+      Effect: 'Deny',
+      NotAction: ['s3:ListBucket', 's3:PutObject', 's3:DeleteObject', 's3:GetObject'],
+      Resource: ['GetAtt:Records.Arn', 'Sub:${Records.Arn}/*'],
+    });
     expect(refused).toEqual({
       Sid: 'NothingElse',
       Effect: 'Deny',
@@ -652,6 +724,13 @@ describe('the store of incoming files', () => {
     expect(server.Conditions.UploadsOpen).toEqual(['Ref:Uploads', 'open']);
     const [script, values] = server.Resources.Server.Properties.UserData['Fn::Base64']['Fn::Sub'];
     expect(script).toContain('\nUPLOADS=${UploadStore}\nINCOMING_ADDRESS=${IncomingAddress}\n');
+    expect(script).toContain('\nRECORDS_ADDRESS=${RecordsAddress}\n');
+    expect(values.RecordsAddress).toEqual([
+      'HasIncomingStore',
+      'ImportValue:filesacross-records-received-address',
+      '',
+    ]);
+    expect(records.Outputs.RecordsAddress.Export.Name).toBe('filesacross-records-received-address');
     expect(script).toContain('\nSCAN_RESULTS=${ScanResults}\n');
     expect(values.ScanResults).toEqual([
       'HasIncomingStore',
@@ -672,6 +751,13 @@ describe('the store of incoming files', () => {
     );
   });
 
+  it('opens no public page, whatever the settings of the server say', () => {
+    const lines = read('infra/server/bin/run-java').split('\n');
+    expect(lines.filter((line) => line.includes('PUBLIC_PAGES'))).toEqual([
+      'export FILESACROSS_PUBLIC_PAGES=',
+    ]);
+  });
+
   it('needs an address with encryption before practices can send files', () => {
     const start = (/** @type {Record<string, string>} */ settings, what = 'server') =>
       spawnSync('/bin/bash', ['infra/server/bin/run-java', what], {
@@ -686,18 +772,57 @@ describe('the store of incoming files', () => {
       expect(start({ UPLOADS, INCOMING_ADDRESS })).toMatchObject({ status: 1, stdout: says });
     }
     expect(start({ UPLOADS })).toMatchObject({ status: 1, stdout: says });
+    // Nor without the store where received files go.
+    const there = 'https://invented-records.s3.ap-southeast-2.amazonaws.com';
+    for (const more of [
+      {},
+      { RECORDS_ADDRESS: '' },
+      { RECORDS_ADDRESS: 'http://invented.example' },
+    ]) {
+      expect(start({ UPLOADS, INCOMING_ADDRESS: good, ...more })).toMatchObject({
+        status: 1,
+        stdout:
+          "FAILED: UPLOADS is set, but RECORDS_ADDRESS doesn't begin with https://, so no file could be released\n",
+      });
+    }
     // Nor without the place where the results of the virus scanner are.
     for (const more of [{}, { SCAN_RESULTS: '' }]) {
-      expect(start({ UPLOADS, INCOMING_ADDRESS: good, ...more })).toMatchObject({
+      expect(
+        start({ UPLOADS, INCOMING_ADDRESS: good, RECORDS_ADDRESS: there, ...more }),
+      ).toMatchObject({
         status: 1,
         stdout:
           "FAILED: UPLOADS is set, but SCAN_RESULTS isn't, so no file would ever pass its virus scan\n",
       });
     }
+    // Nor without that store while it knows the first one: then it couldn't delete anything, and nobody would hear
+    // of it for a day.
+    for (const more of [{}, { RECORDS_ADDRESS: '' }, { UPLOADS: '' }]) {
+      expect(start({ INCOMING_ADDRESS: good, ...more })).toMatchObject({
+        status: 1,
+        stdout:
+          'FAILED: INCOMING_ADDRESS is set, but RECORDS_ADDRESS isn\'t, so no file could be deleted or released. See "Before practices send files" in infra/README.md\n',
+      });
+    }
     // Without uploads it starts with any address, and nothing else asks for one.
     for (const [settings, what] of /** @type {[Record<string, string>, string][]} */ ([
-      [{ UPLOADS, INCOMING_ADDRESS: good, SCAN_RESULTS: 'https://invented.example/1/q' }, 'server'],
-      [{ UPLOADS: '', INCOMING_ADDRESS: 'http://127.0.0.1:4566/invented' }, 'server'],
+      [
+        {
+          UPLOADS,
+          INCOMING_ADDRESS: good,
+          RECORDS_ADDRESS: there,
+          SCAN_RESULTS: 'https://invented.example/1/q',
+        },
+        'server',
+      ],
+      [
+        {
+          UPLOADS: '',
+          INCOMING_ADDRESS: 'http://127.0.0.1:4566/invented',
+          RECORDS_ADDRESS: 'http://127.0.0.1:4566/invented-records',
+        },
+        'server',
+      ],
       [{}, 'server'],
       [{ UPLOADS }, 'dispose'],
     ])) {
@@ -743,11 +868,59 @@ describe('the store of incoming files', () => {
       /LONGEST_STOP = Duration\.ofSeconds\((\d+)\)/.exec(
         read('server/src/main/java/com/filesacross/server/files/DeliverySchedule.java'),
       ) ?? [];
-    const jobs = [emails, place, waits, more, scanWaits, scanPlace, scanMore, words, deliveries]
+    const [, releases] =
+      /LONGEST_STOP = Duration\.ofSeconds\((\d+)\)/.exec(
+        read('server/src/main/java/com/filesacross/server/files/ReleaseSchedule.java'),
+      ) ?? [];
+    const jobs = [
+      ...[emails, place, waits, more, scanWaits, scanPlace, scanMore, words, deliveries],
+      releases,
+    ]
       .map(Number)
       .reduce((sum, one) => sum + one);
     expect(jobs).toBeGreaterThan(Number(waits));
     expect(Number(stops)).toBeGreaterThan(jobs);
+  });
+
+  it('has a program of its own for received files, which also ends before the server gives up', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3RecordStore.java');
+    const unit = read('infra/server/units/filesacross-records@.service');
+    const program = read('infra/server/bin/record-one');
+    const socket = read('infra/server/units/filesacross-records.socket');
+    const most = Number((/RuntimeMaxSec=(\d+)/.exec(unit) ?? [])[1]);
+    const waits = Number((/LONGEST_ANSWER = Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [])[1]);
+    const alarm = Number((/LONGEST = (\d+)/.exec(program) ?? [])[1]);
+    expect(alarm).toBeGreaterThan(0);
+    expect(most).toBeGreaterThan(alarm);
+    expect(waits).toBeGreaterThan(most);
+    // One copy, one removal, and one that is just ending.
+    expect(store.match(/new HelperSocket\(socket, "[^"]+", 1,/g)).toHaveLength(2);
+    expect(Number((/MaxConnections=(\d+)/.exec(socket) ?? [])[1])).toBe(3);
+    // A copy that goes on after the end of the server would keep the place.
+    expect(read('infra/server/units/filesacross.service')).toMatch(
+      /^ExecStopPost=.*systemctl stop .*filesacross-records@\*\.service/m,
+    );
+    expect(unit).toContain('\nDynamicUser=yes\n');
+    expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User)=/m);
+  });
+
+  it('gives out addresses through a program of its own, so that no copy holds up a download', () => {
+    const store = read('server/src/main/java/com/filesacross/server/aws/S3RecordStore.java');
+    const unit = read('infra/server/units/filesacross-downloads@.service');
+    const program = read('infra/server/bin/download-one');
+    const socket = read('infra/server/units/filesacross-downloads.socket');
+    const most = Number((/RuntimeMaxSec=(\d+)/.exec(unit) ?? [])[1]);
+    const waits = Number((/LONGEST_LINK = Duration\.ofSeconds\((\d+)\)/.exec(store) ?? [])[1]);
+    const alarm = Number((/^LONGEST = (\d+)/m.exec(program) ?? [])[1]);
+    expect(alarm).toBeGreaterThan(0);
+    expect(most).toBeGreaterThan(alarm);
+    expect(waits).toBeGreaterThan(most);
+    const atOnce = Number((/LINKS_AT_ONCE = (\d+)/.exec(store) ?? [])[1]);
+    expect(Number((/MaxConnections=(\d+)/.exec(socket) ?? [])[1])).toBe(atOnce + 1);
+    expect(socket).toContain('\nSocketUser=filesacross\nSocketMode=0600\n');
+    expect(program).toMatch(/^SECONDS = 60$/m);
+    expect(unit).toContain('\nDynamicUser=yes\n');
+    expect(unit).not.toMatch(/^(ReadWritePaths|SupplementaryGroups|User)=/m);
   });
 });
 

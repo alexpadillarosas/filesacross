@@ -55,14 +55,16 @@ class OpenRequestsTest {
 
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmpty();
     both = practices.add();
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.files_asked, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email,"
@@ -302,9 +304,10 @@ class OpenRequestsTest {
             "status",
             "aboutToLeave",
             "locked",
-            "onHold");
+            "onHold",
+            "needsAction");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("id", "name", "suburb", "state");
+        .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
     assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");
@@ -383,12 +386,23 @@ class OpenRequestsTest {
     assertThat(mark()).isNotEqualTo(before);
   }
 
+  /** Whatever happens to it, so that this never changes the mark in place of something else. */
+  private void needsSomebody(String request) {
+    change(
+        """
+        INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
+        VALUES (gen_random_uuid(), '%s', '%s', 'SENT', '%s')\
+        """
+            .formatted(both.one().id(), request, clock.instant()));
+  }
+
   /**
    * What is known of an email goes away with "sent", so that alone would change the mark as well.
    */
   @Test
   void theMarkIsAnotherOneAfterTheStatusAlone() {
     var id = add(Status.OPENED);
+    needsSomebody(id);
     var before = mark();
     change("UPDATE transfers.request SET status = 'REFUSED' WHERE id = '%s'".formatted(id));
     assertThat(mark()).isNotEqualTo(before);
@@ -407,6 +421,7 @@ class OpenRequestsTest {
   @Test
   void theMarkFollowsSendingAndTheEmail() {
     var id = add(Status.READY_TO_SEND);
+    needsSomebody(id);
     var before = mark();
     press(id);
     assertThat(mark()).isNotEqualTo(before);
@@ -419,6 +434,7 @@ class OpenRequestsTest {
     assertThat(mark()).isEqualTo(before);
 
     var sent = add(Status.SENT);
+    needsSomebody(sent);
     change(
         """
         INSERT INTO core.email (id, practice_id, template, state, valid_until, due_at, message_id,
@@ -440,9 +456,11 @@ class OpenRequestsTest {
     var marks = new ArrayList<>(List.of(mark()));
     lock(id);
     marks.add(mark());
-    // The link is over by then, and so is its lock.
+    // The link is over by then, and so is its lock. The list says that its time is over.
     clock.forward(Duration.ofHours(2));
-    assertThat(mark()).isEqualTo(marks.getFirst());
+    assertThat(map().getList("requests.locked")).containsExactly(false);
+    assertThat(list(null).getList("requests.linkOver")).containsExactly(true);
+    marks.add(mark());
     press(add(Status.READY_TO_SEND));
     marks.add(mark());
     clock.forward(Duration.ofHours(24));
@@ -489,7 +507,7 @@ class OpenRequestsTest {
   void theMarkIsAnotherOneAfterTheAddressChanged() {
     var entry = both.one().directoryEntry();
     confirmAddress(entry);
-    add(Status.OPENED);
+    needsSomebody(add(Status.OPENED));
     var before = mark();
     assertThat(list(null).getList("requests.addressNews")).containsOnlyNulls();
     confirmAddress(entry);
@@ -633,6 +651,11 @@ class OpenRequestsTest {
     // The places of one practice are no more than half of all, so the ninth is of a third one.
     var third = practices.add(remember("Invented Practice Three"), remember("98999999903"));
     var asking = practices.sessionOf(practices.person(third, "STAFF"));
+    // The first answer that a test reads takes longer, and the eight would wait for that too.
+    getIn(asking, path(both.one(), "open"))
+        .then()
+        .statusCode(404)
+        .body("code", equalTo("not-found"));
     var answers =
         helper.whileAllWait(
             "LOCK TABLE transfers.signing_pack IN ACCESS EXCLUSIVE MODE",
@@ -669,6 +692,8 @@ class OpenRequestsTest {
                 both.one().id(),
                 both.one().directoryEntry(),
                 ADDRESS));
+    // A real database does this by itself within about a minute.
+    helper.asAdministrator("ANALYZE transfers.signing_pack, transfers.request");
   }
 
   /** Nothing is cut in silence: the server says that there are too many, and the list goes on. */

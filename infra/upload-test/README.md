@@ -150,7 +150,7 @@ infra/upload-test/measure-reading.sh             # the largest PDFs and ZIPs, in
 
 ```sh
 infra/upload-test/invented-files.sh
-java -cp "transfers/target/test-classes:$(cat transfers/target/invented-files.classpath)" \
+java -cp "transfers/target/test-classes:transfers/target/classes:$(cat transfers/target/invented-files.classpath)" \
   com.filesacross.transfers.files.InventedFiles letters FOLDER
 ```
 

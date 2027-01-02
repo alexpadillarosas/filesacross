@@ -9,6 +9,7 @@ import { forgetNotes } from './features/requests/keptNote';
 import './i18n';
 import words from './i18n/en-AU.json';
 import { longDate } from './shared/dates';
+import { isolated } from './shared/isolated';
 import { PRIMEREACT } from './shared/primereact';
 import {
   answersIn,
@@ -99,6 +100,9 @@ const end = async (kind: 'withdraw' | 'close') => {
   }
   await press(words.stop[`${kind}Now`]);
 };
+const rightWords = {
+  yes: words.right.yes_other.replace('{{patient}}', isolated(requestIn('toConfirm').patient)),
+};
 const patientCheck = {
   ...{ version: 5, state: 'RECORDED', kind: 'MATCHED', by: 'Robin' },
   at: '2026-12-24T01:00:00Z',
@@ -118,6 +122,8 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/search': { how: 'list' },
   'GET requests/open': { how: 'list' },
   'GET requests/open/mark': { how: 'list' },
+  'GET needs-you': { how: 'list' },
+  'GET needs-you/mark': { how: 'list' },
   'POST signing-packs': { how: 'list' },
   'POST signing-packs/{pack}': FORM,
   'POST signing-packs/{pack}/open': FORM,
@@ -158,8 +164,32 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   'POST requests/{request}/unlock': {
     ...{ ...SHORT, in: 'locked', press: () => press(words.linkLock.unlock) },
   },
+  'POST requests/{request}/extend': {
+    ...SHORT,
+    in: 'extendable',
+    press: () => press(words.linkTime.extend.replace('{{day}}', longDate('2027-03-22', 'en-AU'))),
+  },
+  'POST requests/{request}/call-again': {
+    ...SHORT,
+    in: 'refused',
+    press: async () => {
+      await press(words.needsYou.callAgain);
+      await fill(words.needsYou.day, '5/1/2027');
+      await press(words.needsYou.save);
+    },
+  },
+  'POST requests/{request}/told': {
+    ...{ ...SHORT, in: 'tellSigner' },
+    press: async () => {
+      await press(words.needsYou.told);
+      await press(words.needsYou.toldYes);
+    },
+  },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
+  'POST requests/{request}/reopen': {
+    ...{ ...SHORT, in: 'reopenable', press: () => press(words.reopen.open) },
+  },
   'POST signing-packs/{pack}/patient-check': {
     ...LONG,
     in: 'toSign',
@@ -185,6 +215,27 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
   },
   'POST signing-packs/{pack}/signed-form/open': {
     ...{ ...LONG, in: 'toSend', press: () => press(words.signedForm.save), answer: 'A file' },
+  },
+  'POST requests/{request}/files/{file}/download': {
+    ...{ ...LONG, in: 'arrived', press: () => press(words.record.download) },
+    answer: { address: 'https://store.example/file', firstDownloadedAt: patientCheck.at },
+  },
+  'POST requests/{request}/right-patient': {
+    ...LONG,
+    in: 'toConfirm',
+    press: async () => {
+      await press(rightWords.yes);
+      await press(words.right.now);
+    },
+  },
+  'POST requests/{request}/more-files': {
+    ...LONG,
+    in: 'toAskForMore',
+    press: async () => {
+      await press(words.more.button);
+      await fill(words.more.field, 'Page 2');
+      await press(words.more.send);
+    },
   },
   'POST requests/{request}/notes': {
     ...LONG,
@@ -221,7 +272,7 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
 
 const addressOf = (endpoint: string) => {
   const [method = '', path = ''] = endpoint.split(' ');
-  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note' };
+  const ids = { '{request}': 'one', '{pack}': 'pack', '{note}': 'note', '{file}': 'file-1' };
   const rest = Object.entries(ids).reduce((now, [name, id]) => now.replace(name, id), path);
   return `${method} practices/${PRACTICE}/${rest}`;
 };
@@ -409,11 +460,17 @@ const controls = (inside: string) => {
 
 describe('everything that can be pressed or filled in', () => {
   /** The only ones that one of the two has and the other doesn't. */
-  const ONLY_THERE = ['a Map /map/one', 'a All requests /requests', 'a Back to Home /'];
-  const ONLY_HERE = [
-    'button Close',
-    'a Open its own page /requests/one',
-    'a All open Requests to Harbour Medical /map/old-practice/harbour',
+  const ONLY_THERE = [
+    'a Needs you /needs-you',
+    'a Map /map/one',
+    'a All requests /requests',
+    'a Back to Home /',
+  ];
+  const onlyHere = (now: Situation) => [
+    ...['button Close', 'a Open its own page /requests/one'],
+    now === 'fromWebsite'
+      ? 'a All open Requests to Old Wharf Clinic /map/old-practice/pack_typed'
+      : 'a All open Requests to Harbour Medical /map/old-practice/harbour',
   ];
 
   it.each(
@@ -421,16 +478,19 @@ describe('everything that can be pressed or filled in', () => {
       (['PRACTICE_ADMIN', 'STAFF'] as const).map((role) => [now, role] as const),
     ),
   )('is the same when it is %s, for %s', async (now, role) => {
+    const isToCheck = () => document.body.textContent.includes(words.requests.fromWebsite);
     await open(PAGE, now, role);
     const onPage = controls('main');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     await open(PANEL, now, role);
     const inPanel = controls('[data-panel]');
+    expect(isToCheck()).toBe(now === 'fromWebsite');
     for (const all of [onPage, inPanel]) {
       expect(all.includes(`button ${words.viewed.show}`)).toBe(role === 'PRACTICE_ADMIN');
     }
-    expect(onPage.slice(-3)).toEqual(ONLY_THERE);
-    expect(inPanel.slice(0, 3)).toEqual(ONLY_HERE);
-    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -3));
+    expect(onPage.slice(-4)).toEqual(ONLY_THERE);
+    expect(inPanel.slice(0, 3)).toEqual(onlyHere(now));
+    expect(inPanel.slice(3)).toEqual(onPage.slice(0, -4));
     expect(onPage.length).toBeGreaterThan(5);
   });
 });
@@ -485,6 +545,7 @@ describe('while names are hidden', () => {
 
   const TO_FORM = 'a Open the form of this Request /prepare/pack';
   const SHOW = 'button Show details';
+  const AGAIN = 'button Call again on another day';
   const URGENT = 'input Mark it as urgent';
   const CORRECTED = 'a Prepare a corrected form /prepare/pack/corrected';
   const DEVICES = ['button Practice tablet', 'button Personal phone'];
@@ -495,7 +556,7 @@ describe('while names are hidden', () => {
   /** Everything that somebody can do there without seeing whose it is. */
   const WITHOUT_NAMES: Record<Situation, string[]> = {
     toSign: [TO_FORM, ...DEVICES, ...ENDS],
-    fromWebsite: [TO_FORM, ...ENDS],
+    fromWebsite: [TO_FORM],
     toSend: [TO_FORM, URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     notChecked: [
       ...[TO_FORM, 'button Go to the check of the patient', 'button Go to the check of who signed'],
@@ -505,19 +566,25 @@ describe('while names are hidden', () => {
     sent: [TO_FORM, ...ENDS],
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
-    locked: [TO_FORM, 'button Unlock the link', ...ENDS],
-    asksForHelp: [TO_FORM, SHOW, 'button Resume', ...ENDS],
-    refused: [TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
-    toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
+    locked: [AGAIN, TO_FORM, 'button Unlock the link', ...ENDS],
+    extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
+    asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ...ENDS],
+    refused: [AGAIN, TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
+    tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ...ENDS],
+    toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
-    notCollected: [TO_FORM, ...ENDS],
+    toConfirm: [TO_FORM],
+    notCollected: [AGAIN, TO_FORM, ...ENDS],
+    toAskForMore: [TO_FORM],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],
       'input I have seen both names. Send it to Harbour Medical, Nowra.',
       ...[URGENT, 'button Send the Request', CORRECTED, ...ENDS],
     ],
     finished: [TO_FORM],
+    reopenable: ['button Open it again', TO_FORM],
+    signatureTooOld: ['a Prepare a new Request /prepare/pack/another', TO_FORM],
     complete: [TO_FORM],
     rejected: ['a Correct the details /prepare/pack', TO_FORM, ...DEVICES, ...ENDS],
     merged: [TO_FORM, ...DEVICES, ...ENDS],

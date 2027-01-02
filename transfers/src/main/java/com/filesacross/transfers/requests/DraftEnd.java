@@ -1,5 +1,6 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.files.IncomingFiles;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
@@ -32,11 +33,13 @@ public class DraftEnd implements UploadOwner {
   static final Duration NOTED_AGAIN = Duration.ofHours(24);
 
   private final IncomingFiles files;
+  private final UploadLinks links;
   private final History history;
   private final Clock clock;
 
-  public DraftEnd(IncomingFiles files, History history, Clock clock) {
+  public DraftEnd(IncomingFiles files, UploadLinks links, History history, Clock clock) {
     this.files = files;
+    this.links = links;
     this.history = history;
     this.clock = clock;
   }
@@ -65,16 +68,17 @@ public class DraftEnd implements UploadOwner {
    * weren't accepted, and their names go. Not of what is sent: its checks still count there, and
    * {@link DeliveryWork} looks at the link when they end. The files themselves have their time.
    *
-   * <p>The end of a link by its time doesn't do this yet. Story 5.3 brings that end, and must call
-   * this then. The Request is held, or one of its files.
+   * <p>{@link #forgetIfOver} does the same when the time of the link is over. The Request is held,
+   * or one of its files.
    */
   void forgetIfReplaced(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT 1 FROM transfers.request
-            WHERE id = ? AND address_noted = 'REPLACED' AND status <> 'BEING_CHECKED'\
-            """)) {
+            SELECT 1 FROM transfers.request r
+            WHERE r.id = ? AND r.address_noted = 'REPLACED' AND NOT %s\
+            """
+                .formatted(FilesStage.IS_CHECKED))) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
@@ -82,6 +86,28 @@ public class DraftEnd implements UploadOwner {
         }
       }
     }
+    forgetAll(connection, request);
+  }
+
+  /**
+   * The same once the time of the link is over and nobody can finish any more, which is so when the
+   * last file of the draft goes. The Request itself is closed a little later, and then {@link #end}
+   * does it in any case. While its practice is suspended it isn't closed, so {@link LinkDeadlines}
+   * calls this then. The Request is held, or one of its files.
+   */
+  void forgetIfOver(Connection connection, UUID request) throws SQLException {
+    var status = RequestRows.statusOf(connection, request);
+    var link = links.newest(connection, request);
+    if (FilesStage.of(connection, request) != FilesStage.CHECKING
+        && link.isPresent()
+        && link.get().isTimeOver()
+        && !Finishing.is(connection, request, status, link.get(), clock.instant())) {
+      forgetAll(connection, request);
+    }
+  }
+
+  /** Nobody can see them any more. The Request is held, or one of its files. */
+  void forgetAll(Connection connection, UUID request) throws SQLException {
     for (var delivery : DeliveryRows.of(connection, request)) {
       // What a check says at this moment comes before this, or finds that it was replaced.
       IncomingFiles.hold(connection, delivery.id());
@@ -105,6 +131,7 @@ public class DraftEnd implements UploadOwner {
         noteAboutAnother(connection, request.get(), why);
       }
       forgetIfReplaced(connection, request.get());
+      forgetIfOver(connection, request.get());
     }
   }
 
@@ -142,6 +169,7 @@ public class DraftEnd implements UploadOwner {
             files, delivery);
       }
       record(connection, Actor.JOB, request.get(), files);
+      forgetIfOver(connection, request.get());
     }
   }
 
