@@ -1249,10 +1249,10 @@ class MissingFileTest {
     assertThat(grant("ended_at IS NOT NULL")).isEqualTo("t");
   }
 
-  /** What counts is the moment at which the call gets its turn. */
+  /** What counts is the moment at which the call gets its turn, whatever it waits for. */
   @ParameterizedTest
-  @ValueSource(strings = {"SEND", "ADD"})
-  void whatWaitsWhileTheTimeEndsIsNotTaken(String what) throws Exception {
+  @CsvSource({"SEND, false", "SEND, true", "ADD, false", "ADD, true"})
+  void whatWaitsWhileTheTimeEndsIsNotTaken(String what, boolean isForLink) throws Exception {
     incomplete();
     clock.stopAt(until().minus(Duration.ofMinutes(5)));
     come();
@@ -1274,7 +1274,10 @@ class MissingFileTest {
     var end = until();
     var answer =
         helper.whileOneWaits(
-            practiceRow(),
+            isForLink
+                ? "SELECT FROM core.access_grant WHERE id = '%s' FOR UPDATE"
+                    .formatted(opened.link())
+                : practiceRow(),
             () -> opened.post(what.equals("ADD") ? "/files/add" : "/send", body),
             () -> clock.stopAt(end));
     answer.then().statusCode(401);
