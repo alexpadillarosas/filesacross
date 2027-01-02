@@ -484,7 +484,9 @@ class AccessTest {
       return;
     }
     var own = endpoint.path().replace("{page}", practice.publicPage().toString());
-    assertThat(callWith(endpoint, own, cookie).statusCode()).isEqualTo(200);
+    // What needs a body is reached too, and then says that it is a bad request.
+    assertThat(callWith(endpoint, own, cookie).statusCode())
+        .isEqualTo(own.endsWith("/continue") ? 200 : 400);
     assertNothingOpen(endpoint, callWith(endpoint, own, SignInHelper.VISITOR + "=" + token));
     // Nor under the name of another page.
     var another = SignInHelper.PAGE_VISIT + UUID.randomUUID() + "=1." + token;

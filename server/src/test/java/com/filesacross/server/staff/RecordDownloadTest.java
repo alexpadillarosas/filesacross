@@ -564,10 +564,9 @@ class RecordDownloadTest {
     var superAdmin = helper.signedIn(helper.account());
     var body = Map.of("openedBy", SignInHelper.EMAIL);
     var url = path(practice, opened.request(), file);
-    assertThat(postIn(superAdmin, url, body).statusCode()).isIn(403, 404);
+    assertRefused(postIn(superAdmin, url, body), 404, "not-found");
     var entry = SignInHelper.startHelping(superAdmin, practice.id());
-    assertThat(SignInHelper.callHelping(superAdmin, entry, "POST", url, body).statusCode())
-        .isIn(403, 404);
+    assertRefused(SignInHelper.callHelping(superAdmin, entry, "POST", url, body), 404, "not-found");
     assertThat(records.linked()).isEmpty();
     assertThat(entries()).isEmpty();
     // Nor does the page of the Request say that there is one.
@@ -577,7 +576,7 @@ class RecordDownloadTest {
         List.of(
             postIn(superAdmin, request, page),
             SignInHelper.callHelping(superAdmin, entry, "POST", request, page))) {
-      assertThat(answer.statusCode()).isIn(403, 404);
+      assertRefused(answer, 404, "not-found");
       assertThat(answer.asString()).doesNotContain(file, ".pdf", "size", "compared", "rounds");
     }
   }

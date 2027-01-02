@@ -408,6 +408,8 @@ class LocalUploadStoreTest extends UploadStoreCases {
     try (var content = begun.body()) {
       assertThat(content.read()).isZero();
       Thread.sleep(Duration.ofSeconds(62));
+      // The store has closed the connections of the earlier one that nobody used since then.
+      browser = HttpClient.newHttpClient();
       assertThat(status("GET", signed, null, null)).isEqualTo(403);
       assertThat(content.transferTo(OutputStream.nullOutputStream())).isEqualTo(size - 1);
     }

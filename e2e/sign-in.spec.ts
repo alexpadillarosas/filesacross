@@ -32,14 +32,19 @@ type Role = 'textbox' | 'button' | 'checkbox' | 'link' | 'combobox';
 /** Moves with the Tab key only, as a person without a mouse. */
 async function tabTo(page: Page, role: Role, name: string) {
   const wanted = page.getByRole(role, { name, exact: true });
-  const places = page.locator('a, button, input, select, textarea, summary, [tabindex]');
   // Once through the whole page, also when the browser itself takes a turn. Counted again each time,
-  // because a list can arrive meanwhile.
-  for (let presses = 0; presses < (await places.count()) + 5; presses++) {
+  // because a list can arrive meanwhile. In one question, because this test presses Tab a thousand times.
+  for (let presses = 0, places = 0; presses < places + 5; presses++) {
     await page.keyboard.press('Tab');
-    if (await wanted.evaluate((element) => element === document.activeElement)) {
+    const found = await wanted.evaluate((element) => ({
+      isReached: element === document.activeElement,
+      places: document.querySelectorAll('a, button, input, select, textarea, summary, [tabindex]')
+        .length,
+    }));
+    if (found.isReached) {
       return;
     }
+    places = found.places;
   }
   throw new Error(`The Tab key doesn't reach "${name}"`);
 }

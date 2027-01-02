@@ -396,14 +396,23 @@ class ReleaseNewsTest {
             "/api/staff/practices/%s/requests/%s/open".formatted(practice.id(), opened.request()),
             Map.of("page", UUID.randomUUID(), "openedBy", staff.email()));
     answer.then().statusCode(200);
-    assertThat(answer.asString()).doesNotContain("invented news");
+    // The names are only among the files that the practice has (Story 4.7).
+    var rest = new LinkedHashMap<>(answer.jsonPath().getMap(""));
+    rest.remove("rounds");
+    assertThat(rest.toString()).contains(opened.request()).doesNotContain("invented news");
     return answer.jsonPath();
+  }
+
+  private static List<String> names(JsonPath page) {
+    return page.getList("rounds.files.flatten().name", String.class);
   }
 
   @Test
   void staffSeeHowManyFilesCame() {
     var files = sent(3);
-    assertThat(page().getMap("received")).isNull();
+    var before = page();
+    assertThat(before.getMap("received")).isNull();
+    assertThat(before.getList("rounds")).isEmpty();
     files.forEach(file -> sender.check(file, Compared.MATCHED));
     releases.runDue();
     var at = clock.instant();
@@ -412,6 +421,7 @@ class ReleaseNewsTest {
     assertThat(page.getString("status")).isEqualTo("RECEIVED");
     assertThat(page.getString("received.at")).isEqualTo("" + at);
     assertThat(page.getInt("received.files")).isEqualTo(3);
+    assertThat(names(page)).containsExactly(NAME, NAME, NAME);
     assertThat(page.getList("received.leftOut")).isEmpty();
     assertThat(page.getMap("checked")).isNull();
     var entry = "history.find { it.event == 'FILES_RECEIVED' }";
@@ -433,6 +443,8 @@ class ReleaseNewsTest {
     releases.runDue();
     var page = page();
     assertThat(page.getInt("received.files")).isEqualTo(1);
+    // Nobody there reads what a file was called that never came.
+    assertThat(page.getList("rounds.files.flatten().id")).containsExactly(files.getFirst());
     assertThat(page.getList("received.leftOut.why"))
         .containsExactlyInAnyOrder("PASSWORD", "DAMAGED");
     assertThat(page.getInt("received.leftOut.find { it.why == 'PASSWORD' }.count")).isEqualTo(2);

@@ -134,6 +134,8 @@ class RightsTest {
         "UPDATE core.link_try SET made_at = now()",
         "UPDATE core.network_try SET made_at = now()",
         "UPDATE core.reference_try SET made_at = now()",
+        "UPDATE core.page_search_count SET key_hash = ''",
+        "UPDATE core.page_search_count SET counted = 'NETWORK'",
         "UPDATE core.reference_try SET reference = 'AAA-AAA'",
         "UPDATE core.link_visit SET started_at = now()",
         "UPDATE core.remembered_browser SET made_at = now()",
@@ -395,6 +397,7 @@ class RightsTest {
             "core.link_visit DELETE INSERT SELECT",
             "core.network_try DELETE INSERT SELECT",
             "core.outside_entry DELETE INSERT SELECT",
+            "core.page_search_count DELETE INSERT SELECT",
             "core.page_visit DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
@@ -468,6 +471,7 @@ class RightsTest {
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
+            "core.page_search_count searches started_at",
             "core.page_visit ends_at token_hash",
             "core.passkey counter first_used_at last_used_at",
             "core.passkey_challenge address_hash challenge expires_at passkey_id purpose",
@@ -995,6 +999,10 @@ class RightsTest {
             + " sha256('a'), now(), now())",
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'OTHER', 'CCC-CCC',"
             + " sha256('a'), sha256('a'), now(), now())",
+        // Nor of a browser or a network that searches, and nothing else is counted.
+        "INSERT INTO core.page_search_count VALUES ('NETWORK', '192.0.2.1', now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('NAME', sha256('a'), now(), 1)",
+        "INSERT INTO core.page_search_count VALUES ('BROWSER', sha256('a'), now(), 0)",
         // Whatever else somebody typed there, such as a name, is never stored.
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
             + " sha256('a'), now(), now())",

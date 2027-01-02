@@ -1041,6 +1041,8 @@ END
   box sed 's/filesacross-files/filesacross-downloads/' /tmp/ask-files.py >"$work/ask-downloads.py"
   docker exec -i "$BOX" sh -c 'cat >/tmp/ask-downloads.py' <"$work/ask-downloads.py"
   download_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-downloads.py; }
+  # The part above ends with a copy that couldn't be deleted.
+  box rm "/run/invented/records/$sent"
   check "a file that isn't there is missing" \
     test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = missing
   box sh -c "printf Invented >/run/invented/records/$sent"

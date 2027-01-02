@@ -444,7 +444,10 @@ class GateTest {
           entry(Action.SWITCH_PUBLIC_PAGE_ON, PRACTICE_ADMIN),
           entry(Action.SWITCH_PUBLIC_PAGE_OFF, PRACTICE_ADMIN),
           entry(Action.SEE_PUBLIC_PAGE_OF_PRACTICE, SUPER_ADMIN),
-          entry(Action.ADD_PUBLIC_PAGE_ADDRESS, SUPER_ADMIN));
+          entry(Action.ADD_PUBLIC_PAGE_ADDRESS, SUPER_ADMIN),
+          // As above: only whoever has the page open.
+          entry(Action.SEARCH_FROM_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.CHECK_PUBLIC_FORM, LINK_HOLDER));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
@@ -819,10 +822,12 @@ class GateTest {
     for (var practice :
         Stream.of(never, practice(true, TRANSFERS), practice(false), practice(true), null)
             .toList()) {
-      assertThat(
-              gate.decide(
-                  new Caller.PageVisitor(UUID.randomUUID(), practice), Action.USE_PUBLIC_PAGE))
-          .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+      for (var action :
+          List.of(
+              Action.USE_PUBLIC_PAGE, Action.SEARCH_FROM_PUBLIC_PAGE, Action.CHECK_PUBLIC_FORM)) {
+        assertThat(gate.decide(new Caller.PageVisitor(UUID.randomUUID(), practice), action))
+            .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+      }
     }
     // One check of all three is enough, also when it doesn't count any more.
     var changedSince =

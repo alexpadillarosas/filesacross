@@ -249,6 +249,9 @@ class ReleaseWorkTest {
             .formatted(of.request()));
   }
 
+  /** Of the practice, where whatever it asks for arrives. */
+  private static final String INBOX = "checked@clinic.example";
+
   private static final String ARRIVALS = "core.email WHERE template = 'RECORD_ARRIVED'";
 
   private static final String RECEIPTS = "core.email WHERE template LIKE 'SENDING_RECEIPT%'";
@@ -769,7 +772,6 @@ class ReleaseWorkTest {
         "core.email | INSERT | NEW.template = 'RECORD_ARRIVED'"
       })
   void aFaultUndoesAllOfItAndTheNextRunFindsIt(String table, String change, String when) {
-    practices.checkInbox(practice, "inbox.release@clinic.example");
     var files = ready(3);
     fail(table, change, when);
     releases.runDue();
@@ -803,7 +805,6 @@ class ReleaseWorkTest {
   /** Two servers at the same moment. */
   @Test
   void twoServersReleaseItOnce() throws Exception {
-    practices.checkInbox(practice, "inbox.release@clinic.example");
     var files = ready(2);
     Callable<Void> first =
         () -> {
@@ -1455,6 +1456,16 @@ class ReleaseWorkTest {
 
   // RECEIPT
 
+  /** What the Old Practice got. Its own inbox tells the practice only that files are here. */
+  private static List<EmailSender.Email> sentReceipts() {
+    var all = SentEmails.all();
+    assertThat(all)
+        .filteredOn(email -> email.to().equals(INBOX))
+        .allSatisfy(
+            email -> assertThat(email.subject()).isEqualTo("Files for 7KQ-4TX have arrived"));
+    return all.stream().filter(email -> !email.to().equals(INBOX)).toList();
+  }
+
   private String receiptText() {
     return new String(
         StoredFiles.read(
@@ -1486,14 +1497,15 @@ class ReleaseWorkTest {
         (02) 5550 1199.\
         """
             .formatted(name);
-    assertThat(SentEmails.all())
+    assertThat(SentEmails.all()).hasSize(2);
+    assertThat(sentReceipts())
         .singleElement()
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(address);
           assertThat(email.subject()).isEqualTo("Receipt for 7KQ-4TX");
           assertThat(email.text().strip()).isEqualTo(body);
           assertThat(email.text()).doesNotContain("http", "@", TestSender.NAME);
-          assertThat(email.sender().replyTo()).isEqualTo("checked@clinic.example");
+          assertThat(email.sender().replyTo()).isEqualTo(INBOX);
         });
     var stored = receiptText();
     assertThat(stored)
@@ -1599,7 +1611,7 @@ class ReleaseWorkTest {
               .formatted(what, CLINIC.entry()));
     }
     emails.sendDue();
-    assertThat(SentEmails.all()).isEmpty();
+    assertThat(sentReceipts()).isEmpty();
     assertThat(history(opened)).last().isEqualTo("RECEIPT_NOT_DELIVERED JOB {}");
     assertThat(status(opened)).isEqualTo("RECEIVED");
     assertThat(stateOf(files.getFirst())).isEqualTo("PASSED");
@@ -1614,7 +1626,7 @@ class ReleaseWorkTest {
     ready(1);
     releases.runDue();
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(1);
+    assertThat(sentReceipts()).hasSize(1);
     var id = one("SELECT message_id FROM " + RECEIPTS);
     for (var time = 0; time < 2; time++) {
       report(new EmailReports.Report(id, kind, "receipt"));
@@ -1660,7 +1672,7 @@ class ReleaseWorkTest {
     endSuspension();
     clock.forward(Duration.ofMinutes(15));
     emails.sendDue();
-    assertThat(SentEmails.all()).hasSize(1);
+    assertThat(sentReceipts()).hasSize(1);
     assertThat(history(opened)).noneMatch(line -> line.startsWith("RECEIPT_NOT_DELIVERED"));
   }
 
@@ -1849,7 +1861,7 @@ class ReleaseWorkTest {
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'CLEARED'",
         // Written once. The first statement is allowed.
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = '2026-12-01T00:00:00Z' WHERE state = 'PASSED'; UPDATE core.incoming_file SET first_downloaded_at = now() WHERE state = 'PASSED'",
-        "incoming_file_subject_id_number_key | UPDATE core.incoming_file SET state = 'CLEARED' WHERE state = 'NEEDS_CONFIRMATION'; UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_subject_id_number_key | UPDATE core.incoming_file SET state = 'CLEARED', asked_at = NULL WHERE state = 'NEEDS_CONFIRMATION'; UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
         "incoming_file_first_download | UPDATE core.incoming_file SET first_downloaded_at = now(), virus_found_at = now() WHERE state = 'PASSED'",
         "delivery_released_whole | UPDATE transfers.delivery SET released_at = now(), left_out = '{}' WHERE released_at IS NULL",
         // A receipt is about a delivery of the same request.

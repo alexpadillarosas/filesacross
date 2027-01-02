@@ -52,6 +52,13 @@ const chosen = (label: string, name: string) =>
   join('target/e2e/chosen', label.replaceAll(' ', '-'), name);
 const sumOf = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
+/** The part of a Request with the files that came. The whole page is a section, too, and comes first. */
+const recordOn = (page: Page) =>
+  page
+    .locator('main section')
+    .filter({ has: page.getByRole('heading', { name: /'s record is here$/ }) })
+    .last();
+
 /** A file on this computer. Its name must be in no log. */
 function newFile(label: string, name: string, content: Buffer | string): string {
   const path = chosen(label, name);
@@ -264,7 +271,7 @@ for (const mode of MODES) {
         }
       });
       await desk.page.goto(`${STAFF}/requests/${sent.request}`);
-      const record = desk.page.locator('main section').first();
+      const record = recordOn(desk.page);
       await expect(record.getByRole('heading')).toContainText("'s record is here");
       await expect(record).toContainText('Sent by');
       await expect(record).toContainText('Summary.');
@@ -707,9 +714,10 @@ for (const mode of MODES) {
       await choose(page, 'Add another file', rest);
       await asking;
       endTime(sent);
-      await context.unrouteAll({ behavior: 'ignoreErrors' });
       page.once('dialog', (dialog) => void dialog.accept());
       await page.reload();
+      // Only now: a browser can still send what was held back, as long as its page is there.
+      await context.unrouteAll({ behavior: 'ignoreErrors' });
     });
 
     await test.step('the page says until when, and only the same file goes on', async () => {
@@ -900,7 +908,7 @@ test('what a browser could show is saved, also under a long name', async ({ brow
   project,
 }) => {
   test.setTimeout(240_000);
-  const label = `Shown ${project.name}`;
+  const label = `Saved ${project.name}`;
   const practice = newPractice(`${label} Clinic`);
   checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
   const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
@@ -940,7 +948,7 @@ test('what a browser could show is saved, also under a long name', async ({ brow
     }
   });
   await page.goto(`${STAFF}/requests/${sent.request}`);
-  const record = page.locator('main section').first();
+  const record = recordOn(page);
   await expect(record.getByRole('listitem')).toHaveCount(2);
   await expectNarrow(page);
   for (const name of names) {

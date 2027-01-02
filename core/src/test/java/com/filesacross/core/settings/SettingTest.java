@@ -174,6 +174,23 @@ class SettingTest {
       assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
       assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
     }
+    assertRange(Setting.PAGE_SEARCHES_PER_BROWSER, 100, 30, 300);
+    assertRange(Setting.PAGE_SEARCHES_PER_NETWORK, 1000, 300, 5000);
+    assertRange(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK, 5000, 5000, 50_000);
+    for (var setting :
+        List.of(
+            Setting.PAGE_SEARCHES_PER_BROWSER,
+            Setting.PAGE_SEARCHES_PER_NETWORK,
+            Setting.PAGE_SEARCHES_PER_WIDE_NETWORK)) {
+      assertThat(setting.type()).isEqualTo(Setting.Type.COUNT);
+      assertThat(setting.behaviour()).isEqualTo(Setting.Behaviour.LIVE);
+      assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.SUPER_ADMIN);
+    }
+    // So one browser never uses up what a whole connection has.
+    assertThat(Setting.PAGE_SEARCHES_PER_BROWSER.highest())
+        .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_NETWORK.lowest());
+    assertThat(Setting.PAGE_SEARCHES_PER_NETWORK.highest())
+        .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK.lowest());
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
