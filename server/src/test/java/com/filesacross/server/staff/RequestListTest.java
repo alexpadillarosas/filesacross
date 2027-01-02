@@ -82,7 +82,9 @@ class RequestListTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.files_asked, transfers.request,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
@@ -1252,7 +1254,9 @@ class RequestListTest {
       helper.asAdministrator(
           "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
               + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-              + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.files_asked,"
+              + " transfers.request_note, transfers.request_note_deletion,"
+              + " transfers.call_again, transfers.patient_call,"
+              + " transfers.files_asked,"
               + " transfers.request_sending, transfers.request_reminder, transfers.request");
       helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER USER");
       dropped.forEach(helper::asAdministrator);
