@@ -524,7 +524,7 @@ class PracticeTablesTest {
           'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
           'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
           'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
-          'FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
+          'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
           'DELETION_WARNING_NOT_DELIVERED']) type\
         """
             .formatted(own));
@@ -935,6 +935,7 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
+            "core.refuse_use_undone()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
             "transfers.check_address_change()",
@@ -1225,6 +1226,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signed_recipient WHERE practice_id",
             "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.form_email WHERE practice_id",
+            "DELETE FROM transfers.typed_recipient WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM transfers.directory_call WHERE practice_id",
@@ -1921,7 +1923,7 @@ class PracticeTablesTest {
   @Test
   void whatWasReleasedBeforeGetsItsWholeTime() throws SQLException {
     withOldDatabase(
-        "48",
+        "49",
         (database, owner) -> {
           var strongest = new Transactions(database);
           execute(
@@ -1959,6 +1961,13 @@ class PracticeTablesTest {
                         delete_at < now()) FROM core.incoming_file ORDER BY 1\
                       """))
               .containsExactly("1 t f", "2 f t", "3 t f");
+          // The migration took it away for a moment.
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      "SELECT relforcerowsecurity::text FROM pg_class WHERE oid = 'core.incoming_file'::regclass"))
+              .containsExactly("true");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

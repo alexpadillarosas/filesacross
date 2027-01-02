@@ -547,6 +547,51 @@ public class RemindedRequests {
             Map.of("pressedBy", staff.email(), "moves", moves, "until", until));
   }
 
+  /** Staff end it from a page that is right about everything. */
+  public void close(Sent which) {
+    var page = page(which);
+    var staff = practices.person(which.practice(), "STAFF");
+    var body = new HashMap<String, Object>();
+    body.put("pressedBy", staff.email());
+    body.put("status", page.getString("status"));
+    body.put("since", page.getString("since"));
+    body.put("telling", page.getString("stop.telling"));
+    body.put("choice", "NOT_REACHED");
+    var answer = postIn(practices.sessionOf(staff), path(which, "close"), body);
+    assertThat(answer.statusCode()).as(answer.asString()).isEqualTo(204);
+  }
+
+  /** Staff open it again, from a page that is right about its end. */
+  public Response reopen(Sent which) {
+    return toReopen(which, "STAFF").get();
+  }
+
+  /** The same press for later, by somebody who is signed in already. */
+  public Supplier<Response> toReopen(Sent which, String role) {
+    var person = practices.person(which.practice(), role);
+    var session = practices.sessionOf(person);
+    var since = page(which).getString("since");
+    return () ->
+        postIn(session, path(which, "reopen"), Map.of("pressedBy", person.email(), "since", since));
+  }
+
+  /** It is ready to be sent, and was sent before. This one leaves with a new link. */
+  public Sent sendReopened(Sent which) {
+    press(which.practice(), which.request(), "send", addressOf(which)).then().statusCode(204);
+    return new Sent(
+        which.practice(),
+        which.entry(),
+        which.request(),
+        addressOf(which),
+        leaves(which.request(), which.link().asked().reference(), which.entry()));
+  }
+
+  private String addressOf(Sent which) {
+    return ask(
+        "SELECT address FROM transfers.directory_address WHERE entry_id = '%s'"
+            .formatted(which.entry()));
+  }
+
   public Response endPause(Sent which, String shown) {
     var staff = practices.person(which.practice(), "STAFF");
     return postIn(

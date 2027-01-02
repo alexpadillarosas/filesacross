@@ -221,7 +221,12 @@ class SettingsTest {
           ('request.warning', 1), ('reset-link.per-person-per-day', 2),
           ('shared-entry-change.length', 14), ('upload.files', 50), ('upload.files-per-day', 500)\
         """);
-    helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(setting.key()));
+    if (setting == Setting.PAGE_CODES_PER_NETWORK) {
+      helper.asAdministrator(
+          "INSERT INTO core.setting VALUES ('page.codes-per-wide-network-per-hour', 200)");
+    }
+    var without = setting == Setting.PAGE_CODE ? Setting.PHONE_IDLE : setting;
+    helper.asAdministrator("DELETE FROM core.setting WHERE key = '%s'".formatted(without.key()));
     var before = stored();
     for (var value : new int[] {setting.lowest() - 1, setting.highest() + 1, -1, 1_000_000}) {
       change(setting, value)
@@ -594,6 +599,7 @@ class SettingsTest {
         "LINK_IDLE | 15 | core.link_visit | ends_at | true | 900",
         "SIGNING_LONGEST | 30 | core.page_visit | ends_at | true | 1200",
         "PHONE_IDLE | 10 | core.page_visit | ends_at | true | 600",
+        "PAGE_CODE | 15 | core.page_code | ends_at | true | 300",
         "HELP_IDLE | 5 | core.practice_help | ends_at | true | 300",
         "REMEMBERED_BROWSER | 1 | core.remembered_browser | ends_at | true | 85800",
         "REMEMBERED_BROWSER | 0 | core.remembered_browser | ends_at | true | -"
@@ -661,6 +667,7 @@ class SettingsTest {
             "core.visitor_session",
             "core.link_visit",
             "core.page_visit",
+            "core.page_code",
             "core.practice_help",
             "core.remembered_browser")
         .stream()
@@ -745,6 +752,9 @@ class SettingsTest {
             """,
             "UPDATE core.link_visit SET started_at = NOW - AGO, ends_at = NOW + interval '110 min'",
             "UPDATE core.page_visit SET started_at = NOW - AGO, ends_at = NOW + interval '50 min'",
+            """
+            UPDATE core.page_code SET made_at = NOW - AGO, ends_at = NOW - AGO + interval '30 min'\
+            """,
             """
             INSERT INTO core.practice_help (id, session_id, helped_practice_id, started_at, ends_at)
             SELECT gen_random_uuid(), s.id, p.id, NOW - AGO, NOW + interval '50 min'

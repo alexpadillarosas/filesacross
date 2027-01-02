@@ -49,6 +49,8 @@ import java.util.UUID;
  * @param file the number of the one that somebody downloaded, or null. Never its name
  * @param round with which time something was received it came, or null
  * @param receipt which receipt never arrived, or null
+ * @param blocked how many files were deleted that nobody could confirm, because a virus was found
+ *     in them, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -84,7 +86,8 @@ public record RequestHistoryEntry(
     Integer leftOut,
     Integer file,
     Integer round,
-    ReceiptKind receipt) {
+    ReceiptKind receipt,
+    Integer blocked) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -137,7 +140,9 @@ public record RequestHistoryEntry(
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList(),
-        event == RequestEvent.FILES_RECEIVED || event == RequestEvent.FILE_DOWNLOADED
+        event == RequestEvent.FILES_RECEIVED
+                || event == RequestEvent.FILE_DOWNLOADED
+                || isEndOfFiles(event)
             ? null
             : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
@@ -149,7 +154,13 @@ public record RequestHistoryEntry(
         event == RequestEvent.FILE_DOWNLOADED || event == RequestEvent.UNCONFIRMED_FILES_DELETED
             ? entry.round()
             : null,
-        event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null);
+        event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
+        isEndOfFiles(event) ? entry.number() : null);
+  }
+
+  private static boolean isEndOfFiles(RequestEvent event) {
+    return event == RequestEvent.RECEIVED_FILES_CONFIRMED
+        || event == RequestEvent.UNCONFIRMED_FILES_DELETED;
   }
 
   /** At first there was only one kind, and the entries didn't say so. */

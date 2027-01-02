@@ -86,6 +86,7 @@ public class EmailWorker {
           Template.SENDING_RECEIPT_INCOMPLETE,
           Template.CHECK_DELAYED_FOR_PRACTICE,
           Template.RECORD_ARRIVED,
+          Template.PAGE_FORM_SIGNED,
           Template.DELIVERY_RECEIPT,
           Template.DELIVERY_RECEIPT_COPY,
           Template.FILES_DELETED_SOON);
@@ -304,7 +305,8 @@ public class EmailWorker {
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
-          switch (validity == Validity.WAIT && email.code() != null ? Validity.NO : validity) {
+          var isCode = email.code() != null || template == Template.PAGE_CODE;
+          switch (validity == Validity.WAIT && isCode ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }

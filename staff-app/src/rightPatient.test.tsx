@@ -82,6 +82,21 @@ async function open(more: object = {}, situation: Situation = 'toConfirm') {
 const later = (situation: Situation, more: object = {}) => {
   answers[OPEN_ONE] = json(requestIn(situation, more));
 };
+const download = (file: string) => `POST practices/${PRACTICE}/requests/one/files/${file}/download`;
+const given = json({ address: 'https://store.example/one', firstDownloadedAt: AT });
+/** "Download" beside the file of this name. */
+async function pressIn(name: string) {
+  const row = [...document.querySelectorAll('li')].find(
+    (one) => one.querySelector('button') && plain(one.textContent).startsWith(name),
+  );
+  const one = row?.querySelector('button');
+  if (!one) {
+    throw new Error(`There is no download of "${name}"`);
+  }
+  one.focus();
+  fireEvent.click(one);
+  await pass();
+}
 const saved: Answer = () => Promise.resolve(new Response(null, { status: 204 }));
 
 beforeEach(() => {
@@ -155,11 +170,35 @@ describe('before every file was downloaded', () => {
     await open(withFiles(done(FIRST), { ...SECOND, blocked: true, firstDownloadedAt: undefined }));
     expect(text()).toContain(words.record.blocked);
     expect(text()).not.toContain('Still to download');
+    expect(headings()).toContain(
+      'Does the file that you can download belong to Quokka Inventedson?',
+    );
+    expect(text()).toContain(words.right.readyOfRest);
+    expect(text()).not.toContain('Every file was downloaded');
     await press("Yes, it is Quokka Inventedson's");
-    expect(headings()).toContain("Confirm this file is Quokka Inventedson's?");
+    expect(headings()).toContain(
+      "Confirm the file that can be downloaded is Quokka Inventedson's?",
+    );
     expect(text()).toContain("We'll also delete 1 blocked file, which nobody can download.");
     await press(NOW);
-    expect(confirms()[0]?.body).toMatchObject({ files: ['file-1', 'file-2'] });
+    expect(confirms()[0]?.body).toMatchObject({ files: ['file-1', 'file-2'], blocked: ['file-2'] });
+  });
+
+  it('beside a blocked one, nothing is said about "all" files', async () => {
+    const third = { ...SECOND, id: 'file-3', blocked: true };
+    await open(withFiles(done(FIRST), { ...SECOND, firstDownloadedAt: undefined }, third));
+    expect(headings()).toContain(
+      'Do all the files that you can download belong to Quokka Inventedson?',
+    );
+    expect(text()).toContain(words.right.missingOfRest);
+    later('toConfirm', withFiles(done(FIRST), done(SECOND), third));
+    answers[download('file-2')] = given;
+    await pressIn('Quokka scan.jpg');
+    await press("Yes, all that can be downloaded are Quokka Inventedson's");
+    expect(headings()).toContain(
+      "Confirm the 2 files that can be downloaded are Quokka Inventedson's?",
+    );
+    expect(text()).toContain('you say that you opened every file that can be downloaded');
   });
 
   it('with only blocked ones, there is nothing to confirm', async () => {
@@ -174,6 +213,10 @@ describe('before every file was downloaded', () => {
     await open({ status });
     expect(text()).toContain('Inventedson record.pdf');
     expect(headings()).not.toContain(TITLE);
+    expect(text()).toContain(
+      'We delete these files on 20 January 2027. Download what you need before that day.',
+    );
+    expect(text()).not.toContain('if nobody has confirmed');
   });
 });
 
@@ -198,6 +241,66 @@ it('each time that files came has its own day', async () => {
   });
 });
 
+it('one whose time was over stands where it was, with its day', async () => {
+  await open({
+    rounds: [
+      { ...ROUND, id: 'round-3', round: 3, files: [FIRST] },
+      { ...ROUND, files: [{ ...SECOND, id: 'file-3' }] },
+    ],
+    ended: [{ at: AT, round: 2, files: 3, blocked: 1 }],
+  });
+  expect(text()).toMatch(
+    /Inventedson record\.pdf.+3 files of round 2 were deleted on .*24 December 2026.*, because nobody confirmed them in time\. 1 of them was blocked because of a virus\..+Quokka scan\.jpg/,
+  );
+});
+
+it('once nothing is left, it still says so until the files are complete', async () => {
+  await open({ ended: [{ at: AT, round: 1, files: 2, blocked: 2 }] }, 'sent');
+  expect(text()).toMatch(
+    /2 files of round 1 were deleted on .+\. They were blocked because of a virus, so nobody could confirm them\./,
+  );
+});
+
+describe('a file whose download failed', () => {
+  it('must be downloaded again first, although somebody had it once', async () => {
+    await open();
+    expect(button(YES)).toBeDefined();
+    answers[download('file-1')] = problem(503, 'store-unavailable');
+    await pressIn('Inventedson record.pdf');
+    expect(text()).toContain('Still to download:Inventedson record.pdf');
+    expect(button(YES)).toBeUndefined();
+    answers[download('file-1')] = given;
+    await pressIn('Inventedson record.pdf');
+    expect(text()).not.toContain('Still to download');
+    expect(button(YES)).toBeDefined();
+  });
+
+  it('closes the question, also when the browser says it late', async () => {
+    await open();
+    answers[download('file-1')] = given;
+    await pressIn('Inventedson record.pdf');
+    await press(YES);
+    expect(headings()).toContain(QUESTION);
+    // Those of the tests before it can still be there.
+    fireEvent.load([...document.querySelectorAll('iframe')].at(-1) ?? document.body);
+    await pass();
+    expect(headings()).not.toContain(QUESTION);
+    expect(text()).toContain('Still to download:Inventedson record.pdf');
+  });
+
+  it('as one that is still asked for', async () => {
+    await open();
+    const answer = Promise.withResolvers<Response>();
+    answers[download('file-2')] = () => answer.promise;
+    await pressIn('Quokka scan.jpg');
+    expect(text()).toContain('Still to download:Quokka scan.jpg');
+    expect(button(YES)).toBeUndefined();
+    answer.resolve(Response.json({ address: 'https://store.example/two', firstDownloadedAt: AT }));
+    await pass();
+    expect(button(YES)).toBeDefined();
+  });
+});
+
 describe('the question', () => {
   it('says what is confirmed, and that it can not be undone', async () => {
     await open();
@@ -211,6 +314,9 @@ describe('the question', () => {
       "We'll permanently delete them from FilesAcross, and nobody can undo that. Check that you've added them to the patient's record first.",
     );
     expect(text()).toContain('The signed form, the receipts and the history stay.');
+    expect(text()).toContain(
+      'If a download failed or stopped, download that file again before you confirm.',
+    );
     expect(text()).not.toContain('blocked file');
     const group = document.activeElement?.closest('[role=group]');
     expect(group?.querySelectorAll('input, select')).toHaveLength(0);
@@ -247,7 +353,7 @@ describe('the question', () => {
     expect(confirms().map(({ body }) => body)).toEqual([
       {
         ...{ pressedBy: EMAIL, confirmed: true },
-        ...{ newest: 'round-1', files: ['file-1', 'file-2'] },
+        ...{ newest: 'round-1', files: ['file-1', 'file-2'], blocked: [] },
       },
     ]);
     answer.resolve(new Response(null, { status: 204 }));
@@ -290,9 +396,38 @@ describe('afterwards', () => {
       /Nobody confirmed the files in time, so we deleted them on .+\. If you still need them, phone Harbour Medical: [\d ()+]+\./,
     );
   });
+
+  it('nobody could confirm them, because all were blocked', async () => {
+    await open({ ended: [{ at: AT, round: 1, files: 2, blocked: 2 }] }, 'notCollected');
+    expect(text()).toMatch(
+      /We deleted the files on .+\. They were blocked because of a virus, so nobody could confirm them\. If you still need them, phone Harbour Medical: [\d ()+]+\./,
+    );
+    expect(text()).not.toContain('Nobody confirmed the files');
+  });
+
+  it('nobody confirmed them, and one was blocked', async () => {
+    await open({ ended: [{ at: AT, round: 1, files: 2, blocked: 1 }] }, 'notCollected');
+    expect(text()).toMatch(
+      /Nobody confirmed the files .+ 1 of them was blocked because of a virus\./,
+    );
+  });
 });
 
 describe('when it is refused', () => {
+  it('because a virus was found in one, the page says it before anybody asks again', async () => {
+    const confirm = await refused(409, 'files-changed');
+    later('toConfirm', withFiles(done(FIRST), done(SECOND, { blocked: true })));
+    await confirm();
+    expect(alerts()).toBe(words.right.otherFiles);
+    expect(text()).toContain(words.record.blocked);
+    expect(text()).toContain(words.record.blockedLate);
+    expect(headings()).not.toContain(QUESTION);
+    answers[CONFIRM] = saved;
+    await press("Yes, it is Quokka Inventedson's");
+    await press(NOW);
+    expect(confirms().at(-1)?.body).toMatchObject({ blocked: ['file-2'] });
+  });
+
   async function refused(status: number, code: string) {
     await open();
     answers[CONFIRM] = problem(status, code);
@@ -404,8 +539,24 @@ describe('the History', () => {
 
   it.each([
     [
-      { event: 'FILES_CONFIRMED', files: 2 },
+      { event: 'RECEIVED_FILES_CONFIRMED', files: 2 },
       "Somebody in your practice confirmed that 2 files are Quokka Inventedson's. Every copy in FilesAcross is deleted.",
+    ],
+    [
+      { event: 'RECEIVED_FILES_CONFIRMED', files: 2, blocked: 1 },
+      'Every copy in FilesAcross is deleted. 1 more file was blocked because of a virus. Nobody confirmed it, and it is deleted too.',
+    ],
+    [
+      { event: 'UNCONFIRMED_FILES_DELETED', files: 2, blocked: 2, round: 1 },
+      '2 files were deleted when their time was over. They were blocked because of a virus, so nobody could confirm them.',
+    ],
+    [
+      { event: 'UNCONFIRMED_FILES_DELETED', files: 1, blocked: 1, round: 2 },
+      '1 file of round 2 was deleted when its time was over. It was blocked because of a virus, so nobody could confirm it.',
+    ],
+    [
+      { event: 'UNCONFIRMED_FILES_DELETED', files: 3, blocked: 1, round: 1 },
+      '3 files were deleted, because nobody confirmed them in time. 1 of them was blocked because of a virus.',
     ],
     [
       { event: 'UNCONFIRMED_FILES_DELETED', files: 1, round: 1 },
@@ -417,7 +568,7 @@ describe('the History', () => {
     ],
     [
       { event: 'DELETION_WARNING_NOT_DELIVERED' },
-      "The email that files will be deleted couldn't be delivered to your practice. They are deleted on that day all the same.",
+      "An email that files will be deleted couldn't be delivered to your practice. They are deleted all the same when their time is over.",
     ],
     [
       { event: 'RECEIPT_NOT_DELIVERED', receipt: 'SENDING' },

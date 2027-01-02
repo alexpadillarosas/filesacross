@@ -827,7 +827,7 @@ for (const mode of MODES) {
 
   /** CLOSE of Story 3.8. The reason stays with the practice. */
   test(`Staff close a sent Request with a reason in ${mode}`, async ({ browser }, { project }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(240_000);
     const label = `${project.name} ${mode}`;
     const practice = newPractice(`Closing ${label} Clinic`);
     checkCompletely(practice, newPerson(practice, `Zita ${label}`, 'PRACTICE_ADMIN'));
@@ -865,6 +865,71 @@ for (const mode of MODES) {
     const email = await inEmailTo(sent.address, new RegExp(`^([^]*\nSubject: ${subject}\n[^]*)$`));
     expect(email).not.toContain(why);
     expect(email).not.toContain(sent.patient);
+
+    await test.step('the page says what is in the way of opening it again', async () => {
+      const inTheWay = async (words: RegExp) => {
+        await desk.reload();
+        await expect(
+          desk.getByRole('heading', { name: "This Request can't be opened again" }),
+        ).toBeVisible();
+        await expect(desk.getByText(words)).toBeVisible();
+        await expect(button(desk, 'Open it again')).toHaveCount(0);
+        await expectScreen(desk, 'Request', mode);
+      };
+      const one = `WHERE id = '${sent.request}'`;
+      inDatabase(`UPDATE transfers.request SET send_by = now() - interval '1 minute' ${one}`);
+      await inTheWay(/^Its signature is too old\./);
+      inDatabase(
+        `UPDATE transfers.request SET send_by = now() + interval '90 days' ${one};` +
+          ' INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,' +
+          ' created_at, practice_id) SELECT gen_random_uuid(), pack_id, entry_id,' +
+          " reverse(reference), 'WAITING_FOR_SIGNATURE', now(), now(), practice_id" +
+          ` FROM transfers.request ${one}`,
+      );
+      await inTheWay(/^The same form has another Request to this Old Practice/);
+      await expect(desk.getByRole('link', { name: /^Open the Request / })).toBeVisible();
+      inDatabase(
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN'" +
+          ` WHERE pack_id = '${sent.pack}' AND id <> '${sent.request}'`,
+      );
+    });
+
+    await test.step('they open it again, which brings the old link back to nobody', async () => {
+      inDatabase(
+        'INSERT INTO transfers.patient_check (pack_id, practice_id, state, kind, checked_by, checked_at)' +
+          ` SELECT '${sent.pack}', '${practice.id}', 'RECORDED', 'PHOTO_ID_IN_PERSON', id, now()` +
+          ` FROM core.person WHERE email = '${staff.email}'`,
+      );
+      await desk.reload();
+      const title = desk.getByRole('heading', { name: 'Open this Request again' });
+      await expect(title).toBeVisible();
+      await expect(desk.getByText('Opening it sends nothing.', { exact: false })).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await button(desk, 'Open it again').press('Enter');
+      await expect(desk.getByText('This Request is open again. Nothing was sent.')).toBeFocused();
+      await expect(title).toHaveCount(0);
+      await expect(
+        desk.getByText('The Request was opened again. Its status is now: Ready to send.'),
+      ).toBeVisible();
+      await expectScreen(desk, 'Request', mode);
+      await expectAccessibleOnPhone(desk);
+      await page.goto('about:blank');
+      await page.goto(sent.link);
+      await expectHeading(page, "This link doesn't work any more");
+    });
+
+    await test.step('once it is sent again, only the new link works', async () => {
+      await button(desk, 'Send the Request').press('Enter');
+      await expect(desk.getByText('The Request is sent.')).toBeVisible({ timeout: 40_000 });
+      const link = await inEmailTo(sent.address, /^(https:\S+\/upload#\S+)$/m);
+      secret(link.split('#')[1] ?? '');
+      await page.goto('about:blank');
+      await page.goto(sent.link);
+      await expectHeading(page, "This link doesn't work any more");
+      await page.goto(link);
+      await expectHeading(page, `${practice.name} is asking for a patient's records`);
+    });
 
     expect(visitor.mistakes).toEqual([]);
     // The reason that was missing first.
@@ -1147,6 +1212,10 @@ for (const mode of MODES) {
         desk.getByText("The Request is withdrawn. Its link doesn't work any more."),
       ).toBeFocused();
       await expect(desk.getByText('Closed: the permission was withdrawn').first()).toBeVisible();
+      const cannot = desk.getByRole('heading', { name: "This Request can't be opened again" });
+      await expect(cannot).toBeVisible();
+      await expect(button(desk, 'Open it again')).toHaveCount(0);
+      await expect(desk.getByRole('link', { name: 'Prepare a new Request' })).toBeVisible();
       await expectScreen(desk, 'Request', mode);
       await expectAccessibleOnPhone(desk);
     });

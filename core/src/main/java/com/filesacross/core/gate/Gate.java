@@ -99,6 +99,9 @@ public class Gate {
                   && caller instanceof Caller.GrantHolder holder
                   && holder.isConfirmed());
       case PAGE_VISITOR -> withSession(caller, caller instanceof Caller.PageVisitor);
+      case CONFIRMED_PAGE_VISITOR ->
+          withSession(
+              caller, caller instanceof Caller.PageVisitor visitor && visitor.isConfirmed());
       case WORKER -> allowedWhen(caller instanceof Caller.Worker);
     };
   }

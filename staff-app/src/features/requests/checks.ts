@@ -63,7 +63,7 @@ export function withNewestChecks(now: SigningPack, before: SigningPack | undefin
 
 /** All files were confirmed. Nothing of them stays on the page while it is loaded again. */
 export function withoutFiles(shown: OpenedRequest): OpenedRequest {
-  const now: OpenedRequest = { ...shown, status: 'COMPLETE', rounds: [] };
+  const now: OpenedRequest = { ...shown, status: 'COMPLETE', rounds: [], ended: [] };
   delete now.received;
   delete now.stop;
   return now;

@@ -1180,6 +1180,13 @@ REFUSED NOT_SCANNABLE" ] || return 1
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
   box rm /run/invented/records/0190c1a0-0000-7000-8000-0000000000f9
   check "none of these left anything" nothing_is_left
+  # Four times what the program may hold in memory. What isn't on the disk yet counts for that too.
+  local large=0190c1a0-0000-7000-8000-0000000000f5 large_size=$((256 * 1024 * 1024))
+  box truncate -s "$large_size" "/run/invented/incoming/$large"
+  check "a file much larger than the memory of the program arrives whole" test \
+    "$(echo "fetch $large invented $large_size 1000" | ask_one fetch) $(box stat -c %s "/var/lib/filesacross-check/$large")" = "ok $large_size"
+  box rm "/run/invented/incoming/$large"
+  check "and is taken away again" test "$(echo empty | ask_one fetch)" = ok
 
   # A check that waits for its question, so that one can look around in it.
   echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
@@ -1422,10 +1429,12 @@ REFUSED NOT_SCANNABLE"
     "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and a request whose time was over" test \
     "$(echo "add 1 $line 15 $one REQUEST_EXPIRED $about" | log_one)" = ok
+  check "and a request that was opened again" test \
+    "$(echo "add 1 $line 16 $one REQUEST_REOPENED $about" | log_one)" = ok
   check "and files that were confirmed" test \
-    "$(echo "add 1 $line 16 $one FILES_CONFIRMED $about" | log_one)" = ok
+    "$(echo "add 1 $line 17 $one FILES_CONFIRMED $about" | log_one)" = ok
   check "and files that nobody confirmed" test \
-    "$(echo "add 1 $line 17 $one FILES_NOT_COLLECTED $about" | log_one)" = ok
+    "$(echo "add 1 $line 18 $one FILES_NOT_COLLECTED $about" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -1450,6 +1459,7 @@ add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_EXPIRED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_REOPENED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
 add 1 $line 10 $one FILES_CONFIRMED $form $form $form 2026-12-24T01:00:00Z
@@ -1460,7 +1470,7 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 9
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 10
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

@@ -181,18 +181,39 @@ public enum Template {
   RECORD_ARRIVED(
       Audience.REPLY_INBOX, Action.EMAIL_RECORD_ARRIVED, EnumSet.of(Field.REFERENCE, Field.DATE)),
   /**
+   * To whoever fills in the form on a public page, to confirm the address. It comes from us, and
+   * anybody can have it sent to anybody, so it holds nothing that was typed.
+   */
+  PAGE_CODE(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_CODE,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.MINUTES, Field.CODE)),
+  /**
+   * To the same, from the practice, once that form is signed. It has no Reference, because nobody
+   * has looked at the form. The module that sends it brings the words.
+   */
+  PAGE_FORM_SIGNED(
+      Audience.PAGE_VISITOR,
+      Action.SEND_PAGE_FORM_SIGNED,
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE)),
+  /**
    * To the business that sent files, once the practice confirmed that they are the right ones. It
    * is a receipt, so it says everything that counts, and has no link. It doesn't say who confirmed.
    */
   DELIVERY_RECEIPT(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_RECORDS,
-      EnumSet.of(Field.PRACTICE_NAME, Field.REFERENCE, Field.NUMBER_OF_FILES, Field.CONFIRMED_AT)),
+      EnumSet.of(
+          Field.PRACTICE_NAME,
+          Field.REFERENCE,
+          Field.NUMBER_OF_FILES,
+          Field.BLOCKED_FILES,
+          Field.CONFIRMED_AT)),
   /** The same for the practice. */
   DELIVERY_RECEIPT_COPY(
       Audience.REPLY_INBOX,
       Action.EMAIL_ABOUT_RECORDS,
-      EnumSet.of(Field.REFERENCE, Field.NUMBER_OF_FILES, Field.CONFIRMED_AT)),
+      EnumSet.of(Field.REFERENCE, Field.NUMBER_OF_FILES, Field.BLOCKED_FILES, Field.CONFIRMED_AT)),
   /** Nobody has confirmed them, and they are deleted soon. It says only for which request. */
   FILES_DELETED_SOON(
       Audience.REPLY_INBOX, Action.EMAIL_ABOUT_RECORDS, EnumSet.of(Field.REFERENCE, Field.DATE));
@@ -247,6 +268,7 @@ public enum Template {
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
           FORM_TO_SIGN,
+          PAGE_FORM_SIGNED,
           DELIVERY_RECEIPT ->
           true;
       default -> false;

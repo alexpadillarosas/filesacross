@@ -1678,7 +1678,11 @@ class ReleaseWorkTest {
 
   // After a release
 
-  /** K3: neither a suspension nor the end of its time removes what the practice has. */
+  /**
+   * K3: nothing of this job removes what the practice has. Once its time is over, {@link
+   * com.filesacross.transfers.requests.UnconfirmedRecords} gives it up, which isn't run here, and
+   * never while the practice is suspended.
+   */
   @Test
   void whatThePracticeHasOutlivesTheTimeOfTheFileAndASuspension() {
     var files = ready(2);
@@ -1851,9 +1855,13 @@ class ReleaseWorkTest {
         "delivery_released_stays | UPDATE transfers.delivery SET left_out = '{VIRUS}' WHERE released_at IS NOT NULL",
         "delivery_released_stays | UPDATE transfers.delivery SET state = 'DRAFT', returned_why = 'CANCELLED' WHERE released_at IS NOT NULL",
         "delivery_released_stays | DELETE FROM transfers.delivery WHERE released_at IS NOT NULL",
-        // Each has its whole time. Otherwise it would be overdue, and go without a warning.
-        "incoming_file_kept_check | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
-        "incoming_file_kept_check | UPDATE core.incoming_file SET delete_at = passed_at + interval '6 days' WHERE state = 'PASSED'",
+        // Each gets an end of its own, and keeps it.
+        "incoming_file_new_end | UPDATE core.incoming_file SET state = 'PASSED', passed_at = now(), next_try = now(), number = 1 WHERE state = 'CLEARED'",
+        "incoming_file_same_end | UPDATE core.incoming_file SET delete_at = delete_at + interval '1 day' WHERE state = 'PASSED'",
+        "incoming_file_same_end | UPDATE core.incoming_file SET passed_at = passed_at + interval '1 day' WHERE state = 'PASSED'",
+        // The first statement is allowed.
+        "delivery_last_warning_stays | UPDATE transfers.delivery SET last_warned_for = now(), last_warned_at = now() WHERE released_at IS NOT NULL; UPDATE transfers.delivery SET last_warned_at = now() - interval '1 hour' WHERE released_at IS NOT NULL",
+        "delivery_last_warning_stays | UPDATE transfers.delivery SET last_warned_for = now(), last_warned_at = now() WHERE released_at IS NOT NULL; UPDATE transfers.delivery SET last_warned_for = NULL, last_warned_at = NULL WHERE released_at IS NOT NULL",
         "delivery_released_stays | UPDATE transfers.delivery SET first_warned_for = now(), left_out = '{VIRUS}' WHERE released_at IS NOT NULL",
         "delivery_warned_check | UPDATE transfers.delivery SET last_warned_for = now() WHERE released_at IS NOT NULL",
         "delivery_warned_check | UPDATE transfers.delivery SET first_warned_for = now() WHERE released_at IS NULL",

@@ -517,7 +517,7 @@ class RequestEmailTest {
             request to download them.
 
             Check every file before you add it to a record. We delete these files on 4 February \
-            2027 if nobody has confirmed them by then.\
+            2027, or as soon as somebody has confirmed them.\
             """);
     assertThat(Template.RECORD_ARRIVED.fields())
         .containsExactlyInAnyOrder(Field.REFERENCE, Field.DATE);
@@ -555,6 +555,8 @@ class RequestEmailTest {
     assertThat(fields).contains(Field.REFERENCE);
     assertThat(List.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.DATE))
         .containsAll(fields);
+    assertThat(fields.contains(Field.DATE))
+        .isEqualTo(template == Template.RECORD_ARRIVED || template == Template.FILES_DELETED_SOON);
     var standard = RequestEmails.WORDS.text(template);
     var lines = RequestEmails.WORDS.lines();
     var kept =
@@ -572,13 +574,17 @@ class RequestEmailTest {
     assertThat(letter.body())
         .isEqualTo(
             """
-            Nobody has confirmed the files for your request 7KQ-4TX yet. We delete them for good \
+            The files for your request 7KQ-4TX are still in FilesAcross. We delete them for good \
             on 4 February 2027. Sign in to FilesAcross to download and check them before then.\
             """);
     assertThat(Template.FILES_DELETED_SOON.audience()).isEqualTo(Audience.REPLY_INBOX);
   }
 
   private static Letter confirmed(Template template, String practice) {
+    return confirmed(template, practice, "");
+  }
+
+  private static Letter confirmed(Template template, String practice, String blocked) {
     return Wordings.example(
         template,
         Map.of(
@@ -589,8 +595,33 @@ class RequestEmailTest {
             Field.CONFIRMED_AT,
             "5 January 2027, 10:07 am Australian Eastern Daylight Time",
             Field.NUMBER_OF_FILES,
-            "3"),
+            "3",
+            Field.BLOCKED_FILES,
+            blocked),
         RequestEmails.WORDS.text(template));
+  }
+
+  /** So that a smaller number than in the first receipt isn't a riddle. */
+  @ParameterizedTest
+  @EnumSource(
+      value = Template.class,
+      names = {"DELIVERY_RECEIPT", "DELIVERY_RECEIPT_COPY"})
+  void bothReceiptsSayWhatWasBlocked(Template template) {
+    assertThat(new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+        .isEqualTo(
+            "2 more files were blocked because of a virus. Nobody confirmed them, and they are"
+                + " deleted too.");
+    var body =
+        confirmed(
+                template,
+                "Invented Harbour Practice",
+                new DeliveryReceipts(null, null).wordsOf(Field.BLOCKED_FILES))
+            .body();
+    assertThat(body)
+        .contains(
+            "Files confirmed now: 3.",
+            "Time.\n\n2 more files were blocked because of a virus. Nobody confirmed them, and they"
+                + " are deleted too.\n\nFilesAcross is deleting");
   }
 
   @Test
@@ -601,8 +632,8 @@ class RequestEmailTest {
         .isEqualTo(
             """
             Invented Harbour Practice has confirmed that the files for the request 7KQ-4TX \
-            belong to the right patient. Files: 3. Confirmed on 5 January 2027, 10:07 am \
-            Australian Eastern Daylight Time.
+            belong to the right patient. Files confirmed now: 3. Confirmed on 5 January 2027, \
+            10:07 am Australian Eastern Daylight Time.
 
             FilesAcross is deleting its copies now. Keep this email as your receipt. You don't \
             need to do anything.\
@@ -613,7 +644,8 @@ class RequestEmailTest {
         .isEqualTo(
             """
             You confirmed that the files for the request 7KQ-4TX belong to the right patient. \
-            Files: 3. Confirmed on 5 January 2027, 10:07 am Australian Eastern Daylight Time.
+            Files confirmed now: 3. Confirmed on 5 January 2027, 10:07 am Australian Eastern \
+            Daylight Time.
 
             FilesAcross is deleting its copies now. The signed form, the receipts and the history \
             stay in FilesAcross. Keep this email as your receipt. You don't need to do anything.\

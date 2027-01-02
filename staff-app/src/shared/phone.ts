@@ -8,8 +8,11 @@ export function phoneDigits(typed: string): string {
   return rest.startsWith('1') && !zero ? rest : `0${rest}`;
 }
 
-/** As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. */
-export const groupPhone = (digits: string): string =>
+/**
+ * As an Australian number is usually written, such as (02) 5550 1234 or 0491 570 006. Empty for an
+ * Old Practice that isn't in the Directory, because nobody knows its number.
+ */
+export const groupPhone = (digits: string | undefined = ''): string =>
   digits
     .replace(/^(0[2378])(\d{4})(\d{4})$/, '($1) $2 $3')
     .replace(/^(0[45]\d\d|1[38]00)(\d{3})(\d{3})$/, '$1 $2 $3')

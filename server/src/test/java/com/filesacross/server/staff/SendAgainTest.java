@@ -712,6 +712,8 @@ class SendAgainTest {
         switch (status) {
           case WAITING_FOR_SIGNATURE, READY_TO_SEND -> "request-changed";
           case COMPLETE, CLOSED -> "request-ended";
+          // Nobody has checked it yet.
+          case NEW_FROM_WEBSITE -> "request-not-ready";
           default -> "request-sent";
         };
     assertRefused(sendAgain(one, NEW), 409, code);
@@ -1718,7 +1720,15 @@ class SendAgainTest {
     post(
             one,
             "requests/%s/withdraw".formatted(one.request()),
-            Map.of("status", statusOf(one), "telling", telling, "pressedBy", one.staff().email()))
+            Map.of(
+                "status",
+                statusOf(one),
+                "since",
+                helper.sinceOf(one.request()),
+                "telling",
+                telling,
+                "pressedBy",
+                one.staff().email()))
         .then()
         .statusCode(204);
     afterTheSeconds();

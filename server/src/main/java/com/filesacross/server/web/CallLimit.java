@@ -70,4 +70,9 @@ class CallLimit {
     counters[counter]++;
     return true;
   }
+
+  /** For tests, which all call within the same minute. */
+  synchronized void forget() {
+    counters = new short[COUNTERS];
+  }
 }

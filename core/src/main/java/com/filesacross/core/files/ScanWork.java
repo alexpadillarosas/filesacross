@@ -122,20 +122,23 @@ public class ScanWork {
   private boolean take(Connection connection, UUID id, Result result) throws SQLException {
     askTheGate(connection);
     var file = ArrivedFile.hold(connection, id).orElse(null);
-    if (file == null || file.state() == IncomingState.REMOVING) {
+    if (file == null) {
       return true;
     }
     if (file.state() == IncomingState.UPLOADING) {
       // The scanner was faster than the page, which hasn't said yet that this is the whole file.
       return false;
     }
-    if (!file.tag().equals(result.tag())) {
+    // One that was given up before it arrived has none.
+    if (!result.tag().equals(file.tag())) {
       LOG.warnf("The scan of the file %s was about another object", id);
       return true;
     }
     var verdict = ScanVerdict.of(result);
-    if (verdict == ScanVerdict.VIRUS && file.state() == IncomingState.PASSED) {
-      noteLateVirus(connection, id);
+    if (file.state() == IncomingState.PASSED || file.state() == IncomingState.REMOVING) {
+      if (verdict == ScanVerdict.VIRUS) {
+        noteLateVirus(connection, id);
+      }
     } else if (verdict == ScanVerdict.VIRUS) {
       // Also after it passed before: the scanner learns new viruses every day.
       files.refuse(connection, file, RefusedWhy.VIRUS, null);
@@ -150,13 +153,16 @@ public class ScanWork {
     return true;
   }
 
-  /** The practice has it, so it stays, and the Super Admin hears of it. */
+  /**
+   * The practice has it, or had it until it was confirmed or its time was over. Somebody can have
+   * opened it, so the Super Admin hears of it. Nothing of one that the practice never had.
+   */
   private void noteLateVirus(Connection connection, UUID id) throws SQLException {
     try (var change =
         connection.prepareStatement(
             """
             UPDATE core.incoming_file SET virus_found_at = ?
-            WHERE id = ? AND state = 'PASSED' AND virus_found_at IS NULL RETURNING practice_id\
+            WHERE id = ? AND passed_at IS NOT NULL AND virus_found_at IS NULL RETURNING practice_id\
             """)) {
       change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
       change.setObject(2, id);

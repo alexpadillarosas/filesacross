@@ -5,7 +5,7 @@ import { refusalOf } from './requests';
 type Schemas = components['schemas'];
 
 /** What the page showed when somebody confirmed. By the IDs, because the server compares them. */
-export type ShownFiles = Pick<Schemas['RightPatientRequest'], 'newest' | 'files'>;
+export type ShownFiles = Pick<Schemas['RightPatientRequest'], 'newest' | 'files' | 'blocked'>;
 
 /** Nothing was confirmed or deleted. */
 const REFUSALS = [

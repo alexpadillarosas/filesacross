@@ -18,7 +18,7 @@ read -r -t 2 -n 400 what entry || failed "nothing was asked"
 id='[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}'
 moment='20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z'
 # Only IDs, one word and a moment, so that nothing about a patient can get into the log.
-about="(REQUEST_WITHDRAWN|REQUEST_CLOSED|REQUEST_EXPIRED|PERSON_NOT_BELIEVED|NOTE_DELETED|FILES_CONFIRMED|FILES_NOT_COLLECTED) $id $id -|(ADDRESS_STOPPED|ADDRESS_REPLACED|ADDRESS_REVERSED|ADDRESS_CONFIRMED_AGAIN) $id $id $id"
+about="(REQUEST_WITHDRAWN|REQUEST_CLOSED|REQUEST_EXPIRED|REQUEST_REOPENED|PERSON_NOT_BELIEVED|NOTE_DELETED|FILES_CONFIRMED|FILES_NOT_COLLECTED) $id $id -|(ADDRESS_STOPPED|ADDRESS_REPLACED|ADDRESS_REVERSED|ADDRESS_CONFIRMED_AGAIN) $id $id $id"
 [[ $entry =~ ^1\ ($id)\ ([1-9][0-9]{0,11})\ ($id)\ ($about)\ $moment$ ]] ||
   refused "this is not an entry"
 name=$(printf '%s/%012d-%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}")

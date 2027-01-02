@@ -1,5 +1,6 @@
-import type { Authority, TypedSigner } from '../../api/forms';
+import type { Authority, TypedSigner, WrongSignature } from '../../api/forms';
 import type {
+  AskedCode,
   NamedPractice,
   PublicForm,
   TypedForm,
@@ -16,9 +17,18 @@ export const PLACES = [
   'practices',
   'helper',
   'whole',
+  'address',
+  'code',
+  'confirm',
+  'sign',
 ] as const;
 export type Place = (typeof PLACES)[number];
 export type Step = Exclude<Place, 'start'>;
+/** What comes before the whole form. */
+export type Question = Exclude<Step, 'whole' | 'address' | 'code' | 'confirm' | 'sign'>;
+
+export const placeOf = (place: Place) => PLACES.indexOf(place);
+const WHOLE = placeOf('whole');
 
 /** What is typed about an Old Practice before it is on the form. */
 export interface Draft {
@@ -91,7 +101,7 @@ export function toSend(typed: Typed): TypedForm {
 }
 
 /** The same field has another meaning for the server when somebody else signs. */
-export function stepOf(field: WrongField): Step {
+export function stepOf(field: WrongField): Question {
   switch (field) {
     case 'NAME':
     case 'DATE_OF_BIRTH':
@@ -158,7 +168,7 @@ export const draftOf = ({ name, suburb }: NamedPractice, place: number): Draft =
 });
 
 /** What can be seen without the server, which checks everything again. */
-export function wrongIn(typed: Typed, step: Step): WrongInForm[] {
+export function wrongIn(typed: Typed, step: Question): WrongInForm[] {
   const wrong: WrongInForm[] = [];
   const need = (field: WrongField, text: string) => {
     if (isEmpty(text)) {
@@ -194,13 +204,12 @@ export function wrongIn(typed: Typed, step: Step): WrongInForm[] {
       }
       break;
     case 'whom':
-    case 'whole':
       break;
   }
   return wrong;
 }
 
-export function stepAfter(step: Step, typed: Typed): Step {
+export function stepAfter(step: Question, typed: Typed): Step {
   switch (step) {
     case 'whom':
       return 'person';
@@ -211,10 +220,81 @@ export function stepAfter(step: Step, typed: Typed): Step {
     case 'practices':
       return typed.whom === 'other' ? 'whole' : 'helper';
     case 'helper':
-    case 'whole':
       return 'whole';
   }
 }
+
+/** Where the codes go. Messages too, later. */
+export const addressOf = (typed: Typed) => typed.email.trim();
+
+/** Every text that is signed, in the order in which it is read. */
+const textsOf = (form: PublicForm) => [
+  form.intro,
+  ...form.details.map(({ label, value }) => `${label}: ${value}`),
+  ...(form.who
+    ? [...form.who.details.map(({ label, value }) => `${label}: ${value}`), form.who.text]
+    : []),
+  ...form.oldPractices,
+  ...form.know,
+  form.agreement,
+];
+
+/** What a form says that the other one doesn't. */
+function onlyIn(one: PublicForm, other: PublicForm | undefined): string[] {
+  const known = new Set(other && textsOf(other));
+  return textsOf(one).filter((text) => !known.has(text));
+}
+
+/** What somebody who has read the one before doesn't know yet. */
+export interface Changed {
+  added: readonly string[];
+  gone: readonly string[];
+}
+
+export const changedIn = (before: PublicForm | undefined, now: PublicForm): Changed => ({
+  added: onlyIn(now, before),
+  gone: before ? onlyIn(before, now) : [],
+});
+
+/** Why a step after the whole form led no further. */
+export type Trouble =
+  /** As many codes as can be sent within an hour. */
+  | { is: 'limit' }
+  /** Nobody knows whether a code was sent. */
+  | { is: 'not-asked' }
+  | { is: 'not-a-code' }
+  | { is: 'wrong-code' }
+  | { is: 'blocked'; minutes: number }
+  /** Nobody knows whether the code was right. */
+  | { is: 'not-entered' }
+  | { is: 'missing'; missing: readonly WrongSignature[] }
+  /** Nobody knows whether it was signed. */
+  | { is: 'unsure' }
+  | { is: 'too-many-tries' }
+  /** @param wait in minutes, after too many calls from this network */
+  | { is: 'too-busy'; about: Doing; wait: number };
+
+/** What is on its way. */
+export type Doing = 'ask' | 'enter' | 'sign';
+
+/** Everything between the whole form and its signature. */
+export interface Signing {
+  /** The last code that was asked for, and for which address. */
+  asked: (AskedCode & { email: string; times: number }) | undefined;
+  /** The address that was confirmed for this form. Another one needs its own code. */
+  confirmed: string | undefined;
+  doing: Doing | undefined;
+  trouble: Trouble | undefined;
+  /** The form says something else than what was read. */
+  changed: Changed | undefined;
+  /** The server doesn't know the confirmed address any more. */
+  isCodeNeeded: boolean;
+}
+
+const NOT_SIGNING: Signing = {
+  ...{ asked: undefined, confirmed: undefined, doing: undefined, trouble: undefined },
+  ...{ changed: undefined, isCodeNeeded: false },
+};
 
 /** Without capitals and with single spaces, as far as the page can tell. The server knows more. */
 const wordsOf = ({ name, suburb, state }: NamedPractice) =>
@@ -246,6 +326,36 @@ export interface FormState {
   failed: Failed | undefined;
   /** Whether "Clear everything?" waits for an answer. */
   isClearing: boolean;
+  signing: Signing;
+  /** How many signatures of this form nobody has heard of yet, also after somebody moved on. */
+  onTheirWay: number;
+  /**
+   * The form before this empty one was signed, and nothing else of it is known here: as it was
+   * last, or before it was changed.
+   */
+  signed: 'now' | 'before' | undefined;
+}
+
+/** Whether a code for the address on the form was asked for that can still be typed. */
+export const isAsked = ({ typed, signing }: FormState) => signing.asked?.email === addressOf(typed);
+
+export const isConfirmed = ({ typed, signing }: FormState) =>
+  signing.confirmed !== undefined && signing.confirmed === addressOf(typed);
+
+/** No place without what it needs: a code that was asked for, or an address that is confirmed. */
+function allowed(state: FormState, at: Place): Place {
+  switch (at) {
+    case 'helper':
+      // Nobody is asked for a helper when somebody else signs.
+      return state.typed.whom === 'other' ? 'practices' : at;
+    case 'code':
+      return !isConfirmed(state) && isAsked(state) ? at : 'address';
+    case 'confirm':
+    case 'sign':
+      return isConfirmed(state) ? at : 'address';
+    default:
+      return at;
+  }
 }
 
 /** @param wait in minutes, after too many calls from this network */
@@ -257,6 +367,7 @@ export const freshForm = (): FormState => ({
   typed: nothingTyped(),
   ...{ at: 'start', furthest: 0, wrong: [], ready: undefined },
   ...{ isCorrecting: false, isBusy: false, failed: undefined, isClearing: false },
+  ...{ signing: NOT_SIGNING, onTheirWay: 0, signed: undefined },
 });
 
 export type FormAction =
@@ -265,16 +376,33 @@ export type FormAction =
   /** The browser went back or forward. */
   | { is: 'moved'; to: number; isCorrecting: boolean }
   | { is: 'refuse'; wrong: readonly WrongInForm[] }
-  | { is: 'send' }
+  | { is: 'send'; doing?: Doing }
   | { is: 'fail'; failed: Failed }
   | { is: 'correct'; wrong: readonly WrongInForm[]; to: Step }
   | { is: 'ready'; ready: PublicForm }
+  /** @param isHere as below */
+  | { is: 'asked'; email: string; code: AskedCode; isHere: boolean }
+  /** @param isHere whether whoever did it still waits for the answer */
+  | { is: 'confirmed'; email: string; isHere: boolean }
+  | { is: 'trouble'; trouble: Trouble }
+  | { is: 'code-needed' }
+  | { is: 'changed'; now: PublicForm }
+  /** @param as how it is signed: as it was last, or before it was changed */
+  | { is: 'signed'; as: 'now' | 'before' }
+  /** Somebody heard what became of a signature, or nobody ever will. */
+  | { is: 'heard' }
   /** Somebody is asked whether all of it goes, and nothing else happens meanwhile. */
   | { is: 'ask-to-clear' }
   | { is: 'keep' }
   | { is: 'clear' };
 
 export function change(state: FormState, action: FormAction): FormState {
+  const { signing } = state;
+  /** Nothing is on its way any more, and nothing is said about it. */
+  const quiet: Signing = {
+    ...signing,
+    ...{ doing: undefined, trouble: undefined, changed: undefined, isCodeNeeded: false },
+  };
   switch (action.is) {
     case 'type': {
       const typed = { ...state.typed, ...action.part };
@@ -282,43 +410,98 @@ export function change(state: FormState, action: FormAction): FormState {
     }
     case 'go': {
       const { to, isCorrecting = false } = action;
-      const furthest = Math.max(state.furthest, PLACES.indexOf(to));
-      return { ...state, at: to, furthest, isCorrecting, wrong: [], failed: undefined };
-    }
-    case 'moved': {
-      const last = PLACES.indexOf('whole');
-      const most = Math.min(state.furthest, state.ready ? last : last - 1);
-      const at = PLACES[Math.max(0, Math.min(action.to, most))] ?? 'start';
-      // Nobody is asked for a helper when somebody else signs.
-      const shown = at === 'helper' && state.typed.whom === 'other' ? 'practices' : at;
+      const furthest = Math.max(state.furthest, placeOf(to));
       return {
         ...state,
-        ...{ at: shown, wrong: [], isCorrecting: action.isCorrecting },
-        ...{ isBusy: false, failed: undefined },
+        ...{ at: to, furthest, isCorrecting, wrong: [], failed: undefined, signing: quiet },
+      };
+    }
+    case 'moved': {
+      const most = state.ready ? state.furthest : Math.min(state.furthest, WHOLE - 1);
+      const at = PLACES[Math.max(0, Math.min(action.to, most))] ?? 'start';
+      return {
+        ...state,
+        ...{ at: allowed(state, at), wrong: [], isCorrecting: action.isCorrecting },
+        ...{ isBusy: false, failed: undefined, signing: quiet, signed: undefined },
       };
     }
     case 'refuse':
       return { ...state, wrong: action.wrong, failed: undefined };
     case 'send':
-      return { ...state, isBusy: true, wrong: [], failed: undefined };
+      return {
+        ...state,
+        ...{ isBusy: true, wrong: [], failed: undefined },
+        onTheirWay: state.onTheirWay + (action.doing === 'sign' ? 1 : 0),
+        signing: { ...quiet, doing: action.doing },
+      };
     case 'fail':
-      return { ...state, isBusy: false, failed: action.failed };
+      return { ...state, isBusy: false, failed: action.failed, signing: quiet };
     case 'correct': {
       const draft = draftOfWrong(state.typed.practices, action.wrong);
       return {
         ...state,
         ...(draft && { typed: { ...state.typed, draft } }),
         ...{ isBusy: false, isCorrecting: true, at: action.to, wrong: action.wrong },
+        signing: quiet,
       };
     }
     case 'ready':
       return {
         ...state,
-        ...{ isBusy: false, isCorrecting: false, at: 'whole', furthest: PLACES.length - 1 },
-        ...{ wrong: [], ready: action.ready },
+        // Whatever came after it was about another text, so nobody is there before reading this one.
+        ...{ isBusy: false, isCorrecting: false, at: 'whole', furthest: WHOLE },
+        ...{ wrong: [], ready: action.ready, signing: quiet },
       };
+    case 'asked': {
+      const { email, code } = action;
+      const times = signing.asked?.email === email ? signing.asked.times + 1 : 1;
+      const asked = { ...code, email, times };
+      return action.isHere
+        ? {
+            ...state,
+            ...{ isBusy: false, at: 'code', furthest: Math.max(state.furthest, placeOf('code')) },
+            signing: { ...quiet, asked },
+          }
+        : // It is on its way all the same, so nobody needs another one.
+          { ...state, signing: { ...signing, asked } };
+    }
+    case 'confirmed': {
+      // The others that were sent for this form don't work any more.
+      const confirmed = { asked: undefined, confirmed: action.email };
+      return action.isHere
+        ? {
+            ...state,
+            ...{ isBusy: false, at: 'confirm' },
+            furthest: Math.max(state.furthest, placeOf('confirm')),
+            signing: { ...quiet, ...confirmed },
+          }
+        : { ...state, signing: { ...signing, ...confirmed } };
+    }
+    case 'trouble':
+      return { ...state, isBusy: false, signing: { ...quiet, trouble: action.trouble } };
+    case 'code-needed':
+      return {
+        ...state,
+        ...{ isBusy: false, at: 'address', furthest: placeOf('address') },
+        signing: { ...NOT_SIGNING, isCodeNeeded: true },
+      };
+    case 'changed':
+      return {
+        ...state,
+        ...{ isBusy: false, at: 'whole', furthest: WHOLE, ready: action.now },
+        signing: { ...quiet, changed: changedIn(state.ready, action.now) },
+      };
+    case 'signed':
+      return { ...freshForm(), signed: action.as };
+    case 'heard':
+      return { ...state, onTheirWay: Math.max(0, state.onTheirWay - 1) };
     case 'ask-to-clear':
-      return { ...state, isBusy: false, isClearing: true };
+      return {
+        ...state,
+        isBusy: false,
+        isClearing: true,
+        signing: { ...signing, doing: undefined },
+      };
     case 'keep':
       return { ...state, isClearing: false };
     case 'clear':

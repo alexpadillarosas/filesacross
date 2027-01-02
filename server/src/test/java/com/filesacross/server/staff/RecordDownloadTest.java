@@ -8,6 +8,7 @@ import static org.hamcrest.Matchers.equalTo;
 
 import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.UploadLinks;
+import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailSender;
@@ -21,6 +22,7 @@ import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.RemovalWork;
 import com.filesacross.core.gate.Gate;
+import com.filesacross.core.names.TypedName;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.Asked;
 import com.filesacross.server.testing.OpenedRequests.How;
@@ -34,13 +36,16 @@ import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import com.filesacross.transfers.requests.ArrivalNotices;
 import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.ReleaseWork;
+import io.quarkus.arc.ClientProxy;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -87,6 +92,9 @@ class RecordDownloadTest {
   private static final String NAME =
       remember("Zoë \"quoted\"; filename=x <script> \u202Egnp.fdp \uD83E\uDE7A downloads.pdf");
 
+  /** As it's kept and shown, because signs that nobody can see go when a file arrives. */
+  private static final String KEPT = remember(TypedName.clean(NAME));
+
   /** The one that {@link OpenedRequests} gives the practice, with all checks. */
   private static final String INBOX = "checked@clinic.example";
 
@@ -97,6 +105,7 @@ class RecordDownloadTest {
   @Inject TwoPractices practices;
   @Inject OpenedRequests requests;
   @Inject ReleaseWork releases;
+  @Inject ArrivalNotices arrivals;
   @Inject RemovalWork removals;
   @Inject EmailWorker emails;
   @Inject Transactions transactions;
@@ -390,7 +399,7 @@ class RecordDownloadTest {
         .containsExactly("NOT_FOUND", "MATCHED", "DIFFERENT", "NOT_READABLE");
     assertThat(page.getList("rounds[0].files.number", Integer.class)).containsExactly(1, 2, 3, 4);
     assertThat(page.getList("rounds[0].files.name", String.class))
-        .containsExactly("0 " + NAME, "1 " + NAME, "2 " + NAME, "3 " + NAME);
+        .containsExactly("0 " + KEPT, "1 " + KEPT, "2 " + KEPT, "3 " + KEPT);
     assertThat(page.getList("rounds[0].files.savedAs", String.class))
         .containsExactly("7KQ-4TX-1.pdf", "7KQ-4TX-2.pdf", "7KQ-4TX-3.pdf", "7KQ-4TX-4.pdf");
     assertThat(page.getList("rounds[0].files.blocked", Boolean.class)).containsOnly(false);
@@ -550,6 +559,8 @@ class RecordDownloadTest {
   @Test
   void theFileOfAnotherRequestIsNotFoundEvenInTheOwnPractice() {
     var file = receiveOne();
+    // The other one has files too, or nobody would even look for this one among them.
+    receive(other, Compared.MATCHED);
     var answer =
         postIn(session, path(practice, other.request(), file), Map.of("openedBy", admin.email()));
     assertRefused(answer, 404, "not-found");
@@ -1005,7 +1016,7 @@ class RecordDownloadTest {
   @Test
   void onePracticeNeverKeepsTheOthersFromTheStore() throws Exception {
     var file = receiveOne();
-    // The link of the other Request is read from the last email that left.
+    // What is due goes first, because the next one to open takes the newest email for its own.
     emails.sendDue();
     var clinic =
         requests
@@ -1090,15 +1101,49 @@ class RecordDownloadTest {
         .isEqualTo("1");
   }
 
+  /**
+   * No flow gets here: only a practice that was checked with its inbox can ask for files, and it
+   * never loses what was checked last. So the one step is asked by itself, once with the inbox and
+   * once after the checks were taken away behind the back of the program.
+   */
   @Test
-  void withoutAReplyInboxThePageSaysItAllTheSame() {
+  void withoutAReplyInboxNobodyIsTold() {
+    var file = receiveOne();
+    assertThat(arrivalEmails()).isEqualTo("1");
+    helper.asAdministrator("DELETE FROM core.email WHERE template = 'RECORD_ARRIVED'");
+    tellAgain(file);
+    assertThat(arrivalEmails()).isEqualTo("1");
+    helper.asAdministrator("DELETE FROM core.email WHERE template = 'RECORD_ARRIVED'");
     helper.asAdministrator(
         "SET LOCAL session_replication_role = replica; DELETE FROM core.practice_check WHERE practice_id = '%s'"
             .formatted(practice.id()));
-    receiveOne();
-    assertThat(one("SELECT count(*) FROM core.email WHERE template = 'RECORD_ARRIVED'"))
-        .isEqualTo("0");
-    assertThat(page(opened).getList("rounds[0].files")).hasSize(1);
+    tellAgain(file);
+    assertThat(arrivalEmails()).isEqualTo("0");
+  }
+
+  private String arrivalEmails() {
+    return one("SELECT count(*) FROM core.email WHERE template = 'RECORD_ARRIVED'");
+  }
+
+  /**
+   * The step of the release that tells the practice. Nothing outside its package can ask for it.
+   */
+  private void tellAgain(String file) {
+    var delivery =
+        UUID.fromString(
+            one("SELECT subject_id FROM core.incoming_file WHERE id = '%s'".formatted(file)));
+    transactions.run(
+        PracticeScope.of(practice.id()),
+        connection -> {
+          try {
+            var tell = ArrivalNotices.class.getDeclaredMethod("tell", Connection.class, UUID.class);
+            tell.setAccessible(true);
+            tell.invoke(ClientProxy.unwrap(arrivals), connection, delivery);
+          } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+          }
+          return null;
+        });
   }
 
   /** It waits while the practice is suspended, and isn't sent when nothing is left to open. */

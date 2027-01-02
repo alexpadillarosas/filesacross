@@ -1,4 +1,4 @@
-import type { OldPractice } from '../../api/directory';
+import { isInDirectory, type OldPractice } from '../../api/directory';
 import type { ExistingRequest, SigningPack, WrongRequest } from '../../api/requests';
 import { dayOf, writtenDate } from '../../shared/dates';
 import { groupPhone, phoneDigits } from '../../shared/phone';
@@ -74,12 +74,21 @@ export const formOf = (pack: SigningPack): RequestForm => ({
   appointment: writtenDate(pack.appointment ?? ''),
   oldPractices: pack.requests
     .filter(({ status }) => status !== 'CLOSED' && status !== 'COMPLETE')
-    .map(({ oldPractice }) => oldPractice),
+    .map(({ oldPractice }) => oldPractice)
+    // Only entries of the Directory can be on a form of the Staff.
+    .filter(isInDirectory),
 });
+
+/**
+ * Whether somebody filled it in on the public page. Another one can't begin with it, because an Old
+ * Practice that they wrote themselves would be missing there.
+ */
+export const isFromPublicPage = ({ signedForm }: Pick<SigningPack, 'signedForm'>) =>
+  signedForm?.device === 'PUBLIC_PAGE';
 
 /** Those of a signed one that a corrected form takes the place of, because they weren't sent. */
 export const toCorrect = (pack: SigningPack) =>
-  pack.requests.filter(({ status }) => status === 'READY_TO_SEND');
+  isFromPublicPage(pack) ? [] : pack.requests.filter(({ status }) => status === 'READY_TO_SEND');
 
 const isThere = (all: OldPractice[], id: string | undefined) => all.some((one) => one.id === id);
 
@@ -111,6 +120,7 @@ export const formAgain = (pack: SigningPack): RequestForm => ({
       )
   )
     .map(({ oldPractice }) => oldPractice)
+    .filter(isInDirectory)
     // One can have been closed, and then chosen again.
     .filter(({ id }, place, all) => all.findIndex((one) => one.id === id) === place)
     .filter(
@@ -119,10 +129,10 @@ export const formAgain = (pack: SigningPack): RequestForm => ({
     ),
 });
 
-/** For another Old Practice, which nobody has chosen yet. */
-export const formForAnother = (pack: SigningPack): RequestForm => ({
+/** For another Old Practice, which nobody has chosen yet, or once more for the same one. */
+export const formForAnother = (pack: SigningPack, chosen: OldPractice[]): RequestForm => ({
   ...formOf(pack),
-  oldPractices: [],
+  oldPractices: chosen.filter(({ rejected }) => !rejected),
 });
 
 /** What the server would make of it: a number, date or name can be written in several ways. */

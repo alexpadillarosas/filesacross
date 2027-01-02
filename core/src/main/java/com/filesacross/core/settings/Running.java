@@ -34,7 +34,8 @@ public enum Running {
           PHONE_IDLE,
           SIGNING_LONGEST,
           LINK_IDLE,
-          REMEMBERED_BROWSER ->
+          REMEMBERED_BROWSER,
+          PAGE_CODE ->
           GIVES_ACCESS;
       case REQUEST_TO_SIGN,
           REQUEST_TO_SEND,
@@ -70,6 +71,7 @@ public enum Running {
           SUSPENSION_REMINDER,
           TIME_TO_UNDO,
           SENDINGS_PER_DAY,
+          SENT_PER_DAY,
           SHARED_ENTRIES_PER_DAY,
           SHARED_ENTRY_CALLS_PER_DAY,
           UNFINISHED_FILES,
@@ -119,6 +121,18 @@ public enum Running {
           PAGE_SEARCHES_PER_NETWORK,
           PAGE_SEARCHES_PER_WIDE_NETWORK,
           DOWNLOADS_PER_DAY,
+          PAGE_CODES_PER_BROWSER,
+          PAGE_CODES_PER_NETWORK,
+          PAGE_CODES_PER_WIDE_NETWORK,
+          PAGE_CODES_PER_PAGE,
+          PAGE_CODES_OF_ALL,
+          PAGE_CODES_PER_ADDRESS,
+          PAGE_CODES_PER_ADDRESS_PER_DAY,
+          WRONG_PAGE_CODES,
+          WRONG_PAGE_CODES_BY_NETWORK,
+          WRONG_PAGE_CODES_BY_WIDE_NETWORK,
+          // As the block for links, its end is never stored.
+          PAGE_CODE_BLOCK,
           UNCONFIRMED_WARNING,
           UNCONFIRMED_LAST_WARNING ->
           NOTHING;

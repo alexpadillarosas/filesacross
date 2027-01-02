@@ -9,7 +9,10 @@ import java.util.UUID;
  */
 public sealed interface RightPatientResult {
 
-  /** It is confirmed, now or before with the same files, and every copy is being deleted. */
+  /**
+   * It is confirmed, and every copy is being deleted. Also when it was before, with the same newest
+   * time that files came. Which files a page showed of it isn't compared any more then.
+   */
   record Done() implements RightPatientResult {}
 
   /** Not in this practice. */
@@ -22,7 +25,9 @@ public sealed interface RightPatientResult {
    */
   record NotDownloaded(List<UUID> files) implements RightPatientResult {}
 
-  /** The practice has other files now than those that the page showed. */
+  /**
+   * The practice has other files now than those that the page showed, or another one is blocked.
+   */
   record FilesChanged() implements RightPatientResult {}
 
   /** It isn't at Received any more, so there is nothing to confirm. */

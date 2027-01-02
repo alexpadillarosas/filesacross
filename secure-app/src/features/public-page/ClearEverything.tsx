@@ -7,10 +7,16 @@ interface ClearEverythingProps {
   form: Form;
 }
 
-/** For whoever leaves a computer that others use. */
+/** For whoever leaves a computer that others use. Not while nobody knows whether it is signed. */
 export function ClearButton({ form }: ClearEverythingProps) {
   const { t } = useTranslation();
-  return <TextButton label={t('form.clear.button')} onClick={form.askToClear} />;
+  return (
+    <TextButton
+      label={t('form.clear.button')}
+      busy={form.state.onTheirWay > 0}
+      onClick={form.askToClear}
+    />
+  );
 }
 
 /** It asks once, and stays until somebody answers, whatever happens to the page behind it. */

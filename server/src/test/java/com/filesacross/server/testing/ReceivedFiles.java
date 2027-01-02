@@ -147,7 +147,9 @@ public class ReceivedFiles {
             OpenedRequests.SIGNER,
             TestSender.NAME,
             "store.example",
-            "1961");
+            // An ID can hold the year alone.
+            "1961-04-23",
+            "23 April 1961");
   }
 
   public Practice practice() {
@@ -217,6 +219,13 @@ public class ReceivedFiles {
    * @param file whose copy it is
    */
   public String laterRound(String file, int round, boolean isDownloaded) {
+    return laterRound(file, round, isDownloaded, 30);
+  }
+
+  /**
+   * @param days after which its time is over
+   */
+  public String laterRound(String file, int round, boolean isDownloaded, int days) {
     var id = UUID.randomUUID().toString();
     var now = clock.instant();
     helper.asAdministrator(
@@ -239,7 +248,7 @@ public class ReceivedFiles {
                 round,
                 id,
                 now,
-                now.atZone(SYDNEY).plusDays(30).toInstant(),
+                now.atZone(SYDNEY).plusDays(days).toInstant(),
                 isDownloaded ? "'" + now + "'" : "NULL",
                 NAME));
     records.lay(UUID.fromString(id), Long.parseLong(of(file, "size")));
@@ -343,12 +352,17 @@ public class ReceivedFiles {
     return answer.jsonPath();
   }
 
-  /** What the page sends. The first one is of the newest time. */
+  /** What a page sends that was loaded just now. The first one is of the newest time. */
   public Map<String, Object> press(Person by, List<String> files) {
     var body = new HashMap<String, Object>();
     body.put("pressedBy", by.email());
     body.put("newest", deliveryOf(files.getFirst()));
     body.put("files", files);
+    body.put(
+        "blocked",
+        helper.asAdministrator(
+            "SELECT id FROM core.incoming_file WHERE virus_found_at IS NOT NULL AND id::text = ANY ('{%s}')"
+                .formatted(String.join(",", files))));
     body.put("confirmed", true);
     return body;
   }
@@ -457,6 +471,22 @@ public class ReceivedFiles {
         """
             .formatted(sql));
   }
+
+  /**
+   * Each confirmation waits in its last transaction while {@link #END_OF_ALL} is held. It has given
+   * up the files by then, and holds everything that it needs.
+   */
+  public void stopAtTheEnd() {
+    helper.asAdministrator(
+        """
+        CREATE FUNCTION transfers.invented_failure() RETURNS trigger LANGUAGE plpgsql
+          AS $$ BEGIN PERFORM pg_advisory_xact_lock(48); RETURN NEW; END $$;
+        CREATE TRIGGER invented_failure BEFORE UPDATE ON transfers.request
+          FOR EACH ROW WHEN (NEW.status = 'COMPLETE') EXECUTE FUNCTION transfers.invented_failure()\
+        """);
+  }
+
+  public static final String END_OF_ALL = "SELECT pg_advisory_xact_lock(48)";
 
   public void failNoMore() {
     helper.asAdministrator("DROP FUNCTION IF EXISTS transfers.invented_failure CASCADE");

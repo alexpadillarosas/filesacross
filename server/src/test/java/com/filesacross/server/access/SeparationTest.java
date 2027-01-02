@@ -12,6 +12,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
 import com.filesacross.server.testing.TwoPractices.Both;
+import com.filesacross.transfers.requests.References;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -58,6 +59,34 @@ class SeparationTest {
     both = practices.add();
     // So that the own practice may show itself to visitors, and send.
     practices.checkCompletely(both.one(), "0255501199");
+    signOnThePage(both.one());
+    signOnThePage(both.other());
+  }
+
+  /** A form from the public page, with an Old Practice that its Patient only wrote. */
+  private void signOnThePage(TwoPractices.Practice practice) {
+    helper.asAdministrator(
+        """
+        WITH pack AS (
+          INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
+            someone_else_signs, form_id, prepared_at, signed_at, practice_id)
+          VALUES (gen_random_uuid(), 'Omar Tamsinworth', '1961-04-23', 'omar@patient.example',
+            false, gen_random_uuid(), '%2$s', '%2$s', '%1$s')
+          RETURNING id, practice_id),
+        typed AS (
+          INSERT INTO transfers.typed_recipient (pack_id, id, name, suburb, practice_id)
+          SELECT id, gen_random_uuid(), '%3$s', 'Parkes', practice_id FROM pack
+          RETURNING pack_id, id, practice_id)
+        INSERT INTO transfers.request (id, pack_id, typed_id, reference, status, status_since,
+          created_at, practice_id)
+        SELECT gen_random_uuid(), pack_id, id, '%4$s', 'NEW_FROM_WEBSITE', '%2$s', '%2$s',
+          practice_id FROM typed\
+        """
+            .formatted(practice.id(), clock.instant(), typedBy(practice), new References().next()));
+  }
+
+  private static String typedBy(TwoPractices.Practice practice) {
+    return "Typed Rooms " + practice.signingPack().toString().substring(24);
   }
 
   @AfterEach
@@ -181,7 +210,8 @@ class SeparationTest {
             other.delivery().toString(),
             other.upload().toString(),
             other.publicPage().toString(),
-            TwoPractices.pageAddressOf(other));
+            TwoPractices.pageAddressOf(other),
+            typedBy(other));
   }
 
   private static TwoPractices.Practice nowhere() {

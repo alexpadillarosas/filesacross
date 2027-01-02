@@ -61,7 +61,7 @@ const request =
         ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
         ...{ phone: '0255501234', listing: 'https://a.example/', emailState: 'NOT_CONFIRMED' },
       },
-      ...{ notes, moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [] },
+      ...{ notes, moreNotes: false, refusedToo: [], perhapsWrong: [], rounds: [], ended: [] },
       ...more,
     });
 const saved: Answer = () => new Response(null, { status: 204 });

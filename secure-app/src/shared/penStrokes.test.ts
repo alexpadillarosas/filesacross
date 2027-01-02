@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pathOf, type Strokes } from '../../shared/strokes';
-import { inField, penDown, penMoved } from './drawing';
+import { pathOf, type Strokes } from './strokes';
+import { inField, penDown, penMoved } from './penStrokes';
 
 describe('a drawing', () => {
   it('is in the same field, however large the box on the screen is', () => {

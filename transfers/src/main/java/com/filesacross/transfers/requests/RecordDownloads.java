@@ -172,7 +172,7 @@ public class RecordDownloads {
                 round.senderName(),
                 round.kind(),
                 Requests.countOf(round.leftOut()),
-                end.get().day(connection, now),
+                end.get().day(connection),
                 shown));
       }
     }

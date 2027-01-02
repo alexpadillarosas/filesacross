@@ -145,6 +145,35 @@ public class History {
     }
   }
 
+  /**
+   * @param into how often it got the status
+   * @param outOf how often it had it no more afterwards
+   */
+  public record Turns(int into, int outOf) {}
+
+  /** What happened with one status of this from a moment on. */
+  public static Turns turns(Connection connection, UUID subject, Enum<?> status, Instant from)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*) FILTER (WHERE details #>> '{STATUS,NEW}' = ?),
+              count(*) FILTER (WHERE details #>> '{STATUS,OLD}' = ?)
+            FROM core.history
+            WHERE subject_id = ? AND happened_at >= ?
+              AND details #>> '{STATUS,OLD}' IS DISTINCT FROM details #>> '{STATUS,NEW}'\
+            """)) {
+      question.setString(1, status.name());
+      question.setString(2, status.name());
+      question.setObject(3, subject);
+      question.setObject(4, from.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Turns(answer.getInt(1), answer.getInt(2));
+      }
+    }
+  }
+
   /** When the last entry about this was written, not after a moment. */
   public static Optional<Instant> lastUntil(Connection connection, UUID subject, Instant moment)
       throws SQLException {
@@ -264,6 +293,42 @@ public class History {
                 new Done(
                     answer.getObject(1, OffsetDateTime.class).toInstant(), answer.getString(2)))
             : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * Files that came together and ended.
+   *
+   * @param round with which time they came
+   * @param files how many
+   * @param blocked how many of those nobody could open, because of a virus
+   */
+  public record EndedFiles(Instant at, int round, int files, int blocked) {}
+
+  /** What every entry of this kind says, the newest first. Only for one that has all of this. */
+  public static List<EndedFiles> endedFiles(Connection connection, UUID subject, HistoryEvent event)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at, (details ->> 'ROUND')::integer, (details ->> 'FILES')::integer,
+              (details ->> 'NUMBER')::integer
+            FROM core.history WHERE subject_id = ? AND type = ? ORDER BY happened_at DESC, id DESC\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      try (var answer = question.executeQuery()) {
+        var found = new ArrayList<EndedFiles>();
+        while (answer.next()) {
+          found.add(
+              new EndedFiles(
+                  answer.getObject(1, OffsetDateTime.class).toInstant(),
+                  answer.getInt(2),
+                  answer.getInt(3),
+                  answer.getInt(4)));
+        }
+        return found;
       }
     }
   }

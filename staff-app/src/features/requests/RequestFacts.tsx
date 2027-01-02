@@ -4,6 +4,7 @@ import { longDate } from '../../shared/dates';
 import { Detail } from '../../shared/Detail';
 import { groupPhone } from '../../shared/phone';
 import { useDateText } from '../../shared/useDateText';
+import { usePlaceText } from '../../shared/usePlaceText';
 import { useStatusText } from './useStatusText';
 
 /** Everything about one Request except what happened to it. */
@@ -17,7 +18,7 @@ export function RequestFacts(props: { request: OpenedRequest; isShort?: boolean 
   const { closedChoice, closedNote } = request;
   const choice = `stop.choice.${closedChoice ?? ''}`;
   const why = closedNote ?? (i18n.exists(choice) && t(choice as 'stop.choice.OTHER'));
-  const { name, suburb, state } = oldPractice;
+  const placeText = usePlaceText();
   const isFinished = status === 'COMPLETE' || status === 'CLOSED';
   return (
     <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 @max-lg/panel:grid-cols-1">
@@ -36,7 +37,10 @@ export function RequestFacts(props: { request: OpenedRequest; isShort?: boolean 
         </>
       )}
       <Detail label={t('directory.entryTitle')}>
-        {t('directory.place', { name, suburb, state })}
+        {placeText(oldPractice)}
+        {!oldPractice.state && (
+          <span className="block font-normal">{t('directory.asWritten')}</span>
+        )}
         {isFinished && oldPractice.rejected && (
           <span className="block font-normal">{t('requests.entryRejected')}</span>
         )}
@@ -44,7 +48,9 @@ export function RequestFacts(props: { request: OpenedRequest; isShort?: boolean 
       {request.namedAs && (
         <Detail label={t('requests.namedAs')}>{t('directory.place', request.namedAs)}</Detail>
       )}
-      <Detail label={t('requests.oldPracticePhone')}>{groupPhone(oldPractice.phone)}</Detail>
+      {oldPractice.phone && (
+        <Detail label={t('requests.oldPracticePhone')}>{groupPhone(oldPractice.phone)}</Detail>
+      )}
       <Detail label={t('requests.reference')}>{request.reference}</Detail>
       <Detail label={t('requests.status')}>{statusText(request)}</Detail>
       {isFinished ? (

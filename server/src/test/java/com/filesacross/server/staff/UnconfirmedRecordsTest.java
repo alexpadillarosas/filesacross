@@ -15,15 +15,20 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TestRecords;
+import com.filesacross.transfers.requests.ReleaseWork;
 import com.filesacross.transfers.requests.UnconfirmedRecords;
 import jakarta.inject.Inject;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.TreeSet;
 import java.util.concurrent.Callable;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +55,7 @@ class UnconfirmedRecordsTest {
   @Inject ReceivedFiles all;
   @Inject UnconfirmedRecords unconfirmed;
   @Inject EmailWorker emails;
+  @Inject ReleaseWork releases;
 
   @BeforeEach
   void anOpenedRequest() {
@@ -94,13 +100,21 @@ class UnconfirmedRecordsTest {
   }
 
   private void assertNotCollected(List<String> files) {
+    assertNotCollected(files, 0);
+  }
+
+  private void assertNotCollected(List<String> files, int blocked) {
     assertThat(files)
         .allSatisfy(
             file -> assertThat(all.of(file, "state, name IS NULL")).isEqualTo("REMOVING t"));
     assertThat(all.status()).isEqualTo("NOT_COLLECTED");
-    assertThat(all.history(GONE))
-        .containsExactly(GONE + " JOB {\"FILES\": %d, \"ROUND\": 1}".formatted(files.size()));
+    assertThat(all.history(GONE)).containsExactly(gone(files.size(), 1, blocked));
     assertThat(all.outside()).containsExactly("FILES_NOT_COLLECTED " + deliveryOf(files));
+  }
+
+  private static String gone(int files, int round, int blocked) {
+    return GONE
+        + " JOB {\"FILES\": %d, \"ROUND\": %d, \"NUMBER\": %d}".formatted(files, round, blocked);
   }
 
   private String deliveryOf(List<String> files) {
@@ -125,7 +139,7 @@ class UnconfirmedRecordsTest {
               .isEqualTo("Files for 7KQ-4TX will be deleted on 23 January 2027");
           assertThat(email.text())
               .contains(
-                  "Nobody has confirmed the files for your request 7KQ-4TX yet. We delete them for"
+                  "The files for your request 7KQ-4TX are still in FilesAcross. We delete them for"
                       + " good on 23 January 2027. Sign in to FilesAcross to download and check"
                       + " them before then.");
         });
@@ -133,8 +147,11 @@ class UnconfirmedRecordsTest {
       assertThat(all.workAt(day(23).plus(Duration.ofHours(hour)))).isEmpty();
     }
     assertThat(all.workAt(day(28))).isEmpty();
-    assertThat(all.workAt(day(29).minus(SECOND))).isEmpty();
-    assertThat(named(all.workAt(day(29)))).containsExactly("23 January 2027");
+    // Two hours earlier than a day before, so that a job that runs once an hour is never too late.
+    var last = day(29).minus(Duration.ofHours(2));
+    assertThat(all.workAt(last.minus(SECOND))).isEmpty();
+    assertThat(named(all.workAt(last))).containsExactly("23 January 2027");
+    assertThat(all.workAt(day(29))).isEmpty();
     assertThat(all.workAt(day(29).plus(Duration.ofHours(1)))).isEmpty();
     assertThat(all.workAt(END.minus(SECOND))).isEmpty();
     assertKept(files);
@@ -171,12 +188,44 @@ class UnconfirmedRecordsTest {
     move(files.getFirst(), moment(start), moment(end));
     assertThat(all.workAt(moment(first).minus(Duration.ofHours(1)).minus(SECOND))).isEmpty();
     assertThat(all.workAt(moment(first))).hasSize(1);
-    assertThat(all.workAt(moment(last).minus(Duration.ofHours(1)).minus(SECOND))).isEmpty();
+    assertThat(all.workAt(moment(last).minus(Duration.ofHours(3)).minus(SECOND))).isEmpty();
     assertThat(all.workAt(moment(last))).hasSize(1);
     all.workAt(moment(end).minus(SECOND));
     assertKept(files);
     // Never less than 24 hours after the last one, also when the day has 23.
     all.workAt(moment(end).plus(Duration.ofHours(1)));
+    assertNotCollected(files);
+  }
+
+  /**
+   * The job runs once an hour, and not at a full one. Every email and the page say the same day.
+   */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "2027-01-23T23:30",
+        // Summer time begins in this night, so this day has 23 hours.
+        "2027-10-03T23:30",
+        "2027-10-03T12:20",
+        // And in this one it ends.
+        "2027-04-04T23:30"
+      })
+  void theDayThatWasNamedNeverMoves(String at) {
+    var files = received(1);
+    var end = moment(at);
+    move(files.getFirst(), end.atZone(SYDNEY).minusDays(30).toInstant(), end);
+    var day = Letter.date(end.atZone(SYDNEY).toLocalDate());
+    var warnings = new ArrayList<String>();
+    var first = end.atZone(SYDNEY).minusDays(8).withMinute(15).toInstant();
+    for (var run = first;
+        run.isBefore(end.plus(Duration.ofHours(1)));
+        run = run.plus(Duration.ofHours(1))) {
+      warnings.addAll(named(all.workAt(run)));
+      assertThat(all.stateOf(files.getFirst()))
+          .as("%s", run)
+          .isEqualTo(run.isBefore(end) ? "PASSED" : "REMOVING");
+    }
+    assertThat(warnings).containsExactly(day, day);
     assertNotCollected(files);
   }
 
@@ -243,6 +292,24 @@ class UnconfirmedRecordsTest {
     assertThat(named(all.workAt(day(16)))).containsExactly("23 January 2027");
   }
 
+  /** They were warned about 14 days before. With 1 day now, they are warned about again then. */
+  @Test
+  void aShorterTimeForTheLastWarningWarnsAgain() {
+    choose("record.unconfirmed-last-warning", 14);
+    var files = received(1);
+    assertThat(named(all.workAt(day(16)))).containsExactly("23 January 2027");
+    choose("record.unconfirmed-last-warning", 1);
+    var warned = new ArrayList<Integer>();
+    for (var day = 17; day < 30; day++) {
+      if (!all.workAt(day(day)).isEmpty()) {
+        warned.add(day);
+      }
+    }
+    assertThat(warned).containsExactly(23, 29);
+    all.workAt(END);
+    assertNotCollected(files);
+  }
+
   // LATE_WARNING
 
   /** The job stood still. Whoever hears of it late still has a whole day. */
@@ -260,19 +327,176 @@ class UnconfirmedRecordsTest {
     assertNotCollected(files);
   }
 
-  /** The emails stood still, and the job doesn't wait for them. Nobody gets one that is wrong. */
+  /** A last warning was written late, and then the practice lost its Reply Inbox. Its day stays. */
   @Test
-  void aWarningThatIsTooLateIsNotSent() {
+  void theDayOfTheLastWarningStaysAlsoWithoutAReplyInbox() {
+    var files = received(1);
+    var late = END.plus(Duration.ofHours(5));
+    assertThat(named(all.workAt(late))).containsExactly("24 January 2027");
+    all.withoutInbox();
+    all.workAt(late.plus(Duration.ofDays(1)).minus(SECOND));
+    assertKept(files);
+    all.workAt(late.plus(Duration.ofDays(1)));
+    assertNotCollected(files);
+  }
+
+  /** No email leaves. Nothing is deleted before one did, and nobody gets one that is wrong. */
+  @Test
+  void aLastWarningThatHasNotLeftKeepsTheFiles() {
     var files = received(1);
     clock.stopAt(day(29));
     all.work();
     assertThat(all.waiting("FILES_DELETED_SOON")).hasSize(1);
-    clock.stopAt(END);
-    all.work();
-    assertNotCollected(files);
+    for (var hour = 0; hour < 5; hour++) {
+      clock.stopAt(END.plus(Duration.ofHours(hour)));
+      all.work();
+      assertKept(files);
+    }
+    // The page doesn't name a day that is over.
+    all.signInAgain();
+    assertThat(all.page().getString("rounds[0].deletedOn")).isEqualTo("2027-01-23");
+    // What waits names the wrong day by now. It is given up, and the next one is right.
+    SentEmails.clear();
     emails.sendDue();
     assertThat(ReceivedFiles.sent()).isEmpty();
-    assertThat(all.waiting("FILES_DELETED_SOON")).isEmpty();
+    var later = END.plus(Duration.ofHours(5));
+    assertThat(named(all.workAt(later))).containsExactly("24 January 2027");
+    assertThat(all.history(NOT_WARNED)).isEmpty();
+    all.workAt(later.plus(Duration.ofDays(1)).minus(SECOND));
+    assertKept(files);
+    all.workAt(later.plus(Duration.ofDays(1)));
+    assertNotCollected(files);
+    assertThat(all.history(NOT_WARNED)).isEmpty();
+  }
+
+  /** The same for a week. Then they go all the same, and the log and the History say it. */
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void withoutAnyEmailTheyAreKeptForAWeek(boolean isGivenUp) {
+    var files = received(1);
+    clock.stopAt(day(29));
+    var logged = new Logged();
+    Logger.getLogger("").addHandler(logged);
+    try {
+      for (var hour = -24; hour < 7 * 24; hour += 3) {
+        clock.stopAt(END.plus(Duration.ofHours(hour)));
+        all.work();
+        if (isGivenUp) {
+          helper.asAdministrator(
+              "SET LOCAL session_replication_role = replica; DELETE FROM core.email WHERE template = 'FILES_DELETED_SOON'");
+        }
+        assertKept(files);
+      }
+      assertThat(logged.lines).noneMatch(line -> line.contains(WITHOUT));
+      clock.stopAt(END.plus(Duration.ofDays(7)));
+      all.work();
+    } finally {
+      Logger.getLogger("").removeHandler(logged);
+    }
+    assertNotCollected(files);
+    assertThat(logged.lines).filteredOn(line -> line.contains(WITHOUT)).hasSize(1);
+    assertThat(all.history(NOT_WARNED)).containsExactly(NOT_WARNED + " JOB {}");
+    emails.sendDue();
+    assertThat(ReceivedFiles.sent()).isEmpty();
+  }
+
+  private static final String NOT_WARNED = "DELETION_WARNING_NOT_DELIVERED";
+  private static final String WITHOUT = "deleted without a last warning having left";
+
+  /** What the server logs. */
+  private static final class Logged extends Handler {
+    private final List<String> lines = Collections.synchronizedList(new ArrayList<>());
+
+    @Override
+    public void publish(LogRecord one) {
+      lines.add(one.getMessage());
+    }
+
+    @Override
+    public void flush() {}
+
+    @Override
+    public void close() {}
+  }
+
+  /** The Super Admin hears of it when the job itself is what fails. */
+  @Test
+  void filesThatAreNotDeletedOnTheirDayAreToldTheSuperAdmin() {
+    var files = received(2);
+    all.receive(all.other(), 1);
+    all.workAt(day(29));
+    emails.sendDue();
+    all.fail("core.incoming_file", "UPDATE", "NEW.state = 'REMOVING'");
+    all.workAt(END.plus(Duration.ofMinutes(1)));
+    clock.stopAt(END.plus(Duration.ofHours(24)).minus(SECOND));
+    releases.runDue();
+    assertThat(alerts()).isEmpty();
+    all.suspend();
+    clock.stopAt(END.plus(Duration.ofHours(25)));
+    releases.runDue();
+    // Nothing is deleted of a practice that is suspended, so nothing is late.
+    assertThat(alerts()).isEmpty();
+    helper.asAdministrator(
+        "SET LOCAL session_replication_role = replica; DELETE FROM core.practice_stop; UPDATE core.practice SET status = 'ACTIVE'");
+    releases.runDue();
+    assertThat(alerts())
+        .singleElement()
+        .asString()
+        .contains(
+            "3 files that New Practices received should have been deleted more than a day ago")
+        .doesNotContain("7KQ-4TX", files.getFirst());
+  }
+
+  /** One that waits for its last warning isn't late before the week is over. */
+  @Test
+  void filesThatWaitForTheirWarningAreNotLate() {
+    received(1);
+    clock.stopAt(day(29));
+    all.work();
+    for (var day = 1; day <= 7; day++) {
+      clock.stopAt(END.plus(Duration.ofDays(day)));
+      releases.runDue();
+      assertThat(alerts()).as("day %d", day).isEmpty();
+    }
+    clock.stopAt(END.plus(Duration.ofDays(8)).plus(SECOND));
+    releases.runDue();
+    assertThat(alerts()).hasSize(1);
+  }
+
+  private List<String> alerts() {
+    return helper.asAdministrator("SELECT body FROM core.email WHERE template = 'SCANS_LATE'");
+  }
+
+  // The email that they came
+
+  /** It names the day that is right when it leaves, and not when it was written. */
+  @Test
+  void theEmailThatTheyCameNamesTheDay() {
+    all.receive(1);
+    emails.sendDue();
+    assertThat(ReceivedFiles.sent())
+        .filteredOn(email -> email.to().equals(INBOX))
+        .singleElement()
+        .satisfies(email ->
+            assertThat(email.text())
+                .contains(
+                    "We delete these files on 23 January 2027, or as soon as somebody has confirmed them."));
+  }
+
+  @Test
+  void theEmailThatTheyCameNamesTheLaterDayAfterASuspension() {
+    all.receive(1);
+    all.suspend();
+    clock.forward(Duration.ofDays(3));
+    all.endSuspension();
+    emails.sendDue();
+    assertThat(ReceivedFiles.sent())
+        .filteredOn(email -> email.to().equals(INBOX))
+        .singleElement()
+        .satisfies(email ->
+            assertThat(email.text())
+                .contains("We delete these files on 26 January 2027,")
+                .doesNotContain("23 January"));
   }
 
   /** The last one takes the place of the first one, which never left. */
@@ -317,18 +541,19 @@ class UnconfirmedRecordsTest {
     assertThat(first).allSatisfy(file -> assertThat(all.stateOf(file)).isEqualTo("REMOVING"));
     assertThat(all.stateOf(later)).isEqualTo("PASSED");
     assertThat(all.status()).isEqualTo("RECEIVED");
-    assertThat(all.history(GONE)).containsExactly(GONE + " JOB {\"FILES\": 2, \"ROUND\": 1}");
+    assertThat(all.history(GONE)).containsExactly(gone(2, 1, 0));
     all.signInAgain();
-    assertThat(all.page().getList("rounds.round", Integer.class)).containsExactly(2);
+    var page = all.page();
+    assertThat(page.getList("rounds.round", Integer.class)).containsExactly(2);
+    assertThat(page.getList("ended.round", Integer.class)).containsExactly(1);
+    assertThat(Instant.parse(page.getString("ended[0].at"))).isEqualTo(END);
 
     assertThat(named(all.workAt(day(33)))).containsExactly("2 February 2027");
     assertThat(named(all.workAt(day(39)))).containsExactly("2 February 2027");
     all.workAt(day(40));
     assertThat(all.stateOf(later)).isEqualTo("REMOVING");
     assertThat(all.status()).isEqualTo("NOT_COLLECTED");
-    assertThat(all.history(GONE))
-        .containsExactly(
-            GONE + " JOB {\"FILES\": 2, \"ROUND\": 1}", GONE + " JOB {\"FILES\": 1, \"ROUND\": 2}");
+    assertThat(all.history(GONE)).containsExactly(gone(2, 1, 0), gone(1, 2, 0));
     // Enough for a restore to find each (RESTORED).
     assertThat(all.outside())
         .containsExactlyInAnyOrder(
@@ -370,6 +595,9 @@ class UnconfirmedRecordsTest {
     all.workAt(day(29));
     all.workAt(END);
     assertNotCollected(first);
+    clock.stopAt(day(33));
+    all.setStatus("CLOSED");
+    all.setStatus("SENT");
     clock.stopAt(day(35));
     var later = all.laterRound(first.getFirst(), 2, true);
     all.setStatus("RECEIVED");
@@ -382,14 +610,45 @@ class UnconfirmedRecordsTest {
     all.assertNoCopyIsLeft();
   }
 
-  /** Nobody could do anything about it, and it goes all the same. */
+  /** Nobody could do anything about them, so nobody is warned, and they go on their day. */
   @Test
-  void blockedFilesEndToo() {
+  void blockedFilesEndWithoutAWarning() {
     var files = received(2);
     files.forEach(all::findVirus);
+    assertThat(all.workAt(day(23))).isEmpty();
+    assertThat(all.workAt(day(29))).isEmpty();
+    all.workAt(END.minus(SECOND));
+    assertKept(files);
+    all.workAt(END);
+    assertNotCollected(files, 2);
+    all.signInAgain();
+    var page = all.page();
+    assertThat(page.getInt("ended[0].files")).isEqualTo(2);
+    assertThat(page.getInt("ended[0].blocked")).isEqualTo(2);
+  }
+
+  /** The other one can be downloaded, so somebody must hear of it. */
+  @Test
+  void oneBlockedFileDoesNotStopTheWarnings() {
+    var files = received(2);
+    all.findVirus(files.getFirst());
+    assertThat(all.workAt(day(23))).hasSize(1);
     assertThat(all.workAt(day(29))).hasSize(1);
     all.workAt(END);
-    assertNotCollected(files);
+    assertNotCollected(files, 1);
+  }
+
+  /** All were blocked after the last warning, whose day stays. */
+  @Test
+  void theDayStaysWhenTheyAreBlockedAfterTheWarning() {
+    var files = received(1);
+    var late = END.plus(Duration.ofHours(5));
+    assertThat(all.workAt(late)).hasSize(1);
+    all.findVirus(files.getFirst());
+    all.workAt(late.plus(Duration.ofDays(1)).minus(SECOND));
+    assertKept(files);
+    all.workAt(late.plus(Duration.ofDays(1)));
+    assertNotCollected(files, 1);
   }
 
   // FROZEN
@@ -471,6 +730,23 @@ class UnconfirmedRecordsTest {
     assertNotCollected(files);
   }
 
+  /** The last warning was late, so the suspension began after the end and doesn't move it. */
+  @Test
+  void aSuspensionAfterTheEndNeedsANewWarningToo() {
+    var files = received(1);
+    assertThat(all.workAt(END.plus(Duration.ofHours(5)))).hasSize(1);
+    clock.stopAt(END.plus(Duration.ofHours(6)));
+    all.suspend();
+    clock.stopAt(END.plus(Duration.ofHours(40)));
+    all.endSuspension();
+    assertThat(named(all.workAt(END.plus(Duration.ofHours(40)))))
+        .containsExactly("26 January 2027");
+    all.workAt(END.plus(Duration.ofHours(64)).minus(SECOND));
+    assertKept(files);
+    all.workAt(END.plus(Duration.ofHours(64)));
+    assertNotCollected(files);
+  }
+
   /** The practice was suspended before the warning left, so it names a day that isn't right. */
   @Test
   void anOldDayIsNotSentAfterASuspension() {
@@ -502,8 +778,24 @@ class UnconfirmedRecordsTest {
   void theJobTwiceAtOnceDoesEverythingOnce() throws Exception {
     var files = received(2);
     clock.stopAt(day(29));
+    // Each email that is written, also one that the next one replaces.
+    helper.asAdministrator(
+        """
+        CREATE SEQUENCE IF NOT EXISTS transfers.invented_count;
+        ALTER SEQUENCE transfers.invented_count RESTART;
+        CREATE FUNCTION transfers.invented_failure() RETURNS trigger LANGUAGE plpgsql
+          SECURITY DEFINER AS $$ BEGIN PERFORM nextval('transfers.invented_count'); RETURN NEW; END $$;
+        CREATE TRIGGER invented_failure BEFORE INSERT ON core.email
+          FOR EACH ROW WHEN (NEW.template = 'FILES_DELETED_SOON')
+          EXECUTE FUNCTION transfers.invented_failure()\
+        """);
     twice();
     assertThat(all.waiting("FILES_DELETED_SOON")).hasSize(1);
+    assertThat(all.one("SELECT last_value || ' ' || is_called FROM transfers.invented_count"))
+        .isEqualTo("1 true");
+    helper.asAdministrator("DROP SEQUENCE transfers.invented_count");
+    all.failNoMore();
+    emails.sendDue();
     clock.stopAt(END);
     twice();
     assertNotCollected(files);
@@ -527,7 +819,28 @@ class UnconfirmedRecordsTest {
     }
   }
 
-  /** It is asked again under the lock, and the end has moved by then. */
+  /** It is asked again under the lock: another end counts that somebody wrote meanwhile. */
+  @Test
+  void theEndIsAskedAgainUnderTheLock() throws Exception {
+    var files = received(1);
+    all.workAt(day(29));
+    clock.stopAt(END);
+    helper.whileItChanges(
+        """
+        SELECT id FROM core.practice WHERE id = '%s' FOR UPDATE;
+        SET LOCAL session_replication_role = replica;
+        UPDATE core.incoming_file SET delete_at = delete_at + interval '1 day'\
+        """
+            .formatted(all.practice().id()),
+        () -> {
+          unconfirmed.run(
+              PracticeScope.of(all.practice().id()), clock.instant().plus(Duration.ofMinutes(1)));
+          return 0;
+        });
+    assertKept(files);
+  }
+
+  /** The practice was suspended while the job waited for it. */
   @Test
   void aSuspensionAtTheEndKeepsThem() throws Exception {
     var files = received(1);

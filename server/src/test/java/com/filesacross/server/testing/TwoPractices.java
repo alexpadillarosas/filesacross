@@ -635,6 +635,27 @@ public class TwoPractices {
         now,
         practice.id());
     addPageVisit(practice, "invented page of " + practice.id());
+    addConfirming(practice);
+  }
+
+  /**
+   * A code and a confirmed address of somebody who has gone, and an Old Practice that was typed.
+   */
+  private void addConfirming(Practice practice) {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.page_code (id, visit_id, form_id, address_hash, code_hash, key_version,
+          made_at, ends_at, practice_id)
+        VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'), sha256('b'), 1,
+          '%2$s', '%2$s'::timestamptz + interval '10 min', '%1$s');
+        INSERT INTO core.page_confirmation (id, visit_id, form_id, address_hash, pack_id,
+          confirmed_at, code_id, code_hash, key_version, practice_id)
+        VALUES (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), sha256('a'),
+          gen_random_uuid(), '%2$s', gen_random_uuid(), sha256('c'), 1, '%1$s');
+        INSERT INTO transfers.typed_recipient (pack_id, id, name, suburb, practice_id)
+        VALUES ('%3$s', gen_random_uuid(), 'Typed Rooms', 'Parkes', '%1$s')\
+        """
+            .formatted(practice.id(), clock.instant(), practice.signingPack()));
   }
 
   private void addPageVisit(Practice practice, String token) {
@@ -671,7 +692,9 @@ public class TwoPractices {
 
   /** As if it had never been switched on, so it has no address either. */
   public void forgetPublicPages() {
-    helper.asAdministrator("TRUNCATE core.public_page, core.public_page_address, core.page_visit");
+    helper.asAdministrator(
+        "TRUNCATE core.public_page, core.public_page_address, core.page_visit, core.page_code,"
+            + " core.page_confirmation");
   }
 
   /** One whose link has ended, so that no test finds a way to sign with it. */

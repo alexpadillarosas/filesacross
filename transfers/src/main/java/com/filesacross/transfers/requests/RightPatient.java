@@ -25,6 +25,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 
 /**
@@ -40,7 +41,8 @@ import org.jboss.logging.Logger;
  *       emails.
  * </ol>
  *
- * <p>From the end of that one on, nobody can download anything. Then {@link
+ * <p>From the end of that one on, nobody can start a new download. An address that was given out
+ * just before works for a minute at most, or until the file is gone. Then {@link
  * com.filesacross.core.files.RemovalWork} deletes the copies, also after a stop, and tries until
  * none is left.
  *
@@ -93,8 +95,9 @@ public class RightPatient {
    *
    * @param newest the newest Delivery of which it showed a file
    * @param files every file, also a blocked one
+   * @param blocked those of them that it showed as blocked
    */
-  public record Shown(UUID newest, Set<UUID> files) {}
+  public record Shown(UUID newest, Set<UUID> files, Set<UUID> blocked) {}
 
   /**
    * @param instead why nothing can be confirmed, or null
@@ -107,9 +110,13 @@ public class RightPatient {
       return new Asked(why, List.of(), List.of());
     }
 
-    /** Blocked ones were never opened, so nobody says anything about them. */
-    private int confirmed() {
-      return (int) held.stream().filter(file -> !file.isBlocked()).count();
+    /**
+     * Nobody says anything about a blocked one. Somebody can have opened it before the virus was
+     * found, but nobody can any more.
+     */
+    private DeliveryReceipts.Count count() {
+      var blocked = (int) held.stream().filter(Held::isBlocked).count();
+      return new DeliveryReceipts.Count(held.size() - blocked, blocked);
     }
   }
 
@@ -162,10 +169,16 @@ public class RightPatient {
             connection, rounds.stream().map(ReleaseRows.Round::delivery).toList());
     var with = rounds.stream().filter(round -> isOf(round, held)).toList();
     var found = new Asked(null, with, held);
-    if (found.confirmed() == 0
+    if (found.count().confirmed() == 0
         || !with.getFirst().delivery().equals(shown.newest())
         || held.size() != shown.files().size()
-        || !held.stream().map(Held::id).allMatch(shown.files()::contains)) {
+        || !held.stream().map(Held::id).allMatch(shown.files()::contains)
+        // A virus that was found since then changes what somebody says with a "yes".
+        || !held.stream()
+            .filter(Held::isBlocked)
+            .map(Held::id)
+            .collect(Collectors.toSet())
+            .equals(shown.blocked())) {
       return Asked.no(new RightPatientResult.FilesChanged());
     }
     var missing =
@@ -187,7 +200,7 @@ public class RightPatient {
     if (asked.instead() != null) {
       return new Prepared(asked.instead(), null, null);
     }
-    var receipt = receipts.write(connection, request, asked.confirmed(), at);
+    var receipt = receipts.write(connection, request, asked.count(), at);
     return new Prepared(null, receipt, receipts.begin(connection, shown.newest(), receipt));
   }
 
@@ -199,27 +212,28 @@ public class RightPatient {
     if (asked.instead() != null) {
       return asked.instead();
     }
-    if (!receipts.write(connection, request, asked.confirmed(), at).equals(prepared.receipt())) {
+    if (!receipts.write(connection, request, asked.count(), at).equals(prepared.receipt())) {
       return null;
     }
     // After everything that can wait for somebody else, and before anything is given up.
-    var now = clock.instant();
-    if (!now.isBefore(at.plus(LONGEST))) {
+    if (!clock.instant().isBefore(at.plus(LONGEST))) {
       throw new TemporarilyUnavailableException("Confirming the right Patient took too long");
     }
     var actor = Actor.person(who.person());
     // First the files, as in every other change: what follows holds the link.
-    ReleasedFiles.remove(connection, asked.held(), now);
+    ReleasedFiles.remove(connection, asked.held(), at);
     for (var round : asked.rounds()) {
       warnings.removeWaiting(connection, round.delivery());
       log.add(connection, OutsideEntry.Kind.FILES_CONFIRMED, round.delivery());
     }
-    history.record(
+    history.recordAt(
         connection,
-        HistoryEvent.FILES_CONFIRMED,
+        at,
+        HistoryEvent.RECEIVED_FILES_CONFIRMED,
         actor,
         request,
-        Detail.of(Detail.Name.FILES, asked.confirmed()));
+        Detail.of(Detail.Name.FILES, asked.count().confirmed()),
+        Detail.of(Detail.Name.NUMBER, asked.count().blocked()));
     // This also ends the link and everything that was added and isn't released. The story of the
     // missing file (4.13) needs that, and the one that asks for more files (4.9) makes another one.
     lifecycle.change(connection, actor, request, Status.COMPLETE, null);
@@ -229,9 +243,9 @@ public class RightPatient {
         shown.newest(),
         prepared.receipt(),
         prepared.file(),
-        asked.confirmed(),
+        asked.count(),
         at);
-    LOG.infof("%d files of the Request %s were confirmed", asked.confirmed(), request);
+    LOG.infof("%d files of the Request %s were confirmed", asked.count().confirmed(), request);
     return new RightPatientResult.Done();
   }
 
