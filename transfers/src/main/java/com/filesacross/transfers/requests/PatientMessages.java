@@ -472,7 +472,6 @@ public class PatientMessages implements ModuleEmails {
     return !found.isStillToSign()
             && found.contact() != null
             && recipient.equals(found.contact().email())
-            && !FormEmailRows.isRefused(connection, keys.hashesOfAddress(recipient))
         ? Validity.YES
         : Validity.NO;
   }

@@ -79,5 +79,5 @@ CREATE POLICY disposal_only_unsigned ON core.history AS RESTRICTIVE FOR DELETE
       'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
       'CALL_AGAIN_CHOSEN', 'PERSON_TOLD',
       'FORM_PRINTED', 'PAPER_FORM_ATTACHED', 'PAPER_FORM_OPENED',
-      'PERSON_EMAILED')
+      'PERSON_EMAILED', 'PERSON_NOT_EMAILED')
     AND transfers.may_be_forgotten(subject_id));
