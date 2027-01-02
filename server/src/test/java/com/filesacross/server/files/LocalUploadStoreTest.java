@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.filesacross.core.TemporarilyUnavailableException;
+import com.filesacross.core.files.RecordStore.Copied;
 import com.filesacross.core.files.ScanResults;
 import com.filesacross.core.files.UploadStore;
 import com.filesacross.server.testing.TestUploads;
@@ -42,6 +43,7 @@ class LocalUploadStoreTest extends UploadStoreCases {
 
   private static final Path HELPER = Path.of("..").resolve(LocalUploadStore.HELPER);
   private static final String BUCKET = "invented-incoming";
+  private static final String RECORDS = "invented-records";
   private static final String ADMINISTRATOR = "invented";
   private static final String PASSWORD = remember("invented-" + UUID.randomUUID());
 
@@ -79,11 +81,11 @@ class LocalUploadStoreTest extends UploadStoreCases {
             "-c",
             """
             export MC_HOST_own=http://%s:%s@127.0.0.1:9000
-            mc mb own/%s && mc admin user add own %s %s &&
+            mc mb own/%s own/%s && mc admin user add own %s %s &&
               mc admin policy create own rights /tmp/rights.json &&
               mc admin policy attach own rights --user %s\
             """
-                .formatted(ADMINISTRATOR, PASSWORD, BUCKET, KEY, SECRET, KEY));
+                .formatted(ADMINISTRATOR, PASSWORD, BUCKET, RECORDS, KEY, SECRET, KEY));
     assertThat(made.getExitCode()).as(made.getStderr()).isZero();
     browser = HttpClient.newHttpClient();
   }
@@ -105,9 +107,10 @@ class LocalUploadStoreTest extends UploadStoreCases {
                   PolicyDocument.Statement.filter(({ Sid }) =>
                     !['UseTheKey', 'ReadScanResults', 'AskForANewScan'].includes(Sid));
                 console.log(JSON.stringify(PolicyDocument).replace(
-                  /GetAtt:Incoming\\.Arn|Sub:\\$\\{Incoming\\.Arn\\}/g, 'arn:aws:s3:::%s'));\
+                  /GetAtt:Incoming\\.Arn|Sub:\\$\\{Incoming\\.Arn\\}/g, 'arn:aws:s3:::%s').replace(
+                  /GetAtt:Records\\.Arn|Sub:\\$\\{Records\\.Arn\\}/g, 'arn:aws:s3:::%s'));\
                 """
-                    .formatted(BUCKET))
+                    .formatted(BUCKET, RECORDS))
             .directory(new File(".."))
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start();
@@ -251,6 +254,84 @@ class LocalUploadStoreTest extends UploadStoreCases {
     store().cancel(name, null);
     assertThatThrownBy(() -> files().with(name, tag, content.length, 0, file -> file))
         .isInstanceOf(TemporarilyUnavailableException.class);
+  }
+
+  private static LocalRecordStore records() {
+    return new LocalRecordStore(
+        Path.of("..").resolve(LocalRecordStore.HELPER),
+        address(),
+        Map.of(
+            "INCOMING_KEY",
+            KEY,
+            "INCOMING_SECRET",
+            SECRET,
+            "RECORDS_ADDRESS",
+            address().replace(BUCKET, RECORDS),
+            "RECORD_SECONDS",
+            "20"));
+  }
+
+  /** What lies in the store of the Records, as its administrator sees it. */
+  private static String received(UUID name) throws IOException, InterruptedException {
+    return server
+        .execInContainer(
+            "sh",
+            "-c",
+            "export MC_HOST_own=http://%s:%s@127.0.0.1:9000; mc cat own/%s/%s"
+                .formatted(ADMINISTRATOR, PASSWORD, RECORDS, name))
+        .getStdout();
+  }
+
+  /** Story 4.6: with the same rights, one program copies what was scanned, and deletes copies. */
+  @Test
+  void aPracticeGetsExactlyTheFileThatWasScanned() throws Exception {
+    var name = whole("Invented content".getBytes(StandardCharsets.UTF_8));
+    var tag = store().find(name).orElseThrow().tag();
+    assertThat(records().copy(name, tag, 16)).isEqualTo(Copied.YES);
+    assertThat(received(name)).isEqualTo("Invented content");
+    assertThat(records().find(name)).hasValue(16);
+    // Again is no harm, and the first one stays where it arrived.
+    assertThat(records().copy(name, tag, 16)).isEqualTo(Copied.YES);
+    assertThat(store().find(name)).isPresent();
+
+    records().remove(name);
+    assertThat(received(name)).isEmpty();
+    assertThat(records().find(name)).isEmpty();
+    records().remove(name);
+    assertThat(store().find(name)).isPresent();
+  }
+
+  @Test
+  void anotherFileUnderTheSameNameIsNeverTakenForIt() throws Exception {
+    var name = whole("Invented content".getBytes(StandardCharsets.UTF_8));
+    var tag = store().find(name).orElseThrow().tag();
+    assertThat(records().copy(name, "0".repeat(32), 16)).isEqualTo(Copied.CHANGED);
+    assertThat(received(name)).isEmpty();
+    assertThat(records().copy(name, tag, 17)).isEqualTo(Copied.CHANGED);
+    store().cancel(name, null);
+    assertThat(records().copy(name, tag, 16)).isEqualTo(Copied.GONE);
+  }
+
+  /** As Amazon S3 gives it for a file in parts: it isn't the sum of what is in the file. */
+  @Test
+  void aFileOfSeveralPartsIsKnownByItsTagToo() throws Exception {
+    var name = UUID.randomUUID();
+    var first = new byte[5 * 1024 * 1024];
+    var second = "and the rest".getBytes(StandardCharsets.UTF_8);
+    var upload = store().start(name);
+    var number = 0;
+    for (var part : new byte[][] {first, second}) {
+      number++;
+      var sum = TestUploads.sha256(part);
+      var signed = store().sign(name, upload, number, part.length, sum);
+      assertThat(status("PUT", signed, part, sum)).isEqualTo(200);
+    }
+    var parts = store().parts(name, upload).orElseThrow();
+    assertThat(store().complete(name, upload, parts)).isTrue();
+    var found = store().find(name).orElseThrow();
+    assertThat(found.tag()).endsWith("-2");
+    assertThat(records().copy(name, found.tag(), found.size())).isEqualTo(Copied.YES);
+    records().remove(name);
   }
 
   /** The stand-in for development. Its result comes again until it is removed. */

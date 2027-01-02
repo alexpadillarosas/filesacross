@@ -476,6 +476,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/links/{link}/invitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Invitation */
+        post: operations["answerInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/links/{link}/leave": {
         parameters: {
             query?: never;
@@ -487,6 +504,23 @@ export interface paths {
         put?: never;
         /** Leave Link */
         post: operations["leaveLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/links/{link}/released": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Were Files Released */
+        post: operations["wereFilesReleased"];
         delete?: never;
         options?: never;
         head?: never;
@@ -578,6 +612,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/visitor/public-pages/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open Public Page */
+        post: operations["openPublicPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visitor/public-pages/{page}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Continue On Public Page */
+        post: operations["continueOnPublicPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/visitor/references/ask": {
         parameters: {
             query?: never;
@@ -644,6 +712,10 @@ export interface components {
         };
         AddedFile: {
             file: components["schemas"]["UUID"];
+        };
+        AnswerInvitationRequest: {
+            answer: components["schemas"]["InvitationAnswer"];
+            wording: components["schemas"]["Wording"];
         };
         /** @enum {string} */
         AnswerKind: "NEEDS_HELP" | "PHONE_FIRST" | "NOT_A_PATIENT" | "CANNOT_SEND";
@@ -742,6 +814,8 @@ export interface components {
          * @example 2022-03-10T16:15:50Z
          */
         Instant: string;
+        /** @enum {string} */
+        InvitationAnswer: "YES";
         KeptAnswer: {
             answer?: components["schemas"]["AnswerKind"];
             answers: components["schemas"]["AnswerKind"][];
@@ -765,8 +839,6 @@ export interface components {
             triesLeft?: number;
             nextAt?: components["schemas"]["Instant"];
         };
-        /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED";
         LinkTime: {
             /** Format: int64 */
             secondsLeft: number;
@@ -800,6 +872,20 @@ export interface components {
         OpenLinkRequest: {
             token: string;
             reopen: boolean;
+        };
+        OpenPage: {
+            page: components["schemas"]["UUID"];
+            name: string;
+            phone: string;
+            colour?: string;
+            /** Format: int64 */
+            secondsLeft: number;
+            /** Format: int64 */
+            secondsUntilWarning: number;
+            canStay: boolean;
+        };
+        OpenPageRequest: {
+            address: string;
         };
         OpenedForm: {
             form: components["schemas"]["UUID"];
@@ -844,6 +930,13 @@ export interface components {
         };
         /** @enum {string} */
         RefusedWhy: "VIRUS" | "PASSWORD" | "NOT_SCANNABLE" | "NOT_ACCEPTED" | "WRONG_KIND" | "DAMAGED" | "TOO_MUCH" | "OTHER_PERSON" | "SEVERAL_PEOPLE" | "NOT_THEIRS";
+        Released: {
+            released: boolean;
+            at?: components["schemas"]["Instant"];
+            files: string[];
+            leftOut: components["schemas"]["RefusedWhy"][];
+            address?: string;
+        };
         ReminderDayProblem: {
             type: string;
             /** Format: int32 */
@@ -906,7 +999,7 @@ export interface components {
         };
         ShownLink: {
             link: components["schemas"]["UUID"];
-            state: components["schemas"]["LinkState"];
+            state: components["schemas"]["ShownLinkState"];
             practice?: components["schemas"]["AskingPractice"];
             /** Format: int32 */
             codesSent: number;
@@ -916,6 +1009,8 @@ export interface components {
             codeSent: boolean;
             visit?: components["schemas"]["LinkTime"];
         };
+        /** @enum {string} */
+        ShownLinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED";
         SignFormRequest: {
             fingerprint: string;
             helper?: string;
@@ -1019,6 +1114,7 @@ export interface components {
         };
         UploadedFiles: {
             open: boolean;
+            timeOver: boolean;
             files: components["schemas"]["UploadedFile"][];
             refused: components["schemas"]["RefusedFile"][];
             sent?: components["schemas"]["SentRecords"];
@@ -1045,6 +1141,8 @@ export interface components {
         };
         /** @enum {string} */
         Why: "KIND" | "EMPTY" | "TOO_LARGE" | "TOO_MANY" | "NAME";
+        /** @enum {string} */
+        Wording: "FIRST";
         /** @enum {string} */
         WrongDay: "MISSING" | "NO_SUCH_DAY" | "TOO_EARLY" | "TOO_LATE";
         /** @enum {string} */
@@ -3112,6 +3210,66 @@ export interface operations {
             };
         };
     };
+    answerInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnswerInvitationRequest"];
+            };
+        };
+        responses: {
+            /** @description It is kept. A second one changes nothing */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, for everybody who doesn't hear of the release either, and when the address isn't usable any more. Trying again doesn't help */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     leaveLink: {
         parameters: {
             query?: never;
@@ -3140,6 +3298,55 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was saved */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wereFilesReleased: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                link: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether the practice has what was sent with this link. False for everybody whose browser didn't have it open after the code, also for a link that doesn't exist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Released"];
+                };
+            };
+            /** @description not-found, for what is no ID */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3505,6 +3712,115 @@ export interface operations {
                 };
             };
             /** @description database-unavailable, or temporarily-unavailable when the store doesn't answer, the PDF can't be made or it takes too long. No download was recorded */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenPageRequest"];
+            };
+        };
+        responses: {
+            /** @description The page is open in this browser */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPage"];
+                };
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description page-not-available, the same for every reason and for an address that nobody has */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    continueOnPublicPage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page is still open, with what it shows now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenPage"];
+                };
+            };
+            /** @description page-not-available, as above, and when it isn't open in this browser */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description too-many-calls from this address in this minute. Retry-After says for how long */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description database-unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

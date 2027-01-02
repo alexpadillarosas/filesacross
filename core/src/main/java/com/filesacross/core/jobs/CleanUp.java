@@ -4,6 +4,7 @@ import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
 import com.filesacross.core.access.LinkTries;
 import com.filesacross.core.access.LinkVisits;
+import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
@@ -15,6 +16,7 @@ import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.log.ErrorSummary;
+import com.filesacross.core.pages.PageVisits;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
 import com.filesacross.core.practices.Suspensions;
@@ -53,6 +55,9 @@ public class CleanUp {
 
   /** The same for the work of the modules. */
   static final Duration LONGEST_FOR_MODULES = Duration.ofMinutes(1);
+
+  /** The same for old visits of public pages. */
+  static final Duration LONGEST_FOR_VISITS = Duration.ofMinutes(1);
 
   private final Transactions transactions;
   private final ExpiredSignIns expired;
@@ -128,6 +133,7 @@ public class CleanUp {
       removeShared();
     }
     remind(claimed);
+    removeVisits(claimed);
     runModules(claimed);
   }
 
@@ -142,6 +148,43 @@ public class CleanUp {
           });
     } catch (RuntimeException e) {
       LOG.errorf("Old tries of visitors couldn't be removed: %s", ErrorSummary.of(e));
+    }
+  }
+
+  /**
+   * Also when the clean-up of a practice failed. Strangers make as many as they like, so they go in
+   * parts, and nobody holds the practice for it. What is left goes in the next run.
+   */
+  private void removeVisits(List<Lookups.Due> practices) {
+    var end = clock.instant().plus(LONGEST_FOR_VISITS);
+    var others = practices.size();
+    for (var one : practices) {
+      var now = clock.instant();
+      var part = now.plus(Duration.between(now, end).dividedBy(others--));
+      try {
+        int removed;
+        do {
+          removed =
+              LimitedTime.run(
+                  transactions,
+                  one.scope(),
+                  "Removing old visits",
+                  connection -> {
+                    checkMayRemove(connection);
+                    return PageVisits.deleteOld(connection, now);
+                  });
+        } while (removed == PageVisits.MOST_AT_ONCE && clock.instant().isBefore(part));
+      } catch (RuntimeException e) {
+        LOG.errorf(
+            "Old visits of practice %s couldn't be removed: %s", one.id(), ErrorSummary.of(e));
+      }
+    }
+  }
+
+  private void checkMayRemove(Connection connection) throws SQLException {
+    var worker = new Caller.Worker(PracticeStates.current(connection));
+    if (gate.decide(worker, Action.REMOVE_EXPIRED_SIGN_INS) != Decision.ALLOWED) {
+      throw new IllegalStateException("The gate refuses the clean-up");
     }
   }
 
@@ -193,10 +236,7 @@ public class CleanUp {
   private Void work(Connection connection) throws SQLException {
     // Suspending a practice ends the same rows in another order, so one of the two waits here.
     PracticeLock.hold(connection);
-    var worker = new Caller.Worker(PracticeStates.current(connection));
-    if (gate.decide(worker, Action.REMOVE_EXPIRED_SIGN_INS) != Decision.ALLOWED) {
-      throw new IllegalStateException("The gate refuses the clean-up");
-    }
+    checkMayRemove(connection);
     var now = clock.instant();
     expired.remove(connection, now);
     AccessCodes.deleteOld(connection, now);
