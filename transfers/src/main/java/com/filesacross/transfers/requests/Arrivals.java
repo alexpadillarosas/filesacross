@@ -81,7 +81,7 @@ public class Arrivals {
           if (!canArrive(now.status(), now.wasSent())
               || !isAsShown(connection, request, now, shown)
               // Otherwise nobody would phone an Old Practice that no email tells.
-              || notices.tellingOf(connection, request) != shown.telling()) {
+              || notices.tellingOf(connection, request) == null) {
             return new ArrivalResult.ChangedMeanwhile();
           }
           if (heldUntil(RecordDownloads.rounds(connection, request, clock.instant())).isPresent()) {

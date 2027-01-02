@@ -357,7 +357,8 @@ public class EndNotices implements ModuleEmails {
   private boolean isSentAgain(Connection connection, Sent email) throws SQLException {
     if (email.template() == Template.REQUEST_ARRIVED) {
       // Also once what came after it is complete, because that has a receipt.
-      return email.id() == null && arrivalNews(connection, email.subject())
+      return !RequestRows.isArrived(connection, email.subject())
+          || arrivalNews(connection, email.subject())
               .filter(news -> news.id().equals(email.id()))
               .isEmpty();
     }
