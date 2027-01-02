@@ -203,6 +203,9 @@ final class UploadSteps {
       questions.gaveSignature(by.id());
       return new UploadResult.Signed(address);
     } finally {
+      if (!isGiven) {
+        giveBack(by, file);
+      }
     }
   }
 
