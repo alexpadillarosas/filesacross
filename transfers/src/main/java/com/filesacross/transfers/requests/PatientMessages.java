@@ -553,7 +553,7 @@ public class PatientMessages implements ModuleEmails {
     var isNews = truthOf(connection, email) != Validity.NO;
     if (isSpam) {
       // Exactly where it went, whatever address the form has by now.
-      FormEmailRows.refuse(connection, factsOf(connection, email.subject()).address().getFirst(), clock.instant());
+      FormEmailRows.refuse(connection, rowOf(connection, email).address(), clock.instant());
     }
     recordNotTold(
         connection,
