@@ -68,7 +68,8 @@ public class DirectoryResource {
       OldPracticeEmail emailState,
       String email,
       UUID sameAs,
-      Boolean rejected) {
+      Boolean rejected,
+      String invented) {
 
     static OldPracticeAnswer of(DirectoryEntry entry) {
       return new OldPracticeAnswer(
@@ -81,7 +82,7 @@ public class DirectoryResource {
           entry.email() == null ? OldPracticeEmail.NOT_CONFIRMED : OldPracticeEmail.CONFIRMED,
           entry.email(),
           entry.sameAs(),
-          entry.isRejected() ? true : null);
+          entry.isRejected() ? true : null, null);
     }
 
     static List<OldPracticeAnswer> all(List<DirectoryEntry> entries) {

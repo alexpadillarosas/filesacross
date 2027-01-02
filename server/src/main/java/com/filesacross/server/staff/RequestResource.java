@@ -237,7 +237,8 @@ public class RequestResource {
       LocalDate linkEndsOn,
       Boolean linkOver,
       boolean needsAction,
-      LocalDate callAgainOn) {
+      LocalDate callAgainOn,
+      String invented) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -266,7 +267,7 @@ public class RequestResource {
           one.linkEndsOn(),
           one.isLinkOver() ? true : null,
           one.needs().isAction(),
-          one.needs().callAgainOn());
+          one.needs().callAgainOn(), null);
     }
   }
 
@@ -336,7 +337,8 @@ public class RequestResource {
       boolean aboutToLeave,
       boolean locked,
       boolean onHold,
-      boolean needsAction) {
+      boolean needsAction,
+      String invented) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -348,7 +350,7 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.isLocked(),
           one.isOnHold(),
-          one.needs().isAction());
+          one.needs().isAction(), null);
     }
   }
 
