@@ -45,6 +45,14 @@ import java.util.UUID;
  *     asked for has no number
  * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
  * @param emailProblem what went wrong with the email that brought the form, or null
+ * @param leftOut how many files were missing of what the practice got, or null
+ * @param file the number of the one that somebody downloaded, or null. Never its name
+ * @param round with which time something was received it came, or null
+ * @param receipt which receipt never arrived, or null
+ * @param blocked how many files were deleted that nobody could confirm, because a virus was found
+ *     in them, or null
+ * @param callTo whom somebody put off phoning, or null
+ * @param told what somebody told the Patient, or whoever signed, on the phone, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -76,7 +84,14 @@ public record RequestHistoryEntry(
     List<PackPart> changed,
     Integer reminder,
     boolean isEarlierSending,
-    FormEmailProblem emailProblem) {
+    FormEmailProblem emailProblem,
+    Integer leftOut,
+    Integer file,
+    Integer round,
+    ReceiptKind receipt,
+    Integer blocked,
+    CallAbout callTo,
+    PatientMessage told) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -129,11 +144,36 @@ public record RequestHistoryEntry(
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList(),
-        entry.number(),
+        event == RequestEvent.FILES_RECEIVED
+                || event == RequestEvent.FILE_DOWNLOADED
+                || isEndOfFiles(event)
+            ? null
+            : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
         event == RequestEvent.SIGNING_LINK_RETURNED
             ? Known.of(FormEmailProblem.class, reason)
-            : null);
+            : null,
+        event == RequestEvent.FILES_RECEIVED ? entry.number() : null,
+        event == RequestEvent.FILE_DOWNLOADED ? entry.number() : null,
+        event == RequestEvent.FILE_DOWNLOADED || event == RequestEvent.UNCONFIRMED_FILES_DELETED
+            ? entry.round()
+            : null,
+        event == RequestEvent.RECEIPT_NOT_DELIVERED ? receiptOf(entry) : null,
+        isEndOfFiles(event) ? entry.number() : null,
+        event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
+        event == RequestEvent.PERSON_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
+  }
+
+  private static boolean isEndOfFiles(RequestEvent event) {
+    return event == RequestEvent.RECEIVED_FILES_CONFIRMED
+        || event == RequestEvent.UNCONFIRMED_FILES_DELETED;
+  }
+
+  /** At first there was only one kind, and the entries didn't say so. */
+  private static ReceiptKind receiptOf(HistoryEntry entry) {
+    return entry.choice() == null
+        ? ReceiptKind.SENDING
+        : Known.of(ReceiptKind.class, entry.choice());
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

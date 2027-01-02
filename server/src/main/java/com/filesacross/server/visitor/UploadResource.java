@@ -165,7 +165,7 @@ public class UploadResource {
         // Never shown as passed before everything has passed.
         case SCANNING, CHECKING, REMOVING -> CHECKING;
         case NEEDS_CONFIRMATION -> QUESTION;
-        case CLEARED -> PASSED;
+        case CLEARED, PASSED -> PASSED;
       };
     }
   }
@@ -265,6 +265,8 @@ public class UploadResource {
 
   /**
    * @param open whether files can be added, removed and sent now
+   * @param timeOver whether the time for the Request is over. Then only what is there can be
+   *     finished, until "keptUntil", and no file can be added or replaced
    * @param refused those that weren't accepted. None of them is one of the files
    * @param sent left out while nothing is sent
    * @param returned why they were sent before and aren't any more. Left out until that happens, and
@@ -277,9 +279,10 @@ public class UploadResource {
    */
   @Schema(
       name = "UploadedFiles",
-      requiredProperties = {"open", "files", "refused", "limits"})
+      requiredProperties = {"open", "timeOver", "files", "refused", "limits"})
   public record FilesAnswer(
       boolean open,
+      boolean timeOver,
       List<FileAnswer> files,
       List<RefusedAnswer> refused,
       SentAnswer sent,
@@ -293,6 +296,7 @@ public class UploadResource {
       var limits = delivery.limits();
       return new FilesAnswer(
           delivery.isOpen(),
+          delivery.isFinishing(),
           delivery.files().stream()
               .map(file -> FileAnswer.of(file, delivery.late().contains(file.id())))
               .toList(),

@@ -377,6 +377,7 @@ class NotesArePrivateTest {
     SentEmails.clear();
     var body = new HashMap<String, Object>();
     body.put("status", "OPENED");
+    body.put("since", helper.sinceOf(opened.request()));
     body.put("telling", "EMAIL");
     body.put("pressedBy", staff.email());
     if (kind.equals("close")) {

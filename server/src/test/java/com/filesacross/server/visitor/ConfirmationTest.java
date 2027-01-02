@@ -297,14 +297,25 @@ class ConfirmationTest {
   /** Nobody has said yet that it is for them. They only hear that a question is open. */
   @Test
   void staffHaveNoWayToAFileWithAnOpenQuestion() throws IOException {
-    var file = askedAfterSend(matched());
+    var matched = matched();
+    var file = askedAfterSend(matched);
     var said = staffPage();
     assertThat(said.prettify()).doesNotContain(file, FILE);
     assertThat(said.getInt("checked.questions")).isEqualTo(1);
-    // No endpoint of theirs takes the ID of a file, so there is nothing that they could ask for.
-    assertThat(Files.readString(Path.of("openapi/staff.json")))
-        .contains("/requests/{request}")
-        .doesNotContain("{file}");
+    // One endpoint of theirs takes the ID of a file, and it knows only those that were released.
+    assertThat(Files.readString(Path.of("openapi/staff.json")).split("\\{file}", -1)).hasSize(2);
+    var staff = practices.person(practice, "STAFF");
+    for (var one : List.of(file, matched)) {
+      assertProblem(
+          postIn(
+              practices.sessionOf(staff),
+              "/api/staff/practices/%s/requests/%s/files/%s/download"
+                  .formatted(practice.id(), opened.request(), one),
+              Map.of("openedBy", staff.email())),
+          404,
+          "not-found");
+    }
+    assertThat(history()).isEmpty();
   }
 
   /** What the program could tell is nobody's statement. */

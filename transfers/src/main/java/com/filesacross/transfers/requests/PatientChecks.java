@@ -231,7 +231,7 @@ public class PatientChecks {
   }
 
   private static PatientCheckResult refusalOf(SigningPack pack) {
-    if (pack.state() == State.ENDED) {
+    if (pack.state() == State.ENDED && !pack.canCheckPatient()) {
       return new PatientCheckResult.Ended();
     }
     return pack.canCheckPatient() ? null : new PatientCheckResult.Sent();

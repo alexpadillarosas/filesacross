@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router';
 import type { OpenedRequest } from '../../api/requests';
 import {
   sendRequest,
@@ -17,13 +16,14 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { Tick } from '../../shared/Tick';
-import { useDateText } from '../../shared/useDateText';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
 import { AddressNews } from './AddressNews';
 import { MissingForOne, useReasonText } from './Missing';
+import { OtherRequests } from './OtherRequests';
 import { PauseReminders } from './PauseReminders';
 import { RemindersSoFar } from './RemindersSoFar';
+import { ifTooLate, useWhenItCloses } from './round';
 import { useLeaving } from './useLeaving';
 import type { Reload } from './WhoSigned';
 
@@ -73,6 +73,9 @@ export function SendRequest(props: SendRequestProps) {
   const canBeSentNow = sending?.missing.length === 0;
   /** The page doesn't know yet that it was undone. */
   const isUndone = pending !== undefined && sending?.version === undone;
+  useWhenItCloses(request, () => {
+    setOutcome(ifTooLate);
+  });
   const [wasPending, setWasPending] = useState(false);
   if (pending && !wasPending) {
     setWasPending(true);
@@ -276,7 +279,6 @@ interface ReadyProps {
 function Ready(props: ReadyProps) {
   const { practice, email, request, sending, isAgain, urgent, busy, onUrgent, onSend } = props;
   const { t, i18n } = useTranslation();
-  const dateText = useDateText();
   const reasonText = useReasonText(request);
   const { address, confirmedOn, notSent, others } = sending;
   // The page can be older than that, and the line about it says more.
@@ -324,25 +326,7 @@ function Ready(props: ReadyProps) {
             }
           }}
         >
-          {others.length > 0 && (
-            <div className="grid gap-1 rounded-xl bg-needbg px-4 py-3 text-need">
-              <p>{t('sending.others')}</p>
-              <ul className="grid gap-1">
-                {others.map(({ id, reference, preparedAt }) => (
-                  <li key={id}>
-                    <Link
-                      to={`/requests/${id}`}
-                      target="_blank"
-                      rel="noopener"
-                      className="rounded underline"
-                    >
-                      {t('sending.other', { reference, date: dateText(preparedAt) })}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <OtherRequests others={others} />
           {onForm && (
             <div className="grid gap-3 rounded-xl border border-line px-4 py-3">
               <p>{t('sending.otherName', { old: t('directory.place', onForm), staying: place })}</p>
@@ -355,7 +339,8 @@ function Ready(props: ReadyProps) {
               />
             </div>
           )}
-          <p>{t(isAgain ? 'sending.helpAgain' : 'sending.help')}</p>
+          {/* One that was opened again goes its first way, but the Old Practice had a link before. */}
+          <p>{t(isAgain || request.sent ? 'sending.helpAgain' : 'sending.help')}</p>
           {isAgain && sending.deletesUnsentFiles && <p>{t('sending.deletesUnsent')}</p>}
           <Tick
             label={t('sending.urgent')}

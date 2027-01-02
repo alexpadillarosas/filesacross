@@ -1,17 +1,20 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.access.LinkKeys;
 import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
-import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.ReleasedFiles;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
+import com.filesacross.core.history.HistoryEvent;
+import com.filesacross.core.identity.Identities;
 import com.filesacross.core.people.Names;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.settings.Setting;
@@ -33,6 +36,8 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -61,34 +66,36 @@ public class Requests {
   /** Whoever reads all open ones. A person can have the Map and the list open. */
   private final RunningTries<UUID> ofPerson = new RunningTries<>(2);
 
-  /** Of one practice, so that it leaves half of the places to the others. */
-  private final RunningTries<PracticeScope> ofPractice = new RunningTries<>(4);
-
-  /** Only the searches, so that two places are always left for the list and the Map. */
-  private final RunningTries<String> ofSearches = new RunningTries<>(6);
-
-  /** Together they leave most of the connections and of the memory to everything else. */
-  private final RunningTries<String> ofAll = new RunningTries<>(8);
+  /** All of these and those of {@link NeedsYou} together. */
+  private final ReadingPlaces places;
 
   private final Transactions transactions;
   private final RequestAnswers answers;
   private final EndNotices notices;
   private final ReminderPlans reminders;
+  private final LinkExtensions extensions;
   private final UploadSwitch uploads;
+  private final LinkKeys keys;
   private final Gate gate;
   private final Clock clock;
 
   public Requests(
+      ReadingPlaces places,
       Transactions transactions,
       RequestAnswers answers,
       EndNotices notices,
       ReminderPlans reminders,
+      LinkExtensions extensions,
       UploadSwitch uploads,
+      LinkKeys keys,
       Gate gate,
       Clock clock) {
+    this.places = places;
     this.notices = notices;
     this.reminders = reminders;
+    this.extensions = extensions;
     this.uploads = uploads;
+    this.keys = keys;
     this.answers = answers;
     this.transactions = transactions;
     this.gate = gate;
@@ -106,15 +113,13 @@ public class Requests {
             who,
             Action.SEE_REQUEST,
             connection -> {
-              var zone = TimeZones.zone(connection);
-              var now = clock.instant();
-              var today = LocalDate.ofInstant(now, zone);
+              var viewer = viewer(connection, who);
               if (which == OpenOrFinished.OPEN) {
-                return RequestRows.open(connection, now, zone, today, after.day(), after, MOST);
+                return RequestRows.open(connection, viewer, after.day(), after, MOST);
               }
-              var page = RequestRows.finished(connection, now, zone, today, after, MOST);
+              var page = RequestRows.finished(connection, viewer, after, MOST);
               return after == null
-                  ? page.with(EndedMeanwhile.find(connection, now), null, null)
+                  ? page.with(EndedMeanwhile.find(connection, viewer.now()), null, null)
                   : page;
             });
   }
@@ -125,12 +130,12 @@ public class Requests {
         who,
         Action.SEE_REQUEST,
         connection -> {
-          var now = clock.instant();
-          var whole = whole(connection, now);
+          var viewer = viewer(connection, who);
+          var whole = whole(connection, viewer);
           return whole
               .first()
               .with(
-                  EndedMeanwhile.find(connection, now),
+                  EndedMeanwhile.find(connection, viewer.now()),
                   whole.isTooMany() ? null : OpenMark.of(whole.all(), askAgain(connection)),
                   whole.isTooMany()
                       ? null
@@ -152,7 +157,7 @@ public class Requests {
                 who,
                 Action.SEE_REQUEST,
                 connection -> {
-                  var whole = whole(connection, clock.instant());
+                  var whole = whole(connection, viewer(connection, who));
                   var askAgain = askAgain(connection);
                   return new OpenRequestsNow(
                       whole.all(),
@@ -171,39 +176,35 @@ public class Requests {
     if (question.text().length() > LONGEST_TEXT) {
       return FoundRequests.ofTooLong(Duration.ofSeconds(Setting.OPEN_LIST_REFRESH.startingValue()));
     }
-    return ofSearches.run(
-        "all",
+    return ofPerson.run(
+        who.person(),
         () ->
-            withPlace(
+            places.runOther(
                 scope,
-                who,
                 () ->
                     show(
                         scope,
                         who,
                         Action.SEE_REQUEST,
-                        connection -> {
-                          var now = clock.instant();
-                          var zone = TimeZones.zone(connection);
-                          return RequestSearch.search(
-                              connection,
-                              now,
-                              zone,
-                              LocalDate.ofInstant(now, zone),
-                              question,
-                              askAgain(connection));
-                        })));
+                        connection ->
+                            RequestSearch.search(
+                                connection,
+                                viewer(connection, who),
+                                question,
+                                askAgain(connection)))));
   }
 
   /** Refuses one too many before it takes a connection, so that others still get theirs. */
   private <T> T withPlace(PracticeScope scope, SignedIn who, Supplier<T> work) {
-    return ofPerson.run(who.person(), () -> ofPractice.run(scope, () -> ofAll.run("all", work)));
+    return ofPerson.run(who.person(), () -> places.run(scope, work));
   }
 
-  private static RequestRows.Whole whole(Connection connection, Instant now) throws SQLException {
-    var zone = TimeZones.zone(connection);
-    return RequestRows.whole(
-        connection, now, zone, LocalDate.ofInstant(now, zone), MOST, MOST_AT_ONCE);
+  private Viewer viewer(Connection connection, SignedIn who) throws SQLException {
+    return Viewer.of(connection, gate, who, clock.instant());
+  }
+
+  private static RequestRows.Whole whole(Connection connection, Viewer viewer) throws SQLException {
+    return RequestRows.whole(connection, viewer, MOST, MOST_AT_ONCE);
   }
 
   private static Duration askAgain(Connection connection) throws SQLException {
@@ -226,7 +227,10 @@ public class Requests {
         null,
         (connection, found, history) -> {
           var pack = PackRows.read(connection, found.pack()).orElseThrow();
-          var zone = TimeZones.zone(connection);
+          // One moment for everything that the page says.
+          var viewer = viewer(connection, who);
+          var now = viewer.now();
+          var zone = viewer.zone();
           var one =
               pack.requests().stream()
                   .filter(other -> other.id().equals(request))
@@ -240,9 +244,12 @@ public class Requests {
               one,
               pack,
               found.since(),
-              RequestRows.days(found.since(), zone, LocalDate.ofInstant(clock.instant(), zone)),
+              RequestRows.days(found.since(), zone, viewer.today()),
               found.why(),
-              stop(connection, pack, one),
+              Reopening.of(connection, request, now)
+                  .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), zone))
+                  .orElse(null),
+              stop(connection, pack, one, viewer),
               isStopped(one) ? notices.toldOf(connection, request) : null,
               isStopped(one)
                   && History.statusBefore(connection, request)
@@ -250,10 +257,24 @@ public class Requests {
                       .isPresent(),
               sentOthers(pack, one),
               one.status() != null && one.status().canBeSent()
-                  ? sending(connection, who, pack, one)
+                  ? sending(connection, who, pack, one, now)
                   : null,
-              sent(connection, request),
-              one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
+              sent(connection, request, now),
+              one.status() == Status.BEING_CHECKED ? checked(connection, request, now) : null,
+              one.status() == Status.RECEIVED ? received(connection, request) : null,
+              RecordDownloads.rounds(connection, request, clock.instant()),
+              one.status() == Status.COMPLETE
+                  ? History.newest(connection, request, HistoryEvent.RECEIVED_FILES_CONFIRMED)
+                      .map(entry -> new OpenedRequest.Confirmed(entry.at(), entry.actorName()))
+                      .orElse(null)
+                  : null,
+              one.status() == Status.COMPLETE
+                  ? List.of()
+                  : History.endedFiles(connection, request, HistoryEvent.UNCONFIRMED_FILES_DELETED),
+              MoreFiles.canAskAt(one.status())
+                  ? askingForMore(connection, who, pack, one, now)
+                  : null,
+              FilesAsked.all(connection, request),
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -263,12 +284,40 @@ public class Requests {
               perhapsWrong(connection, request, one.status()),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
+              extensions.timeOf(connection, request, one.status(), now).orElse(null),
               one.status() == Status.WAITING_FOR_SIGNATURE
                   ? FormEmailRows.address(connection, pack.id())
                   : null,
               history,
-              Notes.newest(connection, request));
+              Notes.newest(connection, request),
+              needs(connection, viewer, pack, request));
         });
+  }
+
+  /** From the same place as the lists, so the page says the same. */
+  private OpenedRequest.Waiting needs(
+      Connection connection, Viewer viewer, SigningPack pack, UUID request) throws SQLException {
+    var listed = RequestRows.withIds(connection, viewer, List.of(request)).get(request);
+    var contact =
+        listed.needs().keys(CallAbout.PATIENT).isEmpty()
+            ? null
+            : PatientContact.ofAll(connection, List.of(pack.id())).get(pack.id());
+    var versions = new EnumMap<CallAbout, String>(CallAbout.class);
+    for (var about : CallAbout.values()) {
+      var version = listed.needs().version(keys, request, about);
+      if (version != null) {
+        versions.put(about, version);
+      }
+    }
+    return new OpenedRequest.Waiting(
+        listed.needs(),
+        versions,
+        contact == null || contact.contact() == null ? null : contact.contact().name(),
+        contact != null && contact.isSigner(),
+        contact == null || contact.contact() == null ? null : contact.contact().phone(),
+        CallsAgain.first(viewer.today()),
+        CallsAgain.last(connection, viewer.today()),
+        Identities.nameForEmails(connection));
   }
 
   /** The Delivery that the sender works on now, sent or not. */
@@ -288,24 +337,14 @@ public class Requests {
   }
 
   private OpenedRequest.Sending sending(
-      Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one)
+      Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one, Instant now)
       throws SQLException {
-    var conditions = SendingConditions.of(connection, pack, one.id(), clock.instant());
+    var conditions = SendingConditions.of(connection, pack, one.id(), now);
     if (conditions.isDone(one.status(), RequestRows.markOf(connection, one.id()))) {
       return null;
     }
-    var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
-    // What the gate says is about the practice, and comes last, because it can take days.
-    var refused =
-        NotSent.of(
-            gate.decide(
-                Sessions.callerNow(connection, who, clock.instant()),
-                Sendings.actionAt(one.status())));
-    if (refused != null) {
-      missing.add(refused);
-    }
-    var others =
-        PackRows.existing(connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+    var missing = missing(connection, who, conditions, Sendings.actionAt(one.status()), now);
+    var others = others(connection, pack, one);
     try (var question =
         connection.prepareStatement(
             """
@@ -322,7 +361,7 @@ public class Requests {
             missing,
             answer.getBoolean(2)
                 && (one.status() == Status.READY_TO_SEND || answer.getObject(4) != null),
-            pending(connection, answer),
+            pending(connection, answer, now),
             Known.of(NotSent.class, answer.getString(3)),
             others,
             uploads.isOn());
@@ -330,12 +369,54 @@ public class Requests {
     }
   }
 
-  private OpenedRequest.Checked checked(Connection connection, UUID request) throws SQLException {
+  /** Other open Requests for the same Patient to the same Old Practice. */
+  private static List<ExistingRequest> others(
+      Connection connection, SigningPack pack, SigningPack.Request one) throws SQLException {
+    return PackRows.existing(
+        connection, pack.patient(), List.of(one.oldPractice().id()), pack.id());
+  }
+
+  /**
+   * @param action that it is for the gate
+   */
+  private List<NotSent> missing(
+      Connection connection, SignedIn who, SendingConditions conditions, Action action, Instant now)
+      throws SQLException {
+    var missing = new ArrayList<>(conditions.missing().stream().map(NotSent::of).toList());
+    // What the gate says is about the practice, and comes last, because it can take days.
+    var refused = NotSent.of(gate.decide(Sessions.callerNow(connection, who, now), action));
+    if (refused != null) {
+      missing.add(refused);
+    }
+    return missing;
+  }
+
+  private OpenedRequest.AskingForMore askingForMore(
+      Connection connection, SignedIn who, SigningPack pack, SigningPack.Request one, Instant now)
+      throws SQLException {
+    var conditions = SendingConditions.of(connection, pack, one.id(), now);
+    var isLastTime =
+        Reopening.afterClosing(connection, one.id(), Sendings.endOfLink(connection, now))
+            .filter(Reopening.Refused.class::isInstance)
+            .map(Reopening.Refused.class::cast)
+            .filter(refused -> refused.why() == NotReopened.SIGNATURE_TOO_OLD)
+            .isPresent();
+    return new OpenedRequest.AskingForMore(
+        ReleaseRows.released(connection, one.id()).map(ReleaseRows.Released::delivery).orElse(null),
+        conditions.address(),
+        conditions.confirmedOn(),
+        missing(connection, who, conditions, MoreFiles.actionAt(one.status()), now),
+        others(connection, pack, one),
+        isLastTime);
+  }
+
+  private OpenedRequest.Checked checked(Connection connection, UUID request, Instant now)
+      throws SQLException {
     var sent = DeliveryRows.sent(connection, request);
     if (sent.isEmpty()) {
       return null;
     }
-    var progress = DeliveryProgress.of(connection, request, sent.get(), clock.instant());
+    var progress = DeliveryProgress.of(connection, request, sent.get(), now);
     var asked = sent.get().questionToldAt();
     return new OpenedRequest.Checked(
         sent.get().sent().at(),
@@ -343,6 +424,19 @@ public class Requests {
         progress.hasQuestion() && asked != null
             ? FileNotices.toldOf(connection, Outbox.Subject.filesToAnswer(request), asked)
             : null);
+  }
+
+  /** Only how many. {@link RecordDownloads#rounds} has the files themselves. */
+  private static OpenedRequest.Received received(Connection connection, UUID request)
+      throws SQLException {
+    for (var round : ReleaseRows.rounds(connection, request)) {
+      var files = ReleasedFiles.of(connection, round.delivery());
+      // One whose files were deleted is over, also when it is the newest: each has its own time.
+      if (!files.isEmpty()) {
+        return new OpenedRequest.Received(round.at(), files.size(), countOf(round.leftOut()));
+      }
+    }
+    return null;
   }
 
   /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */
@@ -353,11 +447,13 @@ public class Requests {
     }
     return new OpenedRequest.NotAccepted(
         countOf(returned.refused()),
-        FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+        FileNotices.toldOfReturn(
+            connection, request, Outbox.Subject.refusedFiles(request), returned.at()));
   }
 
-  private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
-    var reasons = new TreeMap<RefusedWhy, Integer>();
+  /** Last is null, for every reason that this release doesn't know. */
+  static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
+    var reasons = new TreeMap<RefusedWhy, Integer>(Comparator.nullsLast(Comparator.naturalOrder()));
     refused.forEach(why -> reasons.merge(why, 1, Integer::sum));
     return reasons;
   }
@@ -370,18 +466,19 @@ public class Requests {
                 || returned.why() == ReturnedWhy.NOT_CHECKED)
         ? new OpenedRequest.Deleted(
             returned.why(),
-            FileNotices.toldOf(connection, Outbox.Subject.deletedFiles(request), returned.at()))
+            FileNotices.toldOfReturn(
+                connection, request, Outbox.Subject.deletedFiles(request), returned.at()))
         : null;
   }
 
-  private OpenedRequest.Pending pending(Connection connection, ResultSet answer)
+  private OpenedRequest.Pending pending(Connection connection, ResultSet answer, Instant now)
       throws SQLException {
     var at = answer.getObject(4, OffsetDateTime.class);
     if (at == null) {
       return null;
     }
     var by = answer.getObject(5, UUID.class);
-    var left = Duration.between(clock.instant(), at);
+    var left = Duration.between(now, at);
     return new OpenedRequest.Pending(
         Names.of(connection, List.of(by)).get(by),
         answer.getString(6),
@@ -389,7 +486,8 @@ public class Requests {
   }
 
   /** Also after a later status, because the page still says where it went. */
-  private OpenedRequest.Sent sent(Connection connection, UUID request) throws SQLException {
+  private OpenedRequest.Sent sent(Connection connection, UUID request, Instant now)
+      throws SQLException {
     try (var question =
         connection.prepareStatement(
             "SELECT sent_to, coalesce(sent_urgent, is_urgent), "
@@ -401,8 +499,8 @@ public class Requests {
                 + ", "
                 + RequestRows.REMINDED_ON
                 + " FROM transfers.request r WHERE id = ? AND sent_to IS NOT NULL")) {
-      question.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
-      question.setObject(2, clock.instant().atOffset(ZoneOffset.UTC));
+      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
       question.setObject(3, request);
       try (var answer = question.executeQuery()) {
         if (!answer.next()) {
@@ -423,8 +521,9 @@ public class Requests {
   }
 
   /**
-   * Every sending but that of the present link, which is the last one that was made. The newest is
-   * first. Without an email, that one was removed before it could leave.
+   * Every sending but that of the present link, which is the last one that was made. One that was
+   * opened again has no present link, so there the last one belongs to them. The newest is first.
+   * Without an email, that one was removed before it could leave.
    */
   private static List<OpenedRequest.EarlierSending> earlier(Connection connection, UUID request)
       throws SQLException {
@@ -433,9 +532,10 @@ public class Requests {
             """
             SELECT s.address, s.sent_at, %s FROM transfers.request_sending s
               LEFT JOIN core.email e ON e.grant_id = s.grant_id AND e.template = 'REQUEST'
-            WHERE s.request_id = ? AND s.grant_id <> (
+              JOIN transfers.request r ON r.id = s.request_id
+            WHERE s.request_id = ? AND (r.status = 'READY_TO_SEND' OR s.grant_id <> (
               SELECT g.id FROM core.access_grant g WHERE g.subject_id = s.request_id AND g.purpose = 'UPLOAD'
-              ORDER BY g.made_at DESC, g.id DESC LIMIT 1)
+              ORDER BY g.made_at DESC, g.id DESC LIMIT 1))
             ORDER BY s.sent_at DESC, s.grant_id DESC LIMIT ?\
             """
                 .formatted(EmailState.SQL))) {
@@ -455,7 +555,8 @@ public class Requests {
     }
   }
 
-  private OpenedRequest.Stop stop(Connection connection, SigningPack pack, SigningPack.Request one)
+  private OpenedRequest.Stop stop(
+      Connection connection, SigningPack pack, SigningPack.Request one, Viewer viewer)
       throws SQLException {
     if (!RequestStops.canBeStopped(one.status(), ClosedReason.CLOSED_BY_STAFF)) {
       return null;
@@ -464,7 +565,10 @@ public class Requests {
         pack.stillAsked().size() - 1,
         SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays(),
         RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN),
-        notices.tellingOf(connection, one.id()));
+        notices.tellingOf(connection, one.id()),
+        Reopening.afterClosing(connection, one.id(), viewer.now())
+            .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), viewer.zone()))
+            .orElse(null));
   }
 
   private static List<SigningPack.Request> sentOthers(SigningPack pack, SigningPack.Request one) {
@@ -593,7 +697,9 @@ public class Requests {
           var wait = OpeningRows.record(connection, clock, who, requests, page);
           return wait.isPresent()
               ? new OpenResult.Limit<>(wait.get())
-              : new OpenResult.Opened<>(PackRows.read(connection, pack).orElseThrow());
+              : new OpenResult.Opened<>(
+                  PackRows.withClosings(
+                      connection, PackRows.read(connection, pack).orElseThrow(), clock.instant()));
         });
   }
 

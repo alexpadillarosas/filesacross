@@ -175,6 +175,27 @@ public class SentRequestResource {
   }
 
   /**
+   * What is still missing, in the words of whoever asks. It can name the Patient.
+   *
+   * @param at when they asked
+   */
+  @Schema(
+      name = "AskedFiles",
+      requiredProperties = {"message", "at"})
+  public record AskedAnswer(String message, Instant at) {
+
+    private static AskedAnswer of(SentRequest.Asked asked) {
+      return asked == null ? null : new AskedAnswer(asked.message(), asked.at());
+    }
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked at " + at;
+    }
+  }
+
+  /**
    * @param answer what somebody answered and still counts. Left out without one, and never with
    *     what they wrote
    * @param answers what can be answered now
@@ -185,6 +206,7 @@ public class SentRequestResource {
    * @param helper the name of whoever helped the Patient to sign. Left out when nobody did
    * @param signer left out when the Patient signed
    * @param form left out unless it is ready
+   * @param asked left out when only the Record was asked for, and when the form can't be shown
    * @param uploads whether files can be sent on the page. Then only another call says more
    */
   @Schema(
@@ -212,6 +234,7 @@ public class SentRequestResource {
       String helper,
       SignerAnswer signer,
       FormAnswer form,
+      AskedAnswer asked,
       boolean uploads) {
 
     private static SentRequestAnswer of(SentRequest request, boolean isUploadOn) {
@@ -232,6 +255,7 @@ public class SentRequestResource {
               null,
               null,
               null,
+              null,
               false)
           : new SentRequestAnswer(
               request.reference(),
@@ -247,6 +271,7 @@ public class SentRequestResource {
               shown.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
               SignerAnswer.of(shown.who()),
               FormAnswer.of(shown.form()),
+              AskedAnswer.of(shown.asked()),
               isUploadOn);
     }
   }

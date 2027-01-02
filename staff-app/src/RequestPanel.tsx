@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
-import type { OpenRequest } from './api/openRequests';
+import { keyOf, type OpenRequest } from './api/openRequests';
 import { isAsOnMap } from './asOnMap';
 import { keepPack } from './features/map/keptMap';
 import { MAP } from './features/map/look';
@@ -118,7 +118,10 @@ export function RequestPanel(props: RequestPanelProps) {
     }
   }, [goTo]);
 
-  const { id: island, name } = shown?.oldPractice ?? row?.oldPractice ?? {};
+  const { id, name, state } = shown?.oldPractice ?? row?.oldPractice ?? {};
+  // Without a state, a patient wrote it, and it is only known on that form.
+  const typedIn = state ? undefined : (pack ?? row?.oldPractice.typedIn);
+  const island = id && keyOf({ id, ...(typedIn && { typedIn }) });
   const close = useCallback(
     (from?: Element) => {
       onClose(island, from);

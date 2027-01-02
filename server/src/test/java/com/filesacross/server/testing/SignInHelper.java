@@ -10,6 +10,7 @@ import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.History;
 import com.filesacross.core.signin.EmailAddress;
 import com.filesacross.core.signin.SuperAdminAccount;
+import com.filesacross.server.web.CallsOfVisitors;
 import io.restassured.response.Response;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -26,6 +27,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.postgresql.ds.PGSimpleDataSource;
 
@@ -40,6 +42,9 @@ public class SignInHelper {
   public static final String COMPUTER = "__Host-computer";
   public static final String VISITOR = "__Host-visitor";
 
+  /** Before the ID of the public page. */
+  public static final String PAGE_VISIT = "__Host-page-visit-";
+
   /** Before the ID of the link. */
   public static final String LINK_VISIT = "__Host-link-visit-";
 
@@ -51,48 +56,120 @@ public class SignInHelper {
   /** The start of a time step of authenticator codes. */
   public static final Instant START = Instant.parse("2026-12-24T01:00:00Z");
 
+  /**
+   * Everything that a test can leave behind. The database refuses this list when one is missing.
+   */
+  private static final List<String> TABLES =
+      List.of(
+          "core.person",
+          "core.set_up_link",
+          "core.session",
+          "core.sign_in_try",
+          "core.setting",
+          "core.recovery_code",
+          "core.remembered_computer",
+          "core.practice",
+          "core.practice_product",
+          "core.invitation",
+          "core.email",
+          "core.job",
+          "core.reply_inbox",
+          "core.access_code",
+          "core.practice_identity",
+          "core.practice_check",
+          "core.practice_stop",
+          "core.reset_call",
+          "core.setting_for_open_work",
+          "core.email_wording",
+          "core.practice_help",
+          "core.practice_setting",
+          "core.practice_setting_for_open_work",
+          "core.access_grant",
+          "core.visitor_session",
+          "core.link_visit",
+          "core.remembered_browser",
+          "core.link_try",
+          "core.network_try",
+          "core.reference_try",
+          "core.passkey",
+          "core.passkey_challenge",
+          "core.stored_file",
+          "core.outside_entry",
+          "core.incoming_file",
+          "core.incoming_part",
+          "core.upload_start",
+          "core.refused_file",
+          "core.scan_alert",
+          "core.file_alert",
+          "core.public_page",
+          "core.public_page_address",
+          "core.page_visit",
+          "core.page_search_count",
+          "core.page_try",
+          "core.page_code",
+          "core.page_confirmation",
+          "core.invitation_answer",
+          "transfers.directory_entry",
+          "transfers.directory_addition",
+          "transfers.directory_address",
+          "transfers.directory_call",
+          "transfers.address_change",
+          "transfers.past_hold",
+          "transfers.stopped_mailbox",
+          "transfers.signing_pack",
+          "transfers.typed_recipient",
+          "transfers.request",
+          "transfers.request_opening",
+          "transfers.request_answer",
+          "transfers.request_sending",
+          "transfers.renewed_mark",
+          "transfers.delivery",
+          "transfers.file_confirmation",
+          "transfers.receipt",
+          "transfers.request_note",
+          "transfers.request_note_deletion",
+          "transfers.request_reminder",
+          "transfers.signed_form",
+          "transfers.signer",
+          "transfers.signer_check",
+          "transfers.patient_check",
+          "transfers.signed_recipient",
+          "transfers.form_email",
+          "transfers.form_spam_report",
+          "transfers.call_again",
+          "transfers.patient_call",
+          "transfers.files_asked");
+
+  /**
+   * After so many tests, the tables are made new. In between only their rows go, because most are
+   * empty, and making sixty new ones takes longer than most tests.
+   */
+  private static final int TESTS_WITH_THE_SAME_TABLES = 50;
+
   private final AtomicInteger addresses = new AtomicInteger();
 
   @ConfigProperty(name = "filesacross.db.url")
   String url;
 
   private final TestClock clock;
+  private final CallsOfVisitors calls;
   private Connection administrator;
+  private int timesEmptied;
 
-  SignInHelper(TestClock clock) {
+  SignInHelper(TestClock clock, CallsOfVisitors calls) {
     this.clock = clock;
+    this.calls = calls;
   }
 
   /** An empty system at a fixed time. */
   public void startEmpty() {
-    asAdministrator(
-        "TRUNCATE core.person, core.set_up_link, core.session, core.sign_in_try, core.setting,"
-            + " core.recovery_code, core.remembered_computer, core.practice, core.practice_product,"
-            + " core.invitation, core.email, core.job, core.reply_inbox, core.access_code,"
-            + " core.practice_identity, core.practice_check, core.practice_stop, core.reset_call,"
-            + " core.setting_for_open_work, core.email_wording, core.practice_help,"
-            + " core.practice_setting, core.practice_setting_for_open_work, core.access_grant,"
-            + " core.visitor_session, core.link_visit, core.remembered_browser, core.link_try,"
-            + " core.network_try, core.reference_try,"
-            + " core.passkey, core.passkey_challenge, core.stored_file, core.outside_entry,"
-            + " core.incoming_file, core.incoming_part, core.upload_start,"
-            + " core.refused_file, core.scan_alert,"
-            + " transfers.directory_entry, transfers.directory_addition,"
-            + " transfers.directory_address, transfers.directory_call,"
-            + " transfers.address_change, transfers.past_hold, transfers.stopped_mailbox,"
-            + " transfers.signing_pack, transfers.request, transfers.request_opening,"
-            + " transfers.request_answer, transfers.request_sending, transfers.renewed_mark,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request_reminder,"
-            + " transfers.signed_form, transfers.signer, transfers.signer_check,"
-            + " transfers.patient_check, transfers.signed_recipient, transfers.form_email,"
-            + " transfers.form_spam_report");
-    asAdministrator("TRUNCATE core.history");
+    emptyTables();
     asAdministrator("UPDATE core.outside_counter SET last_number = 0");
     SentEmails.clear();
     StoredFiles.clear();
     OutsideFiles.clear();
     clock.stopAt(START);
+    calls.forget();
   }
 
   /**
@@ -102,6 +179,44 @@ public class SignInHelper {
   public void startEmptyLater() {
     startEmpty();
     clock.stopAt(START.atOffset(ZoneOffset.UTC).plusYears(10).toInstant());
+  }
+
+  /**
+   * For a test that measures time: the next start makes all tables new, so that nothing of the
+   * tests before it can make the database slower or faster.
+   */
+  public synchronized void makeTablesNew() {
+    timesEmptied = 0;
+  }
+
+  private synchronized void emptyTables() {
+    var isMadeNew = timesEmptied++ % TESTS_WITH_THE_SAME_TABLES == 0;
+    empty(TABLES, isMadeNew);
+    // By itself, because work that has written there can still need one of the others.
+    empty(List.of("core.history"), isMadeNew);
+  }
+
+  /** Both ways wait for whatever still works with one of them, and let nothing begin meanwhile. */
+  private void empty(List<String> tables, boolean isMadeNew) {
+    var all = String.join(", ", tables);
+    if (isMadeNew) {
+      asAdministrator("TRUNCATE " + all);
+      return;
+    }
+    // The rules of the product let nobody delete most of these rows, and TRUNCATE doesn't ask them.
+    asAdministrator(
+        """
+        DO $$ BEGIN
+          SET LOCAL session_replication_role = replica;
+          LOCK TABLE %s IN ACCESS EXCLUSIVE MODE;
+          %s
+        END $$\
+        """
+            .formatted(
+                all,
+                tables.stream()
+                    .map(table -> "DELETE FROM " + table + ";")
+                    .collect(Collectors.joining("\n  "))));
   }
 
   /** With the role that owns the tables. */
@@ -435,17 +550,30 @@ public class SignInHelper {
     """;
   }
 
+  /** The same, and nothing was begun before its end that could still be finished. */
+  public static String endedLink() {
+    return """
+    SET session_replication_role = replica;
+    UPDATE core.access_grant SET made_at = made_at - interval '1 hour',
+      expires_at = made_at - interval '1 minute' WHERE purpose = 'UPLOAD';
+    SET session_replication_role = DEFAULT\
+    """;
+  }
+
   private <T> List<Future<T>> whileLocked(
       String sql, List<Callable<T>> works, Runnable then, boolean keeps) throws Exception {
     var running = new ArrayList<Future<T>>();
     try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      try (var connection = administratorDatabase().getConnection();
+      // Its own, because one of the works can wait while it has the connection of the
+      // administrator.
+      try (var looking = administratorDatabase().getConnection();
+          var connection = administratorDatabase().getConnection();
           var statement = connection.createStatement()) {
         connection.setAutoCommit(false);
         statement.execute(sql);
         for (var work : works) {
           running.add(callers.submit(work));
-          waitUntilWaiting(running.size());
+          waitUntilWaiting(looking, running.size());
         }
         then.run();
         if (keeps) {
@@ -458,14 +586,23 @@ public class SignInHelper {
     return running;
   }
 
-  private void waitUntilWaiting(int count) throws InterruptedException {
+  private static void waitUntilWaiting(Connection looking, int count)
+      throws InterruptedException, SQLException {
     var limit = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
-    while (!asAdministrator("SELECT count(*) FROM pg_locks WHERE NOT granted")
-        .equals(List.of("" + count))) {
-      if (System.nanoTime() > limit) {
-        throw new IllegalStateException("The work never waited for the lock");
+    try (var question =
+        looking.prepareStatement("SELECT count(*) = ? FROM pg_locks WHERE NOT granted")) {
+      question.setInt(1, count);
+      while (true) {
+        try (var answer = question.executeQuery()) {
+          if (answer.next() && answer.getBoolean(1)) {
+            return;
+          }
+        }
+        if (System.nanoTime() > limit) {
+          throw new IllegalStateException("The work never waited for the lock");
+        }
+        Thread.sleep(10);
       }
-      Thread.sleep(10);
     }
   }
 
@@ -531,6 +668,20 @@ public class SignInHelper {
       }
     }
     return places;
+  }
+
+  /**
+   * When a Request got the status that it has, as a page that was loaded now shows it. Any moment
+   * for one that isn't there.
+   */
+  public String sinceOf(Object request) {
+    return asAdministrator(
+            """
+            SELECT to_char(coalesce(max(status_since), now()) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM transfers.request WHERE id = '%s'\
+            """
+                .formatted(request))
+        .getFirst();
   }
 
   /** Runs one statement with the role that sees every row, and gives the first column. */

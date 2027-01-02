@@ -41,7 +41,8 @@ export const HARBOUR = {
   ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
   ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
 };
-const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const reopening = { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false };
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY', reopening };
 const sending = {
   ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
   ...{ urgent: false, others: [] },
@@ -56,6 +57,10 @@ const reminders = {
   ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
   ...{ linkWorks: true, goOn: true },
 };
+const linkTime = {
+  ...{ until: '2027-02-18T13:30:00Z', untilDay: '2027-02-19', moves: 0 },
+  ...{ extendedTo: '2027-03-22', last: false, onHold: false },
+};
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
   signer: { name: 'Signa Tory', authority: 'PARENT', isNamedLikePatient: false },
@@ -68,7 +73,20 @@ const emailed = {
 };
 const lastEmail = { form: 'link', address: 'signer@patient.example', isOffered: true };
 const answer = { id: 'answer', kind: 'NEEDS_HELP', reason: 'Asked twice for Quokka', at: AT };
+/** Nothing waits for anybody. */
+export const waiting = {
+  ...{ needsAction: false, reasons: [], calls: [] },
+  ...{ firstDay: '2026-12-25', lastDay: '2027-01-07', practiceName: 'Invented Clinic' },
+};
+/** The Old Practice must be phoned. */
+const toPhone = (reason: string) => ({
+  ...waiting,
+  needsAction: true,
+  reasons: [{ reason, about: 'OLD_PRACTICE' }],
+  calls: [{ about: 'OLD_PRACTICE', version: 'v1', phone: HARBOUR.phone, ids: [] }],
+});
 const base = {
+  waiting,
   ...{ id: 'one', pack: 'pack', packVersion: 1, reference: REFERENCE, since: AT, days: 4 },
   ...{ patient: PATIENT, dateOfBirth: '1961-04-03', previousName: 'Earlier Quill' },
   ...{ email: 'quokka@patient.example', phone: '0491570006', someoneElseSigns: true },
@@ -78,6 +96,9 @@ const base = {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    rounds: [],
+    askedFiles: [],
+    ended: [],
     refusedToo: [],
     oldPractice: HARBOUR,
     stop,
@@ -88,13 +109,38 @@ const base = {
   ...{ moreHistory: true, moreNotes: true },
 };
 
+/** What the page needs to ask for more files. */
+export const MORE_FILES = {
+  ...{ newest: 'round-1', address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
+  ...{ others: [], lastTime: false },
+};
+
+const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
+/** Two files. The name of each says whose it is. */
+export const ROUND = {
+  ...{ id: 'round-1', deletedOn: '2027-01-20' },
+  ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
+  forMore: false,
+  files: [
+    { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
+    {
+      ...{ ...file, id: 'file-2', size: 900, number: 2, compared: 'NOT_FOUND' },
+      ...{ name: 'Quokka scan.jpg', savedAs: '7KQ-4TX-2.jpg', firstDownloadedAt: AT },
+    },
+  ],
+};
+
 /** Each with other actions. The names say what somebody can do there. */
 export const SITUATIONS = {
   toSign: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     lastEmail,
   },
-  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  fromWebsite: {
+    ...{ status: 'NEW_FROM_WEBSITE', stop: undefined },
+    oldPractice: { id: 'typed', name: 'Old Wharf Clinic', suburb: 'Geelong' },
+    signedForm: { ...signedForm, device: 'PUBLIC_PAGE' },
+  },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
   notChecked: {
     ...{ status: 'READY_TO_SEND', canCheckPatient: true },
@@ -122,22 +168,67 @@ export const SITUATIONS = {
       },
     },
   },
-  locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  locked: {
+    ...{ status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+    waiting: toPhone('LOCKED'),
+  },
+  extendable: {
+    ...{ status: 'OPENED', patientCheck, sent, linkTime },
+    waiting: {
+      ...{ ...waiting, needsAction: true },
+      reasons: [{ reason: 'LINK_ENDS', day: '2026-12-27' }],
+    },
+  },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
+    waiting: toPhone('CANNOT_UPLOAD'),
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
   },
   refused: {
     ...{ status: 'REFUSED', patientCheck, sent },
+    waiting: toPhone('REFUSED'),
     answers: [{ ...answer, kind: 'NOT_A_PATIENT' }],
   },
   toSendAgain: {
     ...{ status: 'SENT', patientCheck, sending },
     sent: { ...sent, addressNews: 'REPLACED' },
+    waiting: toPhone('ADDRESS_REPLACED'),
+  },
+  /** Somebody must phone whoever signed, and can't email them. */
+  tellSigner: {
+    ...{ status: 'SENT', patientCheck, sent },
+    waiting: {
+      ...waiting,
+      needsAction: true,
+      reasons: [{ reason: 'TELL_PATIENT', about: 'PATIENT', message: 'SENT' }],
+      calls: [
+        {
+          ...{ about: 'PATIENT', version: 'v2', ids: ['call-1'] },
+          ...{ name: 'Signa Tory', signer: true, phone: '0491570006' },
+        },
+      ],
+    },
   },
   arriving: { status: 'BEING_CHECKED', patientCheck, sent },
-  arrived: { status: 'RECEIVED', patientCheck, sent, stop: undefined },
-  notCollected: { status: 'NOT_COLLECTED', patientCheck, sent },
+  arrived: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
+    received: { at: AT, files: 2, leftOut: [] },
+  },
+  /** Nobody has confirmed them yet, and every one was downloaded. */
+  toConfirm: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined },
+    rounds: [{ ...ROUND, files: ROUND.files.map((one) => ({ ...one, firstDownloadedAt: AT })) }],
+    received: { at: AT, files: 2, leftOut: [] },
+  },
+  notCollected: {
+    ...{ status: 'NOT_COLLECTED', patientCheck, sent },
+    waiting: toPhone('NOT_COLLECTED'),
+  },
+  /** Something is missing in what came. */
+  toAskForMore: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
+    ...{ received: { at: AT, files: 2, leftOut: [] }, moreFiles: MORE_FILES },
+  },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
     ...{ namedAs: { name: 'Old Harbour', suburb: 'Nowra', state: 'NSW' }, sending },
@@ -146,7 +237,19 @@ export const SITUATIONS = {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
     ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
   },
-  complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
+  reopenable: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'EMAILED' },
+    reopening,
+  },
+  signatureTooOld: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
+    reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
+  },
+  complete: {
+    ...{ status: 'COMPLETE', patientCheck, sent, stop: undefined },
+    confirmed: { at: AT, by: 'Robin Reception' },
+  },
   rejected: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     oldPractice: { ...HARBOUR, rejected: true },
@@ -198,7 +301,7 @@ export const requestIn = (situation: Situation, more: object = {}) => ({
 
 /** What the Map says about it. A finished one isn't there. */
 export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
-  const { id, reference, patient, status, oldPractice } = shown;
+  const { id, pack, reference, patient, status, oldPractice } = shown;
   const {
     sending: now,
     sent: gone,
@@ -207,11 +310,13 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
   return {
     ...{ id, reference, patient, status },
     aboutToLeave: Boolean(now && 'pending' in now),
+    needsAction: shown.waiting.needsAction,
     locked: Boolean(gone && 'lockedAt' in gone),
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
-      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+      suburb: oldPractice.suburb,
+      ...('state' in oldPractice ? { state: oldPractice.state } : { typedIn: pack }),
     },
     ...more,
   };

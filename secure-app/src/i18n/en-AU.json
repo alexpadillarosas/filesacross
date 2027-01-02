@@ -180,6 +180,9 @@
     "request": {
       "title": "The records of {{name}}",
       "urgent": "This request is urgent.",
+      "moreTitle": "{{name}} needs more files",
+      "moreAsked": "Asked on {{day}}.",
+      "moreOnly": "Please send only what is asked for here.",
       "born": "Date of birth",
       "previousName": "Previous name",
       "reference": "Reference",
@@ -332,6 +335,10 @@
       "title": "This link doesn't work any more",
       "text": "Please phone {{name}} on {{phone}}. They can tell you whether they still need the records."
     },
+    "expired": {
+      "title": "This request has ended",
+      "text": "The time to send these records is over. If you still want to send them, please phone {{name}} on {{phone}}."
+    },
     "stopped": {
       "title": "This request has ended",
       "text": "The practice that asked for these records has ended its request. Please don't send anything for it.",
@@ -382,6 +389,8 @@
     "drop": "Drop the records here",
     "choose": "Choose files",
     "more": "Add another file",
+    "same": "Choose the same file again",
+    "timeOver": "The time for this request is over. You can still send the files that are here, until {{time}}. You can't add others.",
     "limits": "You can add {{endings}} files, {{most}} at most and up to {{size}} together.",
     "count_one": "{{arrived}} of {{count}} file has arrived.",
     "count_other": "{{arrived}} of {{count}} files have arrived.",
@@ -401,6 +410,7 @@
       "failed": "This file couldn't be uploaded. Please try again. If that doesn't help, phone {{name}} on {{phone}}.",
       "stuck": "This file couldn't be uploaded, although we tried many times. Please remove it, or phone {{name}} on {{phone}}.",
       "changed": "This file was changed or moved, so we can't go on with it. Please remove it here, and choose it again.",
+      "changedOver": "This file was changed or moved, so we can't go on with it. To go on, choose the same file again, as it was before.",
       "removing": "Removing this file"
     },
     "not": {
@@ -418,7 +428,9 @@
       "KEPT": "{{file}} wasn't removed, because something has changed. Look at the files again.",
       "KEPT_LAST": "{{file}} wasn't removed, because it's the only file left. To stop all of it, choose \"Cancel sending\".",
       "NOT_LEFT_OUT": "We don't know whether {{file}} was left out. Please try again.",
-      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file."
+      "LAST": "{{file}} wasn't left out, because there's no other file to send. Add another file.",
+      "TIME_OVER": "{{file}} wasn't added, because the time for this request is over. You can still send the others.",
+      "TIME_OVER_ALONE": "{{file}} wasn't added, because the time for this request is over."
     },
     "name": "Your name",
     "kind": "What are you sending?",
@@ -429,12 +441,23 @@
       "SUMMARY": "Main points only: conditions, medicines and allergies"
     },
     "summary": "{{name}} asked for the full record. We'll tell them this is a summary.",
+    "forMore": {
+      "FULL": "Everything that is asked for here",
+      "SUMMARY": "Only a part of it",
+      "what": {
+        "FULL": "Nothing that {{name}} asks for here is missing",
+        "SUMMARY": "Something is still missing, or you don't have it"
+      },
+      "summary": "We'll tell {{name}} that a part is still missing.",
+      "kind-missing": "Choose whether this is everything or only a part of it."
+    },
     "send": "Send records",
     "sending": "Sending the records",
     "problem": {
       "no-files": "Add at least one file.",
       "refused": "Replace the refused file, or choose \"Continue without it\".",
       "waiting": "Open the marked file and say whose it is.",
+      "refusedOver": "Choose \"Continue without it\" for the refused file.",
       "unfinished": "Wait until every file has arrived, or remove what isn't finished.",
       "name-missing": "Type your name.",
       "name-too-long": "This name is too long. Please use 200 characters at most.",
@@ -451,7 +474,11 @@
     "asked": {
       "text_one": "We couldn't accept {{count}} of your files. Send the others, or replace it.",
       "text_other": "We couldn't accept {{count}} of your files. Send the others, or replace them.",
+      "textOver_one": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace it. You can send the others.",
+      "textOver_other": "We couldn't accept {{count}} of your files. The time for this request is over, so nothing can replace them. You can send the others.",
+      "noneOver": "We couldn't accept your files, and the time for this request is over. Please phone {{name}} on {{phone}}.",
       "until": "Please choose before {{time}}. Without an answer, we delete all of these files, and you'd have to add them again.",
+      "untilOver": "Please choose before {{time}}. Without an answer, we delete all of these files.",
       "sendOthers": "Send the others",
       "replace": "Replace files",
       "lost": "We don't know whether your answer arrived. Please try again.",
@@ -488,6 +515,7 @@
       "VIRUS": "Not accepted: we found a virus",
       "PASSWORD_ZIP": "Not accepted: this ZIP has a password",
       "PASSWORD_PDF": "Not accepted: this PDF has a password",
+      "PASSWORD_UNKNOWN": "Not accepted: this file has a password",
       "PASSWORD_INSIDE": "Not accepted: a file in it has a password",
       "NOT_ACCEPTED": "Not accepted: we don't take this kind of file",
       "WRONG_KIND": "Not accepted: the file isn't what its name says",
@@ -527,10 +555,41 @@
       "yes": "Leave it out",
       "back": "Go back"
     },
+    "removeForGood": {
+      "title": "Remove this file?",
+      "text": "The time for this request is over. If you remove {{file}}, you can't add it again, and no other file can take its place.",
+      "last": "The time for this request is over, and {{file}} is the only file. If you remove it, this request ends and you can't send anything for it.",
+      "keep": "Keep the file",
+      "yes": "Remove it"
+    },
     "incomplete": {
       "about": "This record is incomplete",
       "PASSWORD": "{{file}} was left out. We'll tell {{practice}}. To include it, add the file again without a password.",
-      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept."
+      "text": "{{file}} was left out. We'll tell {{practice}}. To include it, add a copy that we can accept.",
+      "over": "{{file}} was left out. We'll tell {{practice}}."
+    },
+    "received": {
+      "title": "Sent. No USB, no post office.",
+      "text": "{{practice}} has {{patient}}'s record now.",
+      "short": "{{practice}} has your files now.",
+      "receipt": "We're emailing a receipt to your practice's inbox.",
+      "files": "What you sent",
+      "file": "{{size}}, sent {{time}}",
+      "leftOut": "Left out",
+      "oneFile": "One file",
+      "knows_one": "{{practice}} knows that a file was left out.",
+      "knows_other": "{{practice}} knows that {{count}} files were left out.",
+      "found_one": "If you find it, phone {{practice}}: {{phone}}.",
+      "found_other": "If you find them, phone {{practice}}: {{phone}}.",
+      "end": "You can close this page."
+    },
+    "invitation": {
+      "ask": "May we email you about FilesAcross?",
+      "yes": "Yes",
+      "no": "No thanks",
+      "thanks": "Thank you. You can unsubscribe in every email.",
+      "gone": "Your answer can't be saved any more. You don't need to do anything.",
+      "failed": "We couldn't save your answer. Please try again."
     },
     "nameless": "A file about somebody else",
     "news": "{{file}}: {{result}}.",
@@ -561,6 +620,7 @@
     "notTheirs": {
       "removed": "Removed. Nothing was sent.",
       "text": "We've deleted {{file}}. Now choose {{patient}}'s file.",
+      "textOver": "We've deleted {{file}}. The time for this request is over, so no other file can take its place.",
       "help": "Can't find it? Use \"I need help uploading\" below, and {{name}} can phone you.",
       "sent_one": "We've deleted {{files}}. {{name}} doesn't get it.",
       "sent_other": "We've deleted {{files}}. {{name}} doesn't get them.",
@@ -577,6 +637,8 @@
       "open": "Cancel sending",
       "text_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can change them and send them again.",
       "text_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can change them and send them again.",
+      "textOver_one": "{{name}} gets nothing yet. The files stay here for {{count}} hour, so you can send them again. You can't add others, because the time for this request is over.",
+      "textOver_other": "{{name}} gets nothing yet. The files stay here for {{count}} hours, so you can send them again. You can't add others, because the time for this request is over.",
       "back": "Go back"
     }
   },
@@ -692,6 +754,36 @@
       "unknown": {
         "text": "We can't say here whether it is signed. Please phone the practice. They can see it. The number is in the email."
       }
+    }
+  },
+  "page": {
+    "opening": {
+      "title": "Opening the page",
+      "waiting": "Please wait a moment.",
+      "again": "Try again"
+    },
+    "none": {
+      "title": "This page isn't available",
+      "text": "Please phone the practice."
+    },
+    "how": {
+      "title": "Ask for your medical record from your old practice",
+      "who": "Say who you are, and which practice you went to before.",
+      "sign": "Read the form, and sign it on your screen.",
+      "ask": "Your old practice is then asked to send your records to {{name}}."
+    },
+    "phone": "Can't use this page?",
+    "call": "Phone {{phone}}",
+    "warning": {
+      "title": "Are you still there?",
+      "text_one": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minute.",
+      "text_other": "Nobody has used this page for a while. It will start again from the beginning in less than {{count}} minutes.",
+      "stay": "Yes, I'm still here",
+      "lastTitle": "This page will start again soon",
+      "last_one": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minute.",
+      "last_other": "No page stays open for long, to keep the details private. This one will start again from the beginning in less than {{count}} minutes.",
+      "goOn": "Go on",
+      "notSent": "The system doesn't answer, so the page can still start again. Please try again."
     }
   }
 }
