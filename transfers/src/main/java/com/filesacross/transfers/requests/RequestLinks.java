@@ -653,9 +653,7 @@ public class RequestLinks {
    * @param visiting the token of the browser for this link, or null
    */
   public Optional<OpenVisit> find(UUID grant, String visiting) {
-    return visiting == null
-        ? Optional.empty()
-        : UploadLinks.scopeOf(transactions, grant)
+    return UploadLinks.scopeOf(transactions, grant)
             .flatMap(scope ->
                 run(
                     scope,
@@ -713,14 +711,13 @@ public class RequestLinks {
       link = links.find(connection, grant);
     }
     // Whoever only knows an ID changes nothing, so the visit comes first.
-    if (link.isEmpty() || !visits.isKnown(connection, grant, visiting, null)) {
+    if (link.isEmpty() || visiting != null && !visits.isKnown(connection, grant, visiting, null)) {
       return Optional.empty();
     }
     var found = link.get();
     var conditions = conditions(connection, found);
     return conditions.works()
-        ? visits
-            .endOf(connection, grant, visiting, conditions.basis())
+        ? (visiting == null ? Optional.of(at.plusSeconds(600)) : visits.endOf(connection, grant, visiting, conditions.basis()))
             .map(end ->
                 new Held(
                     found.subject(),

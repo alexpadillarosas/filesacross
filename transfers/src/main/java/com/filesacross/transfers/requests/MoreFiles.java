@@ -115,7 +115,7 @@ public class MoreFiles {
           if (!pack.isSigned() || !conditions.missing().isEmpty()) {
             return new MoreFilesResult.NotReady();
           }
-          if (false && !conditions.address().equals(shown.address())) {
+          if (!conditions.address().equals(shown.address())) {
             return new MoreFilesResult.AddressChanged();
           }
           var wait = sendings.waitUntil(connection, request);
