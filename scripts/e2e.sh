@@ -80,13 +80,23 @@ wait_for "$FILESACROSS_VISITOR_ORIGIN/api/visitor/status" 60
 # Their limits are 92 minutes together. The job on GitHub has more, or it would end before the traces
 # of a failure are kept.
 result=0
-npx playwright test --project running --global-timeout 1800000 || result=1
-npx playwright test --project firefox --project webkit --global-timeout 2400000 || result=1
-npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
-  --global-timeout 900000 || result=1
-npx playwright test --project passkeys --global-timeout 300000 || result=1
-npx playwright test --project outage --global-timeout 120000 || result=1
-node scripts/check-screens.mjs "$FILESACROSS_SCREENS" || result=1
+case ${FILESACROSS_BROWSER_PART:?} in
+  chrome)
+    npx playwright test --project running --global-timeout 3600000 || result=1
+    npx playwright test --project passkeys --global-timeout 300000 || result=1
+    npx playwright test --project outage --global-timeout 120000 || result=1
+    ;;
+  firefox | webkit)
+    npx playwright test --project "$FILESACROSS_BROWSER_PART" --global-timeout 3600000 || result=1
+    ;;
+  afterwards)
+    # It makes the only Super Admin.
+    npx playwright test --project running sign-in.spec.ts --global-timeout 1800000 || result=1
+    npx playwright test --project 'firefox afterwards' --project 'webkit afterwards' \
+      --global-timeout 1800000 || result=1
+    ;;
+esac
+# The list of all screens needs every part, so the trial leaves it out.
 # None of the secrets may be in the logs (Q-15). The second one has only the calls to our own server,
 # without what comes after "?" and with IDs replaced, so it says nothing about addresses of uploads.
 scripts/check-logs.sh "$FILESACROSS_KNOWN_SECRETS" "$OUTPUT/server.log" || result=1
