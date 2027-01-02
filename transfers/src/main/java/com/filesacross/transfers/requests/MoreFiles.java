@@ -112,7 +112,7 @@ public class MoreFiles {
           var moment = clock.instant();
           var pack = PackRows.read(connection, now.pack()).orElseThrow();
           var conditions = SendingConditions.of(connection, pack, request, moment);
-          if (!pack.isSigned() || !conditions.missing().isEmpty()) {
+          if (!pack.isSigned() || conditions.missing().stream().anyMatch(one -> one != MissingForSending.PATIENT_CHECK)) {
             return new MoreFilesResult.NotReady();
           }
           if (!conditions.address().equals(shown.address())) {
