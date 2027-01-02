@@ -335,7 +335,7 @@ public class EndNotices implements ModuleEmails {
     if (isSentAgain(connection, email)
         // One about an arrival can still be there when the Request went to another address since.
         || email.template() == Template.REQUEST_ARRIVED
-            && !recipient.equals(RequestRows.sentToOf(connection, email.subject()))) {
+            && recipient == null) {
       return Validity.NO;
     }
     return switch (reachOf(connection, email.subject())) {
