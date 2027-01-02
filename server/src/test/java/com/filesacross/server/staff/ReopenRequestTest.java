@@ -27,6 +27,7 @@ import com.filesacross.transfers.requests.Disposal;
 import com.filesacross.transfers.requests.LinkDeadlines;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.RequestLifecycle;
+import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.SignatureTooOldException;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.StatusRefusedException;
@@ -70,6 +71,7 @@ class ReopenRequestTest {
   @Inject EmailWorker emails;
   @Inject Transactions transactions;
   @Inject RequestLifecycle lifecycle;
+  @Inject Sendings sendings;
   @Inject LinkDeadlines deadlines;
   @Inject EmailedForm emailed;
 
@@ -819,6 +821,20 @@ class ReopenRequestTest {
     all.sendReopened(which);
     assertThat(SentEmails.all())
         .noneMatch(email -> email.subject().toLowerCase(Locale.ROOT).contains("ended"));
+    assertThat(notices()).isEmpty();
+  }
+
+  /** At once, and not only when somebody would send it: until then, it counts as one that waits. */
+  @Test
+  void anEmailAboutTheEndGoesWithTheNextSending() {
+    var which = all.opened();
+    all.close(which);
+    assertDone(all.reopen(which));
+    assertDone(press(which));
+    assertThat(notices()).containsExactly("WAITING");
+    clock.forward(Duration.ofSeconds(10));
+    sendings.runDue();
+    assertThat(all.statusOf(which)).isEqualTo("SENT");
     assertThat(notices()).isEmpty();
   }
 

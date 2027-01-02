@@ -1008,6 +1008,34 @@ class RecordDownloadTest {
 
   // At the same moment
 
+  /** Also while the practice has a free place at the store, which is there for a colleague. */
+  @Test
+  void onePersonAsksTheStoreForOneFileAtATime() throws Exception {
+    var file = receiveOne();
+    var isThere = new CountDownLatch(1);
+    var goesOn = new CountDownLatch(1);
+    records.afterLink(
+        1,
+        () -> {
+          isThere.countDown();
+          waitFor(goesOn);
+        });
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      try {
+        var one = callers.submit(() -> download(file));
+        waitFor(isThere);
+        assertRefused(download(file), 503, "temporarily-unavailable");
+        assertThat(records.linked()).hasSize(1);
+        goesOn.countDown();
+        given(one.get());
+      } finally {
+        goesOn.countDown();
+      }
+    }
+    assertThat(entries()).hasSize(1);
+    given(download(file));
+  }
+
   /**
    * All places at the store are the same for every practice. While two people of this one wait
    * there, a third one and a second question of the first are refused at once, and another practice
