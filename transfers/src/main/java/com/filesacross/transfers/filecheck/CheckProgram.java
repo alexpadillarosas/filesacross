@@ -30,9 +30,9 @@ import java.util.regex.Pattern;
  *
  * <p>The line: the name of the file in the folder, its kind, the kinds that can be inside with
  * commas, the most bytes, files and levels, and the most seconds. Then how many pages of a PDF and
- * letters of a page are read, with no pages when no PDF is searched, and whom the file must be
- * about: the name of now and the one of before in Base64, and the date of birth. Each of these
- * three is "-" when it isn't there, and without a date nothing is compared.
+ * letters of a page are read, with no pages when no PDF is searched, the most dots of a picture,
+ * and whom the file must be about: the name of now and the one of before in Base64, and the date of
+ * birth. Each of these three is "-" when it isn't there, and without a date nothing is compared.
  */
 public final class CheckProgram {
 
@@ -49,6 +49,7 @@ public final class CheckProgram {
   private static final int MOST_SECONDS = 600;
   private static final int MOST_PAGES = 20_000;
   private static final int MOST_LETTERS = 50_000;
+  private static final long MOST_DOTS = 1_000_000_000L;
 
   /** In the question, for what isn't there. */
   private static final String NONE = "-";
@@ -84,7 +85,7 @@ public final class CheckProgram {
      */
     static Question of(String line) {
       var parts = line.split(" ", -1);
-      if (parts.length != 12) {
+      if (parts.length != 13) {
         throw new IllegalArgumentException("Not a question");
       }
       var name = UUID.fromString(parts[0]).toString();
@@ -100,11 +101,12 @@ public final class CheckProgram {
               number(parts[3], MOST_BYTES),
               (int) number(parts[4], MOST_FILES),
               (int) number(parts[5], MOST_LEVELS),
-              accepted),
+              accepted,
+              number(parts[9], MOST_DOTS)),
           (int) number(parts[6], MOST_SECONDS),
           parts[7].equals("0") ? 0 : (int) number(parts[7], MOST_PAGES),
           (int) number(parts[8], MOST_LETTERS),
-          wanted(parts[9], parts[10], parts[11]));
+          wanted(parts[10], parts[11], parts[12]));
     }
 
     private static Wanted wanted(String name, String previous, String birth) {

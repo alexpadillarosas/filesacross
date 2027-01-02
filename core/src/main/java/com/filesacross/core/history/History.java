@@ -85,6 +85,48 @@ public class History {
     }
   }
 
+  /** Whether this person did this with this file. */
+  public static boolean has(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, UUID file)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM core.history WHERE subject_id = ? AND type = ? AND actor_id = ?
+              AND details ->> 'FILE' = ? LIMIT 1\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, file.toString());
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
+  /** When this person did this the last time with this number. */
+  public static Optional<Instant> last(
+      Connection connection, HistoryEvent event, UUID subjectId, UUID person, int number)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT max(happened_at) FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ? AND details ->> 'NUMBER' = ?\
+            """)) {
+      question.setObject(1, subjectId);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setString(4, Integer.toString(number));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return Optional.ofNullable(answer.getObject(1, OffsetDateTime.class))
+            .map(OffsetDateTime::toInstant);
+      }
+    }
+  }
+
   /** When the last entry of this kind with one of these reasons was written. */
   public static Optional<Instant> lastWith(
       Connection connection,
@@ -141,6 +183,35 @@ public class History {
       question.setObject(1, subject);
       try (var answer = question.executeQuery()) {
         return answer.next() ? Optional.ofNullable(answer.getString(1)) : Optional.empty();
+      }
+    }
+  }
+
+  /**
+   * @param into how often it got the status
+   * @param outOf how often it had it no more afterwards
+   */
+  public record Turns(int into, int outOf) {}
+
+  /** What happened with one status of this from a moment on. */
+  public static Turns turns(Connection connection, UUID subject, Enum<?> status, Instant from)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*) FILTER (WHERE details #>> '{STATUS,NEW}' = ?),
+              count(*) FILTER (WHERE details #>> '{STATUS,OLD}' = ?)
+            FROM core.history
+            WHERE subject_id = ? AND happened_at >= ?
+              AND details #>> '{STATUS,OLD}' IS DISTINCT FROM details #>> '{STATUS,NEW}'\
+            """)) {
+      question.setString(1, status.name());
+      question.setString(2, status.name());
+      question.setObject(3, subject);
+      question.setObject(4, from.atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Turns(answer.getInt(1), answer.getInt(2));
       }
     }
   }
@@ -216,6 +287,29 @@ public class History {
     }
   }
 
+  /** The same for one kind, and only what this person did. */
+  public static Optional<Instant> nthLast(
+      Connection connection, UUID subject, HistoryEvent event, UUID person, int place)
+      throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT happened_at FROM core.history
+            WHERE subject_id = ? AND type = ? AND actor_id = ?
+            ORDER BY happened_at DESC OFFSET ? LIMIT 1\
+            """)) {
+      question.setObject(1, subject);
+      question.setString(2, event.name());
+      question.setObject(3, person);
+      question.setInt(4, place - 1);
+      try (var answer = question.executeQuery()) {
+        return answer.next()
+            ? Optional.of(answer.getObject(1, OffsetDateTime.class).toInstant())
+            : Optional.empty();
+      }
+    }
+  }
+
   /**
    * What entries are about.
    *
@@ -265,7 +359,9 @@ public class History {
               CASE jsonb_typeof(h.details -> 'FILES') WHEN 'number'
                 THEN (h.details ->> 'FILES')::integer END,
               CASE jsonb_typeof(h.details -> 'NUMBER') WHEN 'number'
-                THEN (h.details ->> 'NUMBER')::integer END
+                THEN (h.details ->> 'NUMBER')::integer END,
+              CASE jsonb_typeof(h.details -> 'ROUND') WHEN 'number'
+                THEN (h.details ->> 'ROUND')::integer END
             FROM core.history h LEFT JOIN core.person p ON p.id = h.actor_id
             WHERE\
             """
@@ -305,6 +401,7 @@ public class History {
                   answer.getObject(18, LocalDate.class),
                   answer.getObject(19, LocalDate.class),
                   answer.getObject(21, Integer.class),
+                  answer.getObject(22, Integer.class),
                   changed == null ? List.of() : List.of((String[]) changed.getArray())));
         }
         return entries;

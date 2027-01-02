@@ -1,5 +1,6 @@
+import type { PaperForm } from '../../api/paperForms';
 import type { MissingForSending, PatientCheck } from '../../api/patientChecks';
-import type { SigningPack } from '../../api/requests';
+import type { OpenedRequest, SigningPack } from '../../api/requests';
 import type { RequestSending } from '../../api/sendings';
 import type { SignedForm, SignerCheck } from '../../api/signedForms';
 
@@ -8,6 +9,8 @@ interface Checked {
   patientCheck?: PatientCheck;
   missing: MissingForSending[];
   signedForm?: SignedForm;
+  /** Of a Request that somebody signed on paper. Then there is no other form. */
+  paperForm?: PaperForm;
   /** Of a Request that is ready to be sent, with every other reason too. */
   sending?: RequestSending;
 }
@@ -43,7 +46,16 @@ export function withPatientCheck<T extends Checked>(shown: T, check: PatientChec
 
 /** The same for the check of whoever signed. Once it is recorded, it can only be corrected. */
 export function withSignerCheck<T extends Checked>(shown: T, check: SignerCheck): T {
-  const { signedForm } = shown;
+  const { signedForm, paperForm } = shown;
+  if (paperForm) {
+    return (paperForm.check?.version ?? 0) > check.version
+      ? shown
+      : {
+          ...shown,
+          paperForm: { ...paperForm, check },
+          ...missingNow(shown, 'SIGNER_CHECK', false),
+        };
+  }
   if (!signedForm || (signedForm.check?.version ?? 0) > check.version) {
     return shown;
   }
@@ -60,3 +72,16 @@ export function withNewestChecks(now: SigningPack, before: SigningPack | undefin
   const signer = before?.signedForm?.check;
   return signer ? withSignerCheck(shown, signer) : shown;
 }
+
+/** With the moment that the server has just said for one file. The first one stays for good. */
+export const withDownload = (
+  shown: OpenedRequest,
+  file: string,
+  firstDownloadedAt: string,
+): OpenedRequest => ({
+  ...shown,
+  rounds: shown.rounds.map((round) => ({
+    ...round,
+    files: round.files.map((one) => (one.id === file ? { ...one, firstDownloadedAt } : one)),
+  })),
+});

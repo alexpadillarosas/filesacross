@@ -80,8 +80,13 @@ public class EmailWorker {
           Template.FILES_NEED_ANSWER,
           Template.FILES_NOT_ACCEPTED,
           Template.FILES_DELETED,
+          Template.FILES_GONE,
           Template.CHECK_DELAYED,
-          Template.CHECK_DELAYED_FOR_PRACTICE);
+          Template.SENDING_RECEIPT,
+          Template.SENDING_RECEIPT_INCOMPLETE,
+          Template.CHECK_DELAYED_FOR_PRACTICE,
+          Template.RECORD_ARRIVED,
+          Template.PAGE_FORM_SIGNED);
 
   /** Until an email that can't leave now is looked at again. */
   static final Duration LOOK_AGAIN = Duration.ofMinutes(15);
@@ -297,7 +302,8 @@ public class EmailWorker {
         if (email != null) {
           var validity = validity(connection, template, practice, email, answer.getString(2));
           // Most of the time of a code would be over when it is looked at again.
-          switch (validity == Validity.WAIT && email.code() != null ? Validity.NO : validity) {
+          var isCode = email.code() != null || template == Template.PAGE_CODE;
+          switch (validity == Validity.WAIT && isCode ? Validity.NO : validity) {
             case YES -> {
               // Below.
             }

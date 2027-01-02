@@ -145,9 +145,12 @@ public sealed interface WhoSigns {
    * Those that no name has. Without them, it is harder to type a sentence or an address that reads
    * as if it were ours. A full stop is in many names, such as St. John.
    */
-  private static boolean hasOtherSigns(String name) {
-    return Normalizer.normalize(name, Normalizer.Form.NFKC)
-        .codePoints()
-        .anyMatch(sign -> "@:;!?/".indexOf(sign) >= 0);
+  static boolean hasOtherSigns(String name) {
+    return plain(name).codePoints().anyMatch(sign -> "@:;!?/".indexOf(sign) >= 0);
+  }
+
+  /** With signs of another width as plain ones. */
+  static String plain(String name) {
+    return Normalizer.normalize(name, Normalizer.Form.NFKC);
   }
 }

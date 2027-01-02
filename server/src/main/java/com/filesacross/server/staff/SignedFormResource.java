@@ -54,7 +54,21 @@ public class SignedFormResource {
       String phone,
       Authority authority,
       String words,
-      boolean isNamedLikePatient) {}
+      boolean isNamedLikePatient) {
+
+    /** Null when the Patient signed, or nothing says who did. */
+    static SignerAnswer of(WhoSigns who, boolean isNamedLikePatient) {
+      return who instanceof WhoSigns.SomeoneElse one
+          ? new SignerAnswer(
+              one.name(),
+              one.email(),
+              one.phone(),
+              one.authority(),
+              one.words(),
+              isNamedLikePatient)
+          : null;
+    }
+  }
 
   /**
    * That there is one, how and where it was signed, and by whom.
@@ -87,15 +101,7 @@ public class SignedFormResource {
               form.method(),
               form.device(),
               form.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
-              form.who() instanceof WhoSigns.SomeoneElse one
-                  ? new SignerAnswer(
-                      one.name(),
-                      one.email(),
-                      one.phone(),
-                      one.authority(),
-                      one.words(),
-                      form.isNamedLikePatient())
-                  : null,
+              SignerAnswer.of(form.who(), form.isNamedLikePatient()),
               SignerCheckAnswer.of(form.check()),
               pack.canCheckSigner(),
               EmailedToAnswer.of(form.emailedTo()));

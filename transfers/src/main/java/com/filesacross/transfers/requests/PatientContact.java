@@ -15,18 +15,21 @@ import java.util.UUID;
 public record PatientContact(String name, String email, String phone) {
 
   /**
-   * Before anybody has signed, only the Patient's own details are known.
+   * For one Request, because each can have a form of its own. Before anybody has signed, only the
+   * Patient's own details are known.
    *
    * @throws IllegalStateException when somebody signed for the Patient and nothing says who that
    *     was. The Patient must not get what is meant for that person
    */
-  public static PatientContact of(Connection connection, UUID pack) throws SQLException {
+  public static PatientContact ofRequest(Connection connection, UUID request) throws SQLException {
+    var pack = RequestRows.packOf(connection, request).orElseThrow();
     var found = PackRows.read(connection, pack).orElseThrow();
-    var signer = found.signer();
+    var with = SignedWith.of(found, found.request(request));
+    var signer = with == null ? null : with.signer();
     if (signer != null) {
       return new PatientContact(signer.name(), signer.email(), signer.phone());
     }
-    if (found.isSigned() && found.patient().someoneElseSigns()) {
+    if ((found.isSigned() || with != null) && found.patient().someoneElseSigns()) {
       throw new IllegalStateException("Nothing says who signed for the Patient");
     }
     var patient = found.patient();

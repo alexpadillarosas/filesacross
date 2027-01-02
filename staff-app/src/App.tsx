@@ -20,6 +20,8 @@ import { PeopleList } from './features/people/PeopleList';
 import { PracticeAdminReset } from './features/people/PracticeAdminReset';
 import { ResetForm, useResetDone } from './features/people/ResetForm';
 import { PersonForm, RemoveForm, StaffForm } from './features/people/PersonForm';
+import { Poster } from './features/public-page/Poster';
+import { PublicPagePart } from './features/public-page/PublicPagePart';
 import { PracticeChecks } from './features/practice-checks/PracticeChecks';
 import { EmailList } from './features/email-words/EmailList';
 import { PracticeSettings } from './features/practice-settings/PracticeSettings';
@@ -29,6 +31,7 @@ import { ChangeList } from './features/practice-changes/ChangeList';
 import { VisitList } from './features/practice-help/VisitList';
 import { forgetNotes, keepNotesOnlyOf } from './features/requests/keptNote';
 import { forgetMap, forgetPanel, forgetPanelOfOthers } from './features/map/keptMap';
+import { PaperPrint } from './features/requests/PaperPrint';
 import { forgetPlace } from './features/requests/keptPlace';
 import { forgetSearch, keepSearchOnlyOf } from './features/requests/keptSearch';
 import { ChangePassword } from './features/security/ChangePassword';
@@ -50,6 +53,7 @@ import { OldPracticeSteps } from './OldPracticeSteps';
 import { PasskeySecurity } from './PasskeySecurity';
 import { Prepare } from './Prepare';
 import { RequestMapPage } from './RequestMapPage';
+import { PublicPageOfPractice } from './PublicPageOfPractice';
 import { AllRequests, OneRequest } from './Requests';
 import { Stops } from './Stops';
 import { LINK } from './shared/link';
@@ -69,6 +73,7 @@ export function App() {
       <Route path="/security" element={<Start screen="security" />} />
       <Route path="/appearance" element={<Start screen="appearance" />} />
       <Route path="/practice" element={<Start screen="practice" />} />
+      <Route path="/practice/poster" element={<Start screen="poster" />} />
       <Route path="/practice/history" element={<Start screen="practice-history" />} />
       <Route path="/settings" element={<Start screen="settings" />} />
       <Route path="/email-words" element={<Start screen="email-words" />} />
@@ -87,12 +92,14 @@ export function App() {
       <Route path="/requests" element={<Start screen="requests" />} />
       <Route path="/requests/finished" element={<Start screen="finished" />} />
       <Route path="/requests/:request" element={<Start screen="request" />} />
+      <Route path="/requests/:request/form" element={<Start screen="paper-form" />} />
       <Route path="/people" element={<Start screen="team" />} />
       <Route path="/people/history" element={<Start screen="team-history" />} />
       <Route path="/practice-help" element={<Start screen="visits" />} />
       <Route path="/people/:practice" element={<Start screen="people" />} />
       <Route path="/checks/:practice" element={<Start screen="checks" />} />
       <Route path="/stops/:practice" element={<Start screen="stops" />} />
+      <Route path="/public-pages/:practice" element={<Start screen="public-page" />} />
       <Route path="/set-up" element={<SetUp key="set-up" address="/set-up" origin="command" />} />
       <Route path="/join" element={<SetUp key="join" address="/join" origin="invitation" />} />
       <Route path="/reset" element={<SetUp key="reset" address="/reset" origin="reset" />} />
@@ -107,6 +114,7 @@ type ScreenName =
   | 'appearance'
   | 'practice'
   | 'practice-history'
+  | 'poster'
   | 'settings'
   | 'email-words'
   | 'practices'
@@ -116,6 +124,7 @@ type ScreenName =
   | 'visits'
   | 'checks'
   | 'stops'
+  | 'public-page'
   | 'directory'
   | 'calls'
   | 'duplicates'
@@ -126,7 +135,8 @@ type ScreenName =
   | 'map'
   | 'requests'
   | 'finished'
-  | 'request';
+  | 'request'
+  | 'paper-form';
 
 /** Every time on the screens is in the time zone of the practice. */
 function Start({ screen }: { screen: ScreenName }) {
@@ -207,6 +217,7 @@ function Start({ screen }: { screen: ScreenName }) {
           <HelpBar
             name={shown.name}
             isOver={shown.state === 'kept'}
+            isPrinted={screen !== 'poster'}
             leaving={found.help.leaving}
             onLeave={leaveNow}
             onLeft={goOn}
@@ -230,6 +241,7 @@ interface ScreenProps {
 /** What is shown depends only on what the server says, never on where the browser has been. */
 function Screen({ screen, found, onLeft }: ScreenProps) {
   const { t, i18n } = useTranslation();
+  const { request } = useParams();
   const { session, isPracticeAdmin, practice, problem, endsAt } = found;
   const { askNow, changeTimeZone, mode, palette } = found;
   const signedOut = () => {
@@ -245,6 +257,8 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
   const navigate = useNavigate();
   // Kept here, because the page of the passkeys is gone once its session has ended.
   const [unsure, setUnsure] = useState(false);
+  /** What the checklist says about it. The section below it finds out. */
+  const [publicPage, setPublicPage] = useState<{ practice: string; isOn: boolean }>();
   /** Somebody wanted this computer remembered, and the settings don't allow it for them. */
   const [isForgotten, setForgotten] = useState(false);
   // It has been read once somebody goes on to another page.
@@ -360,6 +374,16 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
         return (
           <Page key="practice" title={t('settings.title')} {...status}>
             <PracticeSettings
+              isPublicPageOn={publicPage?.practice === managed ? publicPage.isOn : undefined}
+              publicPage={(round) => (
+                <PublicPagePart
+                  practice={managed}
+                  isHelping={help !== undefined}
+                  round={round}
+                  onKnown={setPublicPage}
+                  onSessionChanged={checkAgain}
+                />
+              )}
               // Nothing that was typed for one practice stays for the next.
               key={help?.entry ?? managed}
               practice={managed}
@@ -373,6 +397,16 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
             </Link>
             <Link to="/" className={LINK}>
               {t('security.toHome')}
+            </Link>
+          </Page>
+        );
+      }
+      if (screen === 'poster' && managed) {
+        return (
+          <Page key="poster" isPoster title={t('publicPage.posterTitle')} {...status}>
+            <Poster key={managed} practice={managed} onSessionChanged={checkAgain} />
+            <Link to="/practice" className={`${LINK} print:hidden`}>
+              {t('publicPage.toSettings')}
             </Link>
           </Page>
         );
@@ -507,6 +541,24 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
           />
         );
       }
+      if (screen === 'paper-form' && practice && request && found.email) {
+        return (
+          <Page
+            // As above, and each form is a page of its own.
+            key={`${practice} ${found.email} ${request}`}
+            isPoster
+            title={t('paper.pageTitle')}
+            {...status}
+          >
+            <PaperPrint
+              practice={practice}
+              request={request}
+              email={found.email}
+              onSessionChanged={checkAgain}
+            />
+          </Page>
+        );
+      }
       if (screen === 'practices' && isSuperAdmin) {
         return (
           <Practices
@@ -537,6 +589,9 @@ function Screen({ screen, found, onLeft }: ScreenProps) {
       }
       if (screen === 'stops' && isSuperAdmin) {
         return <Stops status={status} onSessionChanged={checkAgain} />;
+      }
+      if (screen === 'public-page' && isSuperAdmin) {
+        return <PublicPageOfPractice status={status} onSessionChanged={checkAgain} />;
       }
       if (screen === 'calls' && isSuperAdmin && found.email) {
         return (

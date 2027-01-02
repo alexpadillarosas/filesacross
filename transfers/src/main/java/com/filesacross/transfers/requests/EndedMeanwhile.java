@@ -16,7 +16,7 @@ import java.util.List;
  * @param from when the suspension began
  * @param to when it ended
  * @param count how many there are. The job may not have closed them yet
- * @param lastSignedAt when the last one of them was signed
+ * @param lastSignedAt when the last one of them was signed, on a screen or on paper
  */
 public record EndedMeanwhile(Instant from, Instant to, int count, Instant lastSignedAt) {
 
@@ -28,14 +28,15 @@ public record EndedMeanwhile(Instant from, Instant to, int count, Instant lastSi
     try (var question =
         connection.prepareStatement(
             """
-            SELECT s.started_at, s.ended_at, count(*), max(p.signed_at)
+            SELECT s.started_at, s.ended_at, count(*), max(coalesce(%s, p.signed_at))
             FROM core.practice_stop s
               JOIN transfers.request r ON r.send_by >= s.started_at AND r.send_by < s.ended_at
               JOIN transfers.signing_pack p ON p.id = r.pack_id
             WHERE s.kind = 'SUSPENDED' AND s.ended_at > ? AND (r.status = 'READY_TO_SEND'
               OR r.status = 'CLOSED' AND r.closed_reason = 'NOT_SENT_IN_TIME')
             GROUP BY s.id ORDER BY s.ended_at DESC\
-            """)) {
+            """
+                .formatted(PaperFormRows.SIGNED_AT))) {
       question.setObject(1, now.minus(SHOWN).atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
         var all = new ArrayList<EndedMeanwhile>();

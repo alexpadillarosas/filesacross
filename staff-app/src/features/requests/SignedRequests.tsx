@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 import { findRequests, type SigningPack } from '../../api/requests';
+import { LINK } from '../../shared/link';
 import { Detail } from '../../shared/Detail';
 import { longDate } from '../../shared/dates';
 import { groupPhone } from '../../shared/phone';
@@ -8,10 +10,11 @@ import { openedPage } from '../../shared/openedPage';
 import { useNewRequestsStopped } from '../../shared/NoNewRequests';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { usePlaceText } from '../../shared/usePlaceText';
 import { AppointmentForm } from './AppointmentForm';
 import { withPatientCheck, withSignerCheck } from './checks';
-import { canCorrect } from './form';
-import { Missing } from './Missing';
+import { canCorrect, isFromPublicPage } from './form';
+import { CheckFirst, Missing } from './Missing';
 import { PatientCheckPart } from './PatientCheckPart';
 import { SignedFormFile } from './SignedFormFile';
 import { useStatusText } from './useStatusText';
@@ -37,6 +40,8 @@ export function SignedRequests(props: SignedRequestsProps) {
   const statusText = useStatusText();
   const { previousName, phone, appointment } = pack;
   const isEnded = pack.state === 'ENDED';
+  const isFromWebsite = pack.requests.some(({ status }) => status === 'NEW_FROM_WEBSITE');
+  const placeText = usePlaceText();
   const isStopped = useNewRequestsStopped();
   /** It ended while somebody changed the appointment, so the form for it is gone. */
   const [tooLate, setTooLate] = useState(false);
@@ -87,7 +92,9 @@ export function SignedRequests(props: SignedRequestsProps) {
           <Detail label={t('request.appointment')}>{longDate(appointment, i18n.language)}</Detail>
         )}
       </dl>
-      {!isEnded && <Missing missing={pack.missing} />}
+      {!isEnded &&
+        // Nothing about it can be checked before somebody has accepted it.
+        (isFromWebsite ? <CheckFirst /> : <Missing missing={pack.missing} />)}
       <PatientCheckPart
         practice={practice}
         pack={pack.id}
@@ -135,20 +142,29 @@ export function SignedRequests(props: SignedRequestsProps) {
       <section className="grid gap-3">
         <h2 className="font-bold">{t('request.oldPractices')}</h2>
         <ul className="grid gap-3">
-          {pack.requests.map(({ id, reference, status, closedReason, oldPractice }) => (
+          {pack.requests.map(({ id, reference, status, closedReason, oldPractice, paperForm }) => (
             <li
               key={id}
               className="grid gap-1 rounded-xl border border-line px-4 py-3 wrap-anywhere"
             >
-              <p className="font-semibold">
-                {t('directory.place', {
-                  name: oldPractice.name,
-                  suburb: oldPractice.suburb,
-                  state: oldPractice.state,
-                })}
-              </p>
+              <p className="font-semibold">{placeText(oldPractice)}</p>
+              {!oldPractice.state && <p className="text-sm">{t('directory.asWritten')}</p>}
               <p className="text-sm">{t('request.reference', { reference })}</p>
               <p className="text-sm">{statusText({ status, closedReason })}</p>
+              {paperForm && (
+                <p className="text-sm">
+                  {t('paper.signed', {
+                    date: longDate(paperForm.signedOn, i18n.language),
+                    person: paperForm.by ?? t('emailForm.somebody'),
+                  })}
+                </p>
+              )}
+              {/* Each one on paper has a form of its own, and the others can still wait for theirs. */}
+              {(paperForm ?? status === 'WAITING_FOR_SIGNATURE') && (
+                <Link to={`/requests/${id}`} className={LINK}>
+                  {t('paper.openRequest', { reference })}
+                </Link>
+              )}
             </li>
           ))}
         </ul>
@@ -168,7 +184,7 @@ export function SignedRequests(props: SignedRequestsProps) {
           onSessionChanged={onSessionChanged}
         />
       )}
-      {!isStopped && (
+      {!isStopped && !isFromPublicPage(pack) && (
         <TextButton
           label={t(canCorrect(pack) ? 'request.correctedTitle' : 'request.prepareSame')}
           onClick={onPrepare}

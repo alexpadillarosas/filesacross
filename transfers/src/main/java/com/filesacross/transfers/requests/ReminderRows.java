@@ -66,6 +66,24 @@ final class ReminderRows {
 
   private ReminderRows() {}
 
+  /**
+   * Whether the Old Practice chose a day, or the usual reminders have run out. Without one of them,
+   * a longer link changes nothing for its reminders. The Request is held.
+   */
+  static boolean hasChosenOrRunOut(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT 1 FROM transfers.request
+            WHERE id = ? AND (remind_on IS NOT NULL OR reminders_ran_out_at IS NOT NULL)\
+            """)) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        return answer.next();
+      }
+    }
+  }
+
   static void add(Connection connection, Reminder one) throws SQLException {
     try (var change =
         connection.prepareStatement(

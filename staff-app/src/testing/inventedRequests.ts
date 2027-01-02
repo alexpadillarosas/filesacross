@@ -41,7 +41,8 @@ export const HARBOUR = {
   ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
   ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
 };
-const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const reopening = { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false };
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY', reopening };
 const sending = {
   ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
   ...{ urgent: false, others: [] },
@@ -55,6 +56,10 @@ const sent = {
 const reminders = {
   ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
   ...{ linkWorks: true, goOn: true },
+};
+const linkTime = {
+  ...{ until: '2027-02-18T13:30:00Z', untilDay: '2027-02-19', moves: 0 },
+  ...{ extendedTo: '2027-03-22', last: false, onHold: false },
 };
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
@@ -73,11 +78,13 @@ const base = {
   ...{ patient: PATIENT, dateOfBirth: '1961-04-03', previousName: 'Earlier Quill' },
   ...{ email: 'quokka@patient.example', phone: '0491570006', someoneElseSigns: true },
   ...{ appointment: '2027-03-01', canCheckPatient: false, notBelieved: false, missing: [] },
+  ...{ frozen: false, othersWait: false },
   ...{
     answers: [],
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    rounds: [],
     refusedToo: [],
     oldPractice: HARBOUR,
     stop,
@@ -88,13 +95,30 @@ const base = {
   ...{ moreHistory: true, moreNotes: true },
 };
 
+const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
+/** Two files. The name of each says whose it is. */
+export const ROUND = {
+  ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
+  files: [
+    { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
+    {
+      ...{ ...file, id: 'file-2', size: 900, number: 2, compared: 'NOT_FOUND' },
+      ...{ name: 'Quokka scan.jpg', savedAs: '7KQ-4TX-2.jpg', firstDownloadedAt: AT },
+    },
+  ],
+};
+
 /** Each with other actions. The names say what somebody can do there. */
 export const SITUATIONS = {
   toSign: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     lastEmail,
   },
-  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  fromWebsite: {
+    ...{ status: 'NEW_FROM_WEBSITE', stop: undefined },
+    oldPractice: { id: 'typed', name: 'Old Wharf Clinic', suburb: 'Geelong' },
+    signedForm: { ...signedForm, device: 'PUBLIC_PAGE' },
+  },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
   notChecked: {
     ...{ status: 'READY_TO_SEND', canCheckPatient: true },
@@ -123,6 +147,7 @@ export const SITUATIONS = {
     },
   },
   locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  extendable: { status: 'OPENED', patientCheck, sent, linkTime },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
@@ -136,7 +161,10 @@ export const SITUATIONS = {
     sent: { ...sent, addressNews: 'REPLACED' },
   },
   arriving: { status: 'BEING_CHECKED', patientCheck, sent },
-  arrived: { status: 'RECEIVED', patientCheck, sent, stop: undefined },
+  arrived: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
+    received: { at: AT, files: 2, leftOut: [] },
+  },
   notCollected: { status: 'NOT_COLLECTED', patientCheck, sent },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
@@ -145,6 +173,15 @@ export const SITUATIONS = {
   finished: {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
     ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
+  },
+  reopenable: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'EMAILED' },
+    reopening,
+  },
+  signatureTooOld: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
+    reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
   },
   complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
   rejected: {
@@ -166,6 +203,14 @@ export const SITUATIONS = {
   child: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     ...{ dateOfBirth: '2012-04-03', someoneElseSigns: false },
+  },
+  signedOnPaper: {
+    ...{ status: 'READY_TO_SEND', patientCheck, signedForm: undefined },
+    paperForm: {
+      ...{ kind: 'PDF', signedOn: '2026-12-19', version: 2, at: AT, by: 'Lee Clinic' },
+      ...{ signer: signedForm.signer, canCheck: true },
+    },
+    sending,
   },
   withOthers: {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
@@ -198,7 +243,7 @@ export const requestIn = (situation: Situation, more: object = {}) => ({
 
 /** What the Map says about it. A finished one isn't there. */
 export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
-  const { id, reference, patient, status, oldPractice } = shown;
+  const { id, pack, reference, patient, status, oldPractice } = shown;
   const {
     sending: now,
     sent: gone,
@@ -211,7 +256,8 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
-      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+      suburb: oldPractice.suburb,
+      ...('state' in oldPractice ? { state: oldPractice.state } : { typedIn: pack }),
     },
     ...more,
   };
@@ -223,6 +269,20 @@ export const ON_MAP = `GET ${P}/requests/open`;
 export const MARK = `GET ${P}/requests/open/mark`;
 export const LIST = `POST ${P}/requests/list`;
 export const ENTRY = `GET ${P}/directory/entries/harbour`;
+
+export const PAPER = `GET ${P}/requests/one/paper-form`;
+
+/** What the server says about the scan of a form on paper. Without anything more, there is none. */
+export const scanIn = (more: object = {}) => ({
+  ...{ canPrint: true, canAttach: true, lookedAt: false },
+  limits: { size: 20_971_520, partSize: 16_777_216, endings: ['jpeg', 'jpg', 'pdf', 'png'] },
+  ...more,
+});
+export const scanFile = (more: object = {}) => ({
+  ...{ id: 'file-1', kind: 'PDF', size: 4, modified: 1, partSize: 16_777_216 },
+  ...{ state: 'READY', begun: [], late: false },
+  ...more,
+});
 
 export const map = (mark: string, ...requests: object[]): Answer =>
   json({ requests, now: { mark, askAgainSeconds: 15 } });
@@ -251,6 +311,7 @@ export function answersIn(situation: Situation, role = 'PRACTICE_ADMIN'): Record
     [LIST]: json({ requests: [], next: null, now: { mark: 'm1', askAgainSeconds: 15 } }),
     [OPEN_ONE]: json(shown),
     [ENTRY]: overview(),
+    [PAPER]: json(scanIn()),
     [`GET ${P}/signing-packs/pack/form`]: json({
       ...{ stage: 'NOT_OPEN', canEmail: true, emailed },
     }),

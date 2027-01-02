@@ -84,9 +84,12 @@ class DisposalTest {
   void aPackThatNobodySigned() {
     helper.startEmpty();
     both = practices.add();
+    practices.addReceipt(both.one());
+    practices.addReceipt(both.other());
     // The other practice keeps what was signed there, and who signed it.
     for (var table :
         List.of(
+            "transfers.receipt",
             "transfers.signer_check",
             "transfers.signer",
             "transfers.signed_form",
@@ -160,6 +163,7 @@ class DisposalTest {
     var staff = practices.person(both.one(), "STAFF");
     var body = new HashMap<String, String>(why);
     body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("since", helper.sinceOf(request));
     body.put("telling", "NOBODY");
     body.put("pressedBy", staff.email());
     postIn(
@@ -425,6 +429,7 @@ class DisposalTest {
             RequestEvent.SIGNED_FORM_CHANGED,
             RequestEvent.SIGNER_CHECKED,
             RequestEvent.SIGNER_CHECK_CORRECTED,
+            RequestEvent.PAPER_FORM_CONFIRMED,
             RequestEvent.SENDING_STARTED,
             RequestEvent.SENDING_UNDONE,
             RequestEvent.SENDING_STOPPED,
@@ -440,6 +445,7 @@ class DisposalTest {
             RequestEvent.PAUSE_ENDED,
             RequestEvent.REMINDER_CHOSEN,
             RequestEvent.LINK_EXTENDED,
+            RequestEvent.LINK_END_WARNED,
             RequestEvent.ENDED_EMAIL_NOT_DELIVERED,
             RequestEvent.LINK_OPENED,
             RequestEvent.BROWSER_REMEMBERED,
@@ -464,6 +470,10 @@ class DisposalTest {
             RequestEvent.CHECK_DELAYED,
             RequestEvent.FILES_CONFIRMED,
             RequestEvent.FILE_NOT_THEIRS,
+            RequestEvent.FILES_RECEIVED,
+            RequestEvent.RECEIPT_NOT_DELIVERED,
+            RequestEvent.FILE_DOWNLOADED,
+            RequestEvent.ARRIVAL_EMAIL_NOT_DELIVERED,
             RequestEvent.SENT_FILE_REMOVED);
     assertThat(
             helper.asAdministrator(

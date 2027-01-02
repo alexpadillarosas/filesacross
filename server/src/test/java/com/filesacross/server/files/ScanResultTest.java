@@ -275,7 +275,7 @@ class ScanResultTest {
         .satisfies(email -> {
           assertThat(email.to()).isEqualTo(SignInHelper.EMAIL);
           assertThat(email.subject()).isEqualTo("Files wait too long in FilesAcross");
-          assertThat(email.text()).contains("1 file that an Old Practice uploaded waits");
+          assertThat(email.text()).contains("1 uploaded file waits");
         });
     assertThat(helper.asAdministrator("SELECT state FROM core.email WHERE template = 'SCANS_LATE'"))
         .containsExactly("SENT");
@@ -296,11 +296,7 @@ class ScanResultTest {
     assertThat(alerts()).isEmpty();
     clock.forward(Duration.ofSeconds(1));
     scans.runDue();
-    assertThat(alerts())
-        .hasSize(1)
-        .first()
-        .asString()
-        .contains("1 file that an Old Practice uploaded " + words);
+    assertThat(alerts()).hasSize(1).first().asString().contains("1 uploaded file " + words);
   }
 
   @Test

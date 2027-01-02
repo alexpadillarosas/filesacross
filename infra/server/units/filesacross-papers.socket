@@ -1,0 +1,18 @@
+# The narrow way from the server to the scans of forms on paper. Only the user filesacross can open it. All it can ask
+# is to read one scan that arrived, to keep one where the signed forms are, or to read one that was kept.
+# Apart from filesacross-files.socket, because a scan is larger than a signed form and takes longer.
+[Unit]
+Description=Where the FilesAcross server asks for scans of paper forms
+
+[Socket]
+ListenStream=/run/filesacross-papers.sock
+SocketUser=filesacross
+SocketMode=0600
+Accept=yes
+# Four that are read and one that is compared or kept at a time, and one more (S3ScanStore).
+MaxConnections=6
+# Otherwise systemd closes the whole socket for good after 200 connections in 2 seconds.
+TriggerLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

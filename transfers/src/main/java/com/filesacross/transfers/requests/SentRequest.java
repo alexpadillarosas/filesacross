@@ -1,5 +1,7 @@
 package com.filesacross.transfers.requests;
 
+import com.filesacross.core.files.FileKind;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -32,9 +34,11 @@ public record SentRequest(
    * @param software the program of the practice that asks, as it wrote that itself, or null
    * @param patient with a phone number as people write it
    * @param who signed, also with such a number
-   * @param form null when it can't be read now
+   * @param form null when it can't be read now, or is on paper
+   * @param paper null unless it was signed on paper
    */
-  public record Shown(String software, PatientDetails patient, WhoSigns who, Form form) {}
+  public record Shown(
+      String software, PatientDetails patient, WhoSigns who, Form form, Paper paper) {}
 
   /**
    * @param oldPractice whose copy it is, by the name that was signed
@@ -43,4 +47,16 @@ public record SentRequest(
    *     Practice under another name, or null
    */
   public record Form(FormCopy copy, String oldPractice, boolean isPrintable, String sameAs) {}
+
+  /**
+   * A form that somebody signed on paper. Only {@link SentRequests#scan} reads it, so nobody knows
+   * here whether what is stored is still right.
+   *
+   * @param oldPractice by the name that is on the paper
+   * @param signedOn the day beside the signature, as somebody of the practice typed it
+   * @param size in bytes
+   * @param sameAs as for a {@link Form}
+   */
+  public record Paper(
+      String oldPractice, LocalDate signedOn, FileKind kind, int size, String sameAs) {}
 }

@@ -47,6 +47,7 @@ class CheckHelperTest {
           Duration.ofMinutes(5),
           300,
           6000,
+          70_000,
           null);
 
   private static final Question COMPARING = comparing(ZEBEDEE);
@@ -64,6 +65,7 @@ class CheckHelperTest {
         QUESTION.time(),
         QUESTION.searchedPages(),
         QUESTION.searchedLetters(),
+        QUESTION.dots(),
         wanted);
   }
 
@@ -92,7 +94,7 @@ class CheckHelperTest {
     assertThat(asked)
         .containsExactly(
             "fetch 0190c1a0-0000-4000-8000-0000000000f1 invented-1 123 456",
-            "0190c1a0-0000-4000-8000-0000000000f1 ZIP PDF,XML 456 7 2 300 300 6000 - - -");
+            "0190c1a0-0000-4000-8000-0000000000f1 ZIP PDF,XML 456 7 2 300 300 6000 70000 - - -");
   }
 
   @ParameterizedTest

@@ -1,10 +1,12 @@
 package com.filesacross.server.visitor;
 
+import com.filesacross.core.files.FileKind;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.server.access.Access;
 import com.filesacross.server.access.CurrentLinkVisitor;
 import com.filesacross.server.access.SignIn;
+import com.filesacross.server.files.ScanFile;
 import com.filesacross.server.visitor.LinkResource.AskingPracticeAnswer;
 import com.filesacross.server.visitor.LinkResource.LinkProblem;
 import com.filesacross.server.web.Problem;
@@ -18,6 +20,7 @@ import com.filesacross.transfers.requests.ReminderChoice;
 import com.filesacross.transfers.requests.SentCopy;
 import com.filesacross.transfers.requests.SentRequest;
 import com.filesacross.transfers.requests.SentRequests;
+import com.filesacross.transfers.requests.SentScan;
 import com.filesacross.transfers.requests.WhoSigns;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
@@ -41,7 +44,7 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
  * that say something about the Patient. What can be answered instead of sending the Record goes to
  * {@link AnswerResource}. They never say or hint that there are other Old Practices.
  *
- * <p>Both are a POST, so no typed address, no history of a browser and no program that loads pages
+ * <p>All are a POST, so no typed address, no history of a browser and no program that loads pages
  * ahead can reach them.
  */
 @Path("/api/visitor/links")
@@ -140,6 +143,29 @@ public class SentRequestResource {
     }
   }
 
+  /**
+   * A form that somebody signed on paper. What it says was typed by somebody of the practice that
+   * asks, who also looked at the scan. Another call gives the scan itself.
+   *
+   * @param oldPractice whose form it is
+   * @param signedOn the day beside the signature
+   * @param size in bytes
+   * @param sameAs as for a form on a screen
+   */
+  @Schema(
+      name = "SentPaperForm",
+      requiredProperties = {"oldPractice", "signedOn", "kind", "size"})
+  public record PaperAnswer(
+      String oldPractice, LocalDate signedOn, FileKind kind, int size, String sameAs) {
+
+    private static PaperAnswer of(SentRequest.Paper paper) {
+      return paper == null
+          ? null
+          : new PaperAnswer(
+              paper.oldPractice(), paper.signedOn(), paper.kind(), paper.size(), paper.sameAs());
+    }
+  }
+
   /** Whether the Signed Form can be shown. */
   public enum FormState {
     READY,
@@ -184,7 +210,9 @@ public class SentRequestResource {
    * @param patient left out only when the form can't be shown
    * @param helper the name of whoever helped the Patient to sign. Left out when nobody did
    * @param signer left out when the Patient signed
-   * @param form left out unless it is ready
+   * @param form left out unless it is ready, and for one on paper
+   * @param paper left out unless it was signed on paper. Then the state says "ready", and only
+   *     opening the scan shows whether it still is what was confirmed
    * @param uploads whether files can be sent on the page. Then only another call says more
    */
   @Schema(
@@ -212,6 +240,7 @@ public class SentRequestResource {
       String helper,
       SignerAnswer signer,
       FormAnswer form,
+      PaperAnswer paper,
       boolean uploads) {
 
     private static SentRequestAnswer of(SentRequest request, boolean isUploadOn) {
@@ -232,6 +261,7 @@ public class SentRequestResource {
               null,
               null,
               null,
+              null,
               false)
           : new SentRequestAnswer(
               request.reference(),
@@ -241,12 +271,13 @@ public class SentRequestResource {
               request.possible(),
               ReminderAnswer.of(request.reminder()),
               request.isUsbRefused(),
-              shown.form() == null ? FormState.NOT_NOW : FormState.READY,
+              shown.form() == null && shown.paper() == null ? FormState.NOT_NOW : FormState.READY,
               shown.software(),
               PatientAnswer.of(shown.patient()),
               shown.who() instanceof WhoSigns.Patient(var helper) ? helper : null,
               SignerAnswer.of(shown.who()),
               FormAnswer.of(shown.form()),
+              PaperAnswer.of(shown.paper()),
               isUploadOn);
     }
   }
@@ -358,6 +389,69 @@ public class SentRequestResource {
       case SentCopy.NotOpen() -> throw new ProblemException(ProblemCode.NOT_SIGNED_IN);
       case SentCopy.Changed() -> throw new ProblemException(ProblemCode.SIGNED_FORM_CHANGED);
       case SentCopy.Limit(var nextAt) -> limit(nextAt);
+    };
+  }
+
+  /**
+   * The scan of a form that somebody signed on paper. Recorded in the History, before it leaves. It
+   * is only ever to be saved, or drawn by the page.
+   */
+  @POST
+  @Path("{link}/paper-form")
+  @Produces(MediaType.APPLICATION_OCTET_STREAM)
+  @Access(action = Action.DOWNLOAD_WHAT_WAS_SIGNED, signIn = SignIn.LINK_VISITOR)
+  @APIResponse(
+      responseCode = "200",
+      description = "The scan, as it was confirmed",
+      content =
+          @Content(
+              mediaType = MediaType.APPLICATION_OCTET_STREAM,
+              schema = @Schema(type = SchemaType.STRING, format = "binary")))
+  @APIResponse(
+      responseCode = "401",
+      description =
+          "not-signed-in, when the link isn't open in this browser any more, whatever the reason",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "404",
+      description = "not-found, for what is no ID",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "409",
+      description =
+          "signed-form-changed, when what is stored isn't what was confirmed, or nobody signed on paper",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  @APIResponse(
+      responseCode = "429",
+      description = "copy-limit, when it was opened too often. Nothing was recorded",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = LinkProblem.class)))
+  @APIResponse(
+      responseCode = "503",
+      description =
+          "database-unavailable, or temporarily-unavailable when the store doesn't answer, too many read at once or it takes too long. Nothing was recorded",
+      content =
+          @Content(
+              mediaType = Problem.MEDIA_TYPE,
+              schema = @Schema(implementation = Problem.class)))
+  public Response openPaperForm(@PathParam("link") UUID link) {
+    return switch (requests.scan(visitor.visit(), visitor.token())) {
+      case SentScan.Opened(var reference, var kind, var content) ->
+          ScanFile.of(reference, kind, content);
+      case SentScan.NotOpen() -> throw new ProblemException(ProblemCode.NOT_SIGNED_IN);
+      case SentScan.Changed() -> throw new ProblemException(ProblemCode.SIGNED_FORM_CHANGED);
+      case SentScan.Limit(var nextAt) -> limit(nextAt);
     };
   }
 

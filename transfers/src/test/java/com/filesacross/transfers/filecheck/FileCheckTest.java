@@ -56,7 +56,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** What the check of a file accepts and refuses (Story 4.3: DISGUISED, TRAPS). */
 class FileCheckTest {
 
-  private static final Limits LIMITS = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class));
+  private static final long DOTS = 1_000_000_000L;
+  private static final Limits LIMITS =
+      new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), DOTS);
 
   private static final String GOOD = "<export><name>Invented</name></export>";
 
@@ -159,7 +161,7 @@ class FileCheckTest {
   @MethodSource("goodFiles")
   void aGoodFilePassesInsideAnotherOne(String file, Kind kind) throws IOException {
     var content = InventedFiles.KINDS.get(file).file();
-    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class));
+    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class), DOTS);
     assertThat(check(Kind.ZIP, zip("a/b/" + file, content), more)).isEqualTo("PASSED");
     assertThat(check(Kind.PDF, pdfWith(file, content), more)).isEqualTo("PASSED");
     assertThat(check(Kind.XML, InventedFiles.xmlExport(ZEBEDEE, content), more).split(" ")[0])
@@ -274,7 +276,7 @@ class FileCheckTest {
 
   @Test
   void aKindThatIsSwitchedOffIsRefusedInside() throws IOException {
-    var limits = new Limits(64L << 20, 100, 3, EnumSet.complementOf(EnumSet.of(Kind.PNG)));
+    var limits = new Limits(64L << 20, 100, 3, EnumSet.complementOf(EnumSet.of(Kind.PNG)), DOTS);
     var png = InventedFiles.image(ZEBEDEE, "png");
     assertThat(check(Kind.ZIP, zip("photo.png", png), limits))
         .isEqualTo(refused(Why.NOT_ACCEPTED, "photo.png"));
@@ -325,7 +327,7 @@ class FileCheckTest {
   @Test
   void anAttachedZipExcusesNoOther() throws IOException {
     var attached = zip("letter.pdf", InventedFiles.textPdf(ZEBEDEE));
-    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class));
+    var more = new Limits(64L << 20, 100, 4, EnumSet.allOf(Kind.class), DOTS);
     var pdf = pdfWith("letters.zip", attached);
     assertThat(new String(pdf, ISO_8859_1)).contains(new String(attached, ISO_8859_1));
     assertThat(check(Kind.PDF, pdf, more)).isEqualTo("PASSED");
@@ -1070,7 +1072,7 @@ class FileCheckTest {
   // Limits, over everything together
 
   private static Limits limits(long bytes, int files, int levels) {
-    return new Limits(bytes, files, levels, EnumSet.allOf(Kind.class));
+    return new Limits(bytes, files, levels, EnumSet.allOf(Kind.class), DOTS);
   }
 
   @ParameterizedTest

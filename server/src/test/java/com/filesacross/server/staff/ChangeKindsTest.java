@@ -26,7 +26,7 @@ class ChangeKindsTest {
           "each setting shows its own changes",
           List.of("SETTING_CHANGED"),
           "nothing was changed, only tried",
-          List.of("CODE_REFUSED", "INVITATION_REFUSED"),
+          List.of("CODE_REFUSED", "INVITATION_REFUSED", "PUBLIC_PAGE_ADDRESS_REFUSED"),
           "it follows a change of a setting, which is shown",
           List.of("SETTING_APPLIED"),
           "only FilesAcross checks practices and creates them",
@@ -148,7 +148,16 @@ class ChangeKindsTest {
               "SIGNING_LINK_RETURNED",
               "FILES_CONFIRMED",
               "FILE_NOT_THEIRS",
-              "SENT_FILE_REMOVED"));
+              "SENT_FILE_REMOVED",
+              "LINK_END_WARNED",
+              "FILES_RECEIVED",
+              "RECEIPT_NOT_DELIVERED",
+              "FILE_DOWNLOADED",
+              "ARRIVAL_EMAIL_NOT_DELIVERED",
+              "FORM_PRINTED",
+              "PAPER_FORM_ATTACHED",
+              "PAPER_FORM_OPENED",
+              "PAPER_FORM_CONFIRMED"));
 
   private static Set<HistoryEvent> shown() {
     var shown = new HashSet<>(PracticeDetails.CHANGES);

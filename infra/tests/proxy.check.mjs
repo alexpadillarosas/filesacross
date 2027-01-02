@@ -14,12 +14,13 @@ import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parse } from 'yaml';
-import { STAFF_HEADERS, visitorHeaders } from '../../config/page-headers.ts';
+import { staffHeaders, visitorHeaders } from '../../config/page-headers.ts';
 
 // Caddy makes its own certificates for these names, and asks nobody for one.
 const STAFF = 'app.localhost';
 const VISITOR = 'secure.localhost';
 const STORE = 'https://invented-incoming.s3.ap-southeast-2.amazonaws.com';
+const RECORDS = 'https://invented-records.s3.ap-southeast-2.amazonaws.com';
 const TOKEN = 'invented-token-5f2c';
 /** As long as the code that a phone scans. */
 const CODE = 'Inv3nted-c0de_ZqWxYvUtSrPnMkLjHgFdBcA98765x';
@@ -28,6 +29,9 @@ const REFERENCE = '7KQ-4TX';
 const FORM_ID = '0190c1a0-0000-7000-8000-00000000000f';
 const PROXY = `filesacross-proxy-check-${process.pid}`;
 const SERVER = `${PROXY}-server`;
+/** Answers only after so many seconds, which is longer than the proxy waits for all but a scan. */
+const THINKER = `${PROXY}-thinker`;
+const LATE = 160;
 
 /** @type {{ services: { caddy: { image: string } } }} */
 const compose = parse(readFileSync('infra/tests/compose.yaml', 'utf8'));
@@ -40,6 +44,9 @@ const FORWARDED = [
   'True-Client-IP',
   'CF-Connecting-IP',
 ];
+
+/** In bytes. More than everything between the server and a browser that reads nothing can hold. */
+const LARGE = 64 * 1024 * 1024;
 
 /** Long enough to be worth compressing. @param {string} app */
 const page = (app) => `page of ${app} `.repeat(100);
@@ -57,10 +64,10 @@ const docker = (...command) => execFileSync('docker', command, { encoding: 'utf8
 /**
  * @param {string} host
  * @param {string} path
- * @param {{ headers?: Record<string, string>, plain?: boolean, name?: string, send?: string }} [options]
+ * @param {{ headers?: Record<string, string>, plain?: boolean, name?: string, send?: string, patience?: number }} [options]
  * @returns {Promise<{ status: number, headers: import('node:http').IncomingHttpHeaders, body: string }>}
  */
-function get(host, path, { headers = {}, plain = false, name = host, send } = {}) {
+function get(host, path, { headers = {}, plain = false, name = host, send, patience = 5000 } = {}) {
   const options = {
     host: '127.0.0.1',
     port: plain ? ports.http : ports.https,
@@ -68,7 +75,7 @@ function get(host, path, { headers = {}, plain = false, name = host, send } = {}
     method: send === undefined ? 'GET' : 'POST',
     headers: { host, ...headers },
     agent: false,
-    timeout: 5000,
+    timeout: patience,
   };
   return new Promise((done, failed) => {
     const question = plain
@@ -112,15 +119,56 @@ function statusOf(headers, body) {
   });
 }
 
+/**
+ * How many bytes arrive of a large file when a browser reads only a little of it for a while: 1 MB every 5 seconds.
+ * @param {string} host
+ * @param {string} path
+ * @param {number} rest in milliseconds
+ * @returns {Promise<number>}
+ */
+function readSlowly(host, path, rest) {
+  return new Promise((done, failed) => {
+    const question = httpsRequest({
+      ...{ host: '127.0.0.1', port: ports.https, servername: host, ca, agent: false },
+      ...{ path, headers: { host } },
+    });
+    let read = 0;
+    question.on('error', failed);
+    question.on('response', (answer) => {
+      let wanted = 0;
+      const more = setInterval(() => {
+        wanted += 1024 * 1024;
+        answer.resume();
+      }, 5_000);
+      void pause(rest).then(() => {
+        clearInterval(more);
+        wanted = Infinity;
+        answer.resume();
+      });
+      answer.on('data', (/** @type {Buffer} */ part) => {
+        read += part.length;
+        if (read >= wanted) answer.pause();
+      });
+      answer.pause();
+      answer.on('error', () => undefined);
+      answer.on('close', () => {
+        done(read);
+      });
+    });
+    question.end();
+  });
+}
+
 /** Caddy leaves a space where there is no store, which means nothing. @param {unknown} header */
-const tidy = (header) => (typeof header === 'string' ? header.replaceAll(' ;', ';') : header);
+const tidy = (header) =>
+  typeof header === 'string' ? header.replaceAll(/ +(?=[ ;])/g, '') : header;
 
 /**
  * @param {import('node:http').IncomingHttpHeaders} headers
  * @param {string | undefined} [host]
  */
 function assertPageHeaders(headers, host = STAFF) {
-  const expected = host === STAFF ? STAFF_HEADERS : visitorHeaders(STORE);
+  const expected = host === STAFF ? staffHeaders(RECORDS, STORE) : visitorHeaders(STORE);
   for (const [name, value] of Object.entries(expected)) {
     assert.equal(tidy(headers[name.toLowerCase()]), value, name);
   }
@@ -138,19 +186,32 @@ before(async () => {
   // "read" reads what was sent before it answers, as the real server does.
   writeFileSync(
     join(folder, 'Server'),
-    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond /api/staff/long "${'long '.repeat(400)}"\n\trespond /api/staff/read "{http.request.body}"\n\theader FilesAcross-Version 1.0.0-invented\n\trespond "host={host}|${heard}"\n}\n`,
+    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond /api/staff/long "${'long '.repeat(400)}"\n\trespond /api/staff/read "{http.request.body}"\n\theader FilesAcross-Version 1.0.0-invented\n\thandle /api/*/late/* {\n\t\treverse_proxy 127.0.0.1:18090\n\t}\n\thandle /api/*/slow/* {\n\t\troot /slow\n\t\trewrite * /scan\n\t\tfile_server\n\t}\n\trespond "host={host}|${heard}"\n}\n`,
   );
+  writeFileSync(
+    join(folder, 'late'),
+    `#!/bin/sh\nsleep ${LATE}\nprintf 'HTTP/1.1 200 OK\\r\\nContent-Length: 4\\r\\nConnection: close\\r\\n\\r\\nlate'\n`,
+    { mode: 0o755 },
+  );
+  mkdirSync(join(folder, 'slow'));
+  writeFileSync(join(folder, 'slow', 'scan'), Buffer.alloc(LARGE));
   docker(
     ...['run', '--detach', '--name', PROXY, '--tmpfs', '/run/caddy'],
     ...['--publish', '127.0.0.1::80', '--publish', '127.0.0.1::443'],
     ...['--env', `STAFF_HOST=${STAFF}`, '--env', `VISITOR_HOST=${VISITOR}`],
-    ...['--env', `INCOMING_ADDRESS=${STORE}`],
+    ...['--env', `INCOMING_ADDRESS=${STORE}`, '--env', `RECORDS_ADDRESS=${RECORDS}`],
     ...['--volume', `${folder}:/opt/filesacross/current:ro`],
     ...['--volume', `${resolve('infra/caddy/Caddyfile')}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
   docker(
     ...['run', '--detach', '--name', SERVER, '--network', `container:${PROXY}`],
+    ...['--volume', `${join(folder, 'slow')}:/slow:ro`],
     ...['--volume', `${join(folder, 'Server')}:/etc/caddy/Caddyfile:ro`, IMAGE],
+  );
+  docker(
+    ...['run', '--detach', '--name', THINKER, '--network', `container:${PROXY}`],
+    ...['--volume', `${join(folder, 'late')}:/late:ro`],
+    ...['--entrypoint', 'nc', IMAGE, '-lk', '-p', '18090', '-e', '/late'],
   );
   /** @param {string} port */
   const published = (port) => Number(docker('port', PROXY, port).trim().split(':').pop());
@@ -171,7 +232,7 @@ before(async () => {
 });
 
 after(() => {
-  spawnSync('docker', ['rm', '--force', '--volumes', SERVER, PROXY]);
+  spawnSync('docker', ['rm', '--force', '--volumes', THINKER, SERVER, PROXY]);
   rmSync(folder, { recursive: true, force: true });
 });
 
@@ -191,7 +252,7 @@ describe('pages', () => {
     }
   });
 
-  it('only the pages of visitors may send files to the store, and none without one', () => {
+  it('pages may send files only to the store of incoming files, and nowhere without one', () => {
     /** @param {string[]} settings */
     const policies = (...settings) => {
       const { stdout, status } = spawnSync(
@@ -208,12 +269,22 @@ describe('pages', () => {
       const found = stdout.matchAll(/"Content-Security-Policy":\["([^"]+)"\]/g);
       return [...new Set([...found].map(([, policy]) => tidy(policy)))].sort();
     };
-    const own = STAFF_HEADERS['Content-Security-Policy'];
-    const withStore = visitorHeaders(STORE)['Content-Security-Policy'];
+    /** @param {{ 'Content-Security-Policy': string }} headers */
+    const policyOf = (headers) => headers['Content-Security-Policy'];
+    const without = [policyOf(staffHeaders()), policyOf(visitorHeaders())].sort();
+    const withStore = policyOf(visitorHeaders(STORE));
+    const withRecords = policyOf(staffHeaders(RECORDS, STORE));
     assert.match(withStore, /connect-src 'self' https:\/\/invented-incoming\.[^ ;*]+;/);
-    assert.deepEqual(policies(), [own]);
-    assert.deepEqual(policies('--env', 'INCOMING_ADDRESS='), [own]);
-    assert.deepEqual(policies('--env', `INCOMING_ADDRESS=${STORE}`), [own, withStore].sort());
+    // Received files come from that store into frames, and nothing else does.
+    assert.match(
+      withRecords,
+      /connect-src 'self' https:\/\/invented-incoming\.[^ ;*]+; frame-src https:\/\/invented-records\.[^ ;*]+;/,
+    );
+    assert.deepEqual(policies(), without);
+    const empty = ['--env', 'INCOMING_ADDRESS=', '--env', 'RECORDS_ADDRESS='];
+    assert.deepEqual(policies(...empty), without);
+    const both = ['--env', `INCOMING_ADDRESS=${STORE}`, '--env', `RECORDS_ADDRESS=${RECORDS}`];
+    assert.deepEqual(policies(...both), [withRecords, withStore].sort());
   });
 
   it('files of the app are kept by the browser, and a missing one is not a page', async () => {
@@ -283,6 +354,40 @@ describe('limits', () => {
     // Without one it counts to the end.
     assert.equal(await statusOf({ 'Content-Length': '2000001' }, ''), 413);
     assert.equal(await statusOf({ 'Transfer-Encoding': 'chunked' }, 'x'.repeat(2_000_001)), 413);
+  });
+
+  it('a scan of a form on paper has more time to arrive, and nothing else has', async () => {
+    const of = '/api/staff/practices/slow/requests/slow';
+    const [visitor, staff, ...others] = await Promise.all([
+      readSlowly(VISITOR, '/api/visitor/links/slow/paper-form', 65_000),
+      readSlowly(STAFF, `${of}/paper-form/look`, 65_000),
+      readSlowly(STAFF, `${of}/paper-form/print`, 65_000),
+      readSlowly(VISITOR, '/api/visitor/links/slow/signed-form', 65_000),
+    ]);
+    assert.deepEqual([visitor, staff], [LARGE, LARGE]);
+    for (const read of others) {
+      assert.ok(read < LARGE, 'another answer had as much time');
+    }
+  });
+
+  it('whoever confirms or opens a scan can wait until the server has copied or compared it, and nobody else', async () => {
+    const of = '/api/staff/practices/late/requests/late/paper-form';
+    const started = Date.now();
+    /** @param {string} host @param {string} path */
+    const wait = async (host, path) => {
+      const { status, body } = await get(host, path, { patience: 200_000 });
+      return [status, body, Date.now() - started < LATE * 1000];
+    };
+    const scans = await Promise.all([
+      wait(STAFF, `${of}/confirm`),
+      wait(STAFF, `${of}/look`),
+      wait(VISITOR, '/api/visitor/links/late/paper-form'),
+      ...[wait(STAFF, `${of}/print`), wait(VISITOR, '/api/visitor/links/late/signed-form')],
+    ]);
+    assert.deepEqual(scans, [
+      ...Array(3).fill([200, 'late', false]),
+      ...Array(2).fill([504, '', true]),
+    ]);
   });
 
   it('a visitor who never finishes asking is cut off', async () => {

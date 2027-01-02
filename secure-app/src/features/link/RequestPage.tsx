@@ -8,6 +8,7 @@ import { Notice } from '../../shared/Notice';
 import { AnswerPages, type Asking } from './AnswerPages';
 import { dayOf, weekdayOf } from './day';
 import { FormText } from './FormText';
+import { PaperForm } from './PaperForm';
 import { ReminderPage } from './ReminderPage';
 import { Files } from './upload/Files';
 import type { LinkStore, LinkView } from './store';
@@ -141,7 +142,11 @@ export function RequestPage({ view, store }: RequestProps) {
         {request.signer && <Contact of={request.signer} />}
       </Part>
       <Part title={t('link.request.form')}>
-        <Form request={request} view={view} store={store} />
+        {request.paper ? (
+          <PaperForm request={request} paper={request.paper} view={view} store={store} />
+        ) : (
+          <Form request={request} view={view} store={store} />
+        )}
       </Part>
       <Part title={t('link.request.sending')}>
         {view.uploads ? (
@@ -220,6 +225,27 @@ function Signed({ request, patient }: { request: SentRequest; patient: Patient }
   const { t } = useTranslation();
   const { signer, helper } = request;
   const { name } = patient;
+  if (request.paper) {
+    const facts = {
+      name,
+      date: dayOf(request.paper.signedOn),
+      practice: request.practice.name,
+    };
+    return (
+      <Part title={t('link.paper.heading')}>
+        <p>
+          {signer
+            ? t(`link.paper.signedFor.${signer.authority}`, { ...facts, signer: signer.name })
+            : helper
+              ? t('link.paper.withHelp', { ...facts, helper })
+              : t('link.paper.alone', facts)}
+        </p>
+        {signer?.words && (
+          <Lines lines={[{ label: t('link.request.ownWords'), value: signer.words }]} />
+        )}
+      </Part>
+    );
+  }
   return (
     <Part title={t('link.request.signed')}>
       {signer ? (
