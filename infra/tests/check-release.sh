@@ -1126,6 +1126,13 @@ REFUSED NOT_SCANNABLE" ] || return 1
   check "nor one that is gone" test \
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
   check "none of these left anything" nothing_is_left
+  # Four times what the program may hold in memory. What isn't on the disk yet counts for that too.
+  local large=0190c1a0-0000-7000-8000-0000000000f5 large_size=$((256 * 1024 * 1024))
+  box truncate -s "$large_size" "/run/invented/incoming/$large"
+  check "a file much larger than the memory of the program arrives whole" test \
+    "$(echo "fetch $large invented $large_size 1000" | ask_one fetch) $(box stat -c %s "/var/lib/filesacross-check/$large")" = "ok $large_size"
+  box rm "/run/invented/incoming/$large"
+  check "and is taken away again" test "$(echo empty | ask_one fetch)" = ok
 
   # A check that waits for its question, so that one can look around in it.
   echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
