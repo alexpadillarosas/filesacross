@@ -18,8 +18,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.Test;
@@ -175,10 +178,10 @@ class EndpointTest {
 
   /**
    * Staff hear that files came, and get neither a file nor an address of one, before it was checked
-   * (AD-7). The files that anybody gets are the forms that were signed. A scan of one on paper comes
-   * only once it passed every check, for Staff, and once it was confirmed, for the Old Practice:
-   * PaperScanTest and PaperSentTest show that. Whoever adds one here says why nobody gets an
-   * unchecked file with it.
+   * (AD-7). The files that anybody gets are the forms that were signed. A scan of one on paper
+   * comes only once it passed every check, for Staff, and once it was confirmed, for the Old
+   * Practice: PaperScanTest and PaperSentTest show that. Whoever adds one here says why nobody gets
+   * an unchecked file with it.
    */
   @Test
   void noEndpointGivesStaffAnIncomingFile() throws IOException {
@@ -226,12 +229,21 @@ class EndpointTest {
     assertThat(document("visitor").at("/components/schemas").propertyNames())
         .contains("PartAddress", "UploadedFile", "UploadedFiles");
     assertThat(document("staff").at("/components/schemas").propertyNames())
-        .doesNotContain("PartAddress", "UploadedFile", "UploadedFiles", "ContinuedFile");
-    // Nor under another name: these stand only in what the visitor gets.
+        .doesNotContain("UploadedFile", "UploadedFiles");
+    // Nor under another name: these stand only in what the visitor gets. Staff upload one thing, the
+    // scan of a form on paper, and these three say how.
+    var ofPaper =
+        Map.of(
+            "UploadLimits", Set.of("partSize"),
+            "PaperScanFile", Set.of("partSize", "begun"));
     for (var schema : document("staff").at("/components/schemas").properties()) {
+      var hidden =
+          new HashSet<>(
+              Set.of("partSize", "begun", "etag", "storedName", "uploadId", "download"));
+      hidden.removeAll(ofPaper.getOrDefault(schema.getKey(), Set.of()));
       assertThat(schema.getValue().path("properties").propertyNames())
           .as(schema.getKey())
-          .doesNotContain("partSize", "begun", "etag", "storedName", "uploadId", "download");
+          .doesNotContainAnyElementsOf(hidden);
     }
   }
 

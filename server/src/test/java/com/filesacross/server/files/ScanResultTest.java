@@ -258,7 +258,7 @@ class ScanResultTest {
     assertThat(alerts()).hasSize(1);
     clock.forward(Duration.ofSeconds(1));
     scans.runDue();
-    assertThat(alerts()).hasSize(2).last().asString().contains("3 files");
+    assertThat(alerts()).hasSize(2).last().asString().contains("3 uploaded files");
   }
 
   /** The whole way, up to the mailbox. Nobody else would learn of it. */

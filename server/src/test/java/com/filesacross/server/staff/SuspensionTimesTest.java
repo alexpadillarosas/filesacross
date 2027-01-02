@@ -339,10 +339,7 @@ class SuspensionTimesTest {
   @ValueSource(booleans = {true, false})
   void theTimeToSendOfAPaperIsNotLongerEither(boolean isAlsoOnScreen) {
     papers.clear();
-    papers.sign(papers.desk(both.one(), requestOf(both.one()), staff));
-    var start = clock.instant();
-    // 24 December 2036 in Sydney.
-    var signed = "2036-12-23T13:00:00Z";
+    // Nobody is added to a form that somebody signed.
     if (isAlsoOnScreen) {
       inPractice(
           both.one(),
@@ -353,6 +350,12 @@ class SuspensionTimesTest {
                   both.one().signingPack(),
                   List.of(both.other().directoryEntry()),
                   Status.WAITING_FOR_SIGNATURE));
+    }
+    papers.sign(papers.desk(both.one(), both.one().request().toString(), staff));
+    var start = clock.instant();
+    // 24 December 2036 in Sydney.
+    var signed = "2036-12-23T13:00:00Z";
+    if (isAlsoOnScreen) {
       inPractice(
           both.one(),
           connection ->

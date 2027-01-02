@@ -984,6 +984,19 @@ public class TwoPractices {
             .stream()
             .findFirst()
             .orElseGet(() -> confirmAddress(practice, practice.directoryEntry()));
+    // Nothing is sent without a signature, also when the test took the one away that was there.
+    helper.asAdministrator(
+        """
+        UPDATE transfers.signing_pack SET signed_at = '%2$s' WHERE signed_at IS NULL
+          AND id = (SELECT pack_id FROM transfers.request
+            WHERE id = '%1$s' AND status = 'WAITING_FOR_SIGNATURE');
+        INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+          SELECT pack_id, entry_id, practice_id FROM transfers.request r
+          WHERE id = '%1$s' AND status = 'WAITING_FOR_SIGNATURE' AND NOT EXISTS (
+            SELECT FROM transfers.signed_recipient n
+            WHERE (n.pack_id, n.entry_id) = (r.pack_id, r.entry_id))\
+        """
+            .formatted(practice.request(), now));
     // It can be open already, and the database allows no other steps.
     for (var change :
         List.of(

@@ -47,6 +47,12 @@ class PaperRacesTest extends PaperCase {
 
   private static final String PRACTICE_LOCK = "SELECT 1 FROM core.practice FOR UPDATE";
 
+  /**
+   * A signature on a screen takes the practice twice, before and after its file is stored. Only the
+   * second time it needs the Requests too, and waits for them with the practice in its hands.
+   */
+  private static final String LAST_STEP_LOCK = "SELECT 1 FROM transfers.request FOR UPDATE";
+
   @Inject CleanUp cleanUp;
   @Inject EntryMoves moves;
   @Inject TestUploads uploads;
@@ -88,7 +94,7 @@ class PaperRacesTest extends PaperCase {
   enum Meanwhile {
     CORRECTED(409, "paper-version"),
     WITHDRAWN(409, "request-changed"),
-    LEFT_OUT(404, "not-found"),
+    LEFT_OUT(409, "request-changed"),
     SIGNED_ON_SCREEN(409, "form-signed"),
     SCAN_REPLACED(409, "files-changed"),
     SCAN_EXPIRED(409, "files-changed"),
@@ -136,7 +142,7 @@ class PaperRacesTest extends PaperCase {
             case REJECTED ->
                 helper.asAdministrator(
                     "SET session_replication_role = replica; UPDATE transfers.directory_entry SET"
-                        + " is_rejected = true WHERE id = '"
+                        + " needs_approval = true, is_rejected = true WHERE id = '"
                         + harbour
                         + "'; SET session_replication_role = DEFAULT");
           }
@@ -199,7 +205,7 @@ class PaperRacesTest extends PaperCase {
     var answers =
         isPaperFirst
             ? helper.whileLocked(PRACTICE_LOCK, confirms, signs)
-            : helper.whileLocked(PRACTICE_LOCK, signs, confirms);
+            : helper.whileLocked(LAST_STEP_LOCK, signs, confirms);
     var onPaper = answers.get(isPaperFirst ? 0 : 1).get();
     var onScreen = answers.get(isPaperFirst ? 1 : 0).get();
     var other = desk(pack, hill);
@@ -564,12 +570,17 @@ class PaperRacesTest extends PaperCase {
         .hasStackTraceContaining("Only a signature names an Old Practice");
 
     papers.ready(papers.desk(both.one(), anotherPack(), staff));
+    // Also when the table of the status would allow it. An error undoes all three.
+    var sets =
+        """
+        ALTER TABLE transfers.request DISABLE TRIGGER check_status;
+        UPDATE transfers.request SET status = '%s', sent_to = 'a@old.example',
+          sent_mark = gen_random_uuid() WHERE id = '%s';
+        ALTER TABLE transfers.request ENABLE TRIGGER check_status\
+        """;
     for (var status : List.of("READY_TO_SEND", "SENT")) {
       for (var request : List.of(other.request(), anotherRequest)) {
-        assertThatThrownBy(() ->
-                helper.asAdministrator(
-                    "UPDATE transfers.request SET status = '%s', sent_mark = gen_random_uuid() WHERE id = '%s'"
-                        .formatted(status, request)))
+        assertThatThrownBy(() -> helper.asAdministrator(sets.formatted(status, request)))
             .hasStackTraceContaining("Only a Request with a signature can be sent");
       }
     }

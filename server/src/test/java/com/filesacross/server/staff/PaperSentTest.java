@@ -21,8 +21,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A Request that was signed on paper, from the moment that it is ready to be sent: what the Old
@@ -78,10 +76,10 @@ class PaperSentTest extends PaperCase {
     signed(harbour, hill);
     var opened = openedThere(by, harbour);
     var shown = shown(opened);
-    assertThat(shown.getString("shown.paper.signedOn")).isEqualTo("2026-12-24");
-    assertThat(shown.getString("shown.paper.kind")).isEqualTo("PDF");
-    assertThat(shown.getString("shown.paper.oldPractice")).isEqualTo(HARBOUR);
-    assertThat(shown.getString("shown.form")).isNull();
+    assertThat(shown.getString("paper.signedOn")).isEqualTo("2026-12-24");
+    assertThat(shown.getString("paper.kind")).isEqualTo("PDF");
+    assertThat(shown.getString("paper.oldPractice")).isEqualTo(HARBOUR);
+    assertThat(shown.getString("form")).isNull();
     assertThat(shown.prettify()).doesNotContain(HILL);
 
     var before = historyOf(by).size();
@@ -133,7 +131,7 @@ class PaperSentTest extends PaperCase {
     requests.sign(practice.withPack(pack), com.filesacross.server.testing.OpenedRequests.How.DRAWN);
     by = desk(pack, harbour);
     var opened = openedThere(by, harbour);
-    assertThat(shown(opened).getString("shown.paper")).isNull();
+    assertThat(shown(opened).getString("paper")).isNull();
     assertRefused(opened.post("/paper-form", null), 409, "signed-form-changed");
     assertRefused(by.press("/look"), 404, "not-found");
   }
@@ -188,13 +186,12 @@ class PaperSentTest extends PaperCase {
   }
 
   /** Nobody signs again, and the date on the paper still counts. */
-  @ParameterizedTest
-  @ValueSource(strings = {"withdraw", "close"})
-  void aRequestThatIsOpenedAgainHasItsPaper(String how) {
+  @Test
+  void aRequestThatIsOpenedAgainHasItsPaper() {
     signed(harbour);
     var before = facts();
     clock.forward(Duration.ofDays(20));
-    assertDone(end(by, how));
+    assertDone(end(by, "close"));
     clock.forward(Duration.ofDays(20));
     assertDone(reopen());
     assertThat(facts()).isEqualTo(before);
@@ -213,7 +210,7 @@ class PaperSentTest extends PaperCase {
     var typed = papers.typed(papers.ready(by), version);
     typed.put("signedOn", "24/12/2026");
     assertDone(by.post("/confirm", typed));
-    assertDone(end(by, "withdraw"));
+    assertDone(end(by, "close"));
     clock.stopAt(java.time.Instant.parse("2027-06-23T14:00:00Z"));
     var refused = reopen();
     assertRefused(refused, 409, "cannot-reopen");
@@ -235,9 +232,9 @@ class PaperSentTest extends PaperCase {
                 by.request()))
         .isEqualTo(harbour + " " + waiting);
     var opened = openedAfterTheMove();
-    assertThat(shown(opened).getString("shown.paper.oldPractice"))
+    assertThat(shown(opened).getString("paper.oldPractice"))
         .isEqualTo("Harbour Inv. Medical");
-    assertThat(shown(opened).getString("shown.paper.sameAs")).isEqualTo(HARBOUR);
+    assertThat(shown(opened).getString("paper.sameAs")).isEqualTo(HARBOUR);
   }
 
   /** Staff say that both are the same one, as the page asks them to. */

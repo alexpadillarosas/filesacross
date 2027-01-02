@@ -166,7 +166,12 @@ public final class EndpointRegistry {
           // Everything typed on a public page. The ID of the form in it is made up there.
           "details",
           "shownUntil",
-          "extendTo");
+          "extendTo",
+          // What somebody typed and ticked about a form on paper.
+          "signedOn",
+          "readable",
+          "signed",
+          "rightForm");
 
   private static final Separation NOTHING = new NamesNothing();
 

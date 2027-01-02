@@ -230,7 +230,7 @@ abstract class PaperCase {
                 "since",
                 helper.sinceOf(of.request()),
                 "telling",
-                "NOBODY",
+                page(of).getString("stop.telling"),
                 "pressedBy",
                 staff.email()));
     if (how.equals("close")) {
