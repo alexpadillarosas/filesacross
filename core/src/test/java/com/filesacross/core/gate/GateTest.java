@@ -461,7 +461,8 @@ class GateTest {
           entry(Action.SEND_PAGE_CODE, WORKER),
           entry(Action.SEND_PAGE_FORM_SIGNED, WORKER),
           entry(Action.PRINT_FORM, PERSON_OF_PRACTICE),
-          entry(Action.ATTACH_PAPER_FORM, PERSON_OF_PRACTICE));
+          entry(Action.ATTACH_PAPER_FORM, PERSON_OF_PRACTICE),
+          entry(Action.EMAIL_PRIVATE_PERSON, WORKER));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));

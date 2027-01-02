@@ -46,8 +46,10 @@ public record PatientContact(String name, String email, String phone) {
   /**
    * @param contact null when somebody signed for the Patient and nothing says who that was
    * @param isSigner whether it is somebody else than the Patient
+   * @param isStillToSign whether somebody else was going to sign, and nobody has. Then these are
+   *     the details of the Patient, who may not be the right one to hear of it
    */
-  record Found(PatientContact contact, boolean isSigner) {}
+  record Found(PatientContact contact, boolean isSigner, boolean isStillToSign) {}
 
   /**
    * The same for each of these Requests, in one question. As {@link SignedWith}: a form on paper is
@@ -63,7 +65,9 @@ public record PatientContact(String name, String email, String phone) {
                 OR s.pack_id IS NOT NULL AND f.request_id IS NULL,
               CASE WHEN f.request_id IS NULL THEN s.name ELSE f.signer_name END,
               CASE WHEN f.request_id IS NULL THEN s.email ELSE f.signer_email END,
-              CASE WHEN f.request_id IS NULL THEN s.phone ELSE f.signer_phone END
+              CASE WHEN f.request_id IS NULL THEN s.phone ELSE f.signer_phone END,
+              p.someone_else_signs AND p.signed_at IS NULL AND s.pack_id IS NULL
+                AND f.request_id IS NULL
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
               LEFT JOIN transfers.signer s ON s.pack_id = p.id
               LEFT JOIN transfers.paper_form f ON f.request_id = r.id
@@ -83,7 +87,8 @@ public record PatientContact(String name, String email, String phone) {
                       ? null
                       : new PatientContact(
                           name, answer.getString(first + 1), answer.getString(first + 2)),
-                  isSigner));
+                  isSigner,
+                  answer.getBoolean(9)));
         }
         return found;
       }

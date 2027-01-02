@@ -21,6 +21,8 @@ import java.util.UUID;
  * @param closing what Staff said when they closed it, or null
  * @param reopening whether it can be opened again, or null unless it is closed
  * @param stop what to know before ending it, or null when it can't be ended here
+ * @param arrival what the Patient, or whoever signed, hears when somebody confirms that all has
+ *     arrived, or null when nobody can now
  * @param told what became of telling the Old Practice that Staff ended it, or null when it isn't
  *     ended like this or nobody had to be told
  * @param wasBeingChecked whether Staff ended it while files that had arrived weren't released yet.
@@ -63,6 +65,7 @@ public record OpenedRequest(
     StaffClosing closing,
     Reopen reopening,
     Stop stop,
+    PatientMessages.Told arrival,
     EndNotices.Told told,
     boolean wasBeingChecked,
     List<SigningPack.Request> sentOthers,
@@ -95,6 +98,7 @@ public record OpenedRequest(
    * @param callName of the Patient, or of whoever signed. Null without such a call, and when
    *     nothing says who signed
    * @param isSigner whether that is somebody else than the Patient
+   * @param isStillToSign as {@link PatientContact.Found} says it
    * @param phone of that person, or null when none is known. That of the Old Practice stands with
    *     its entry
    * @param firstDay for "Call again on", by the calendar of the practice
@@ -105,6 +109,7 @@ public record OpenedRequest(
       Map<CallAbout, String> versions,
       String callName,
       boolean isSigner,
+      boolean isStillToSign,
       String phone,
       LocalDate firstDay,
       LocalDate lastDay,
@@ -129,6 +134,9 @@ public record OpenedRequest(
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
    * @param canWithdraw false when only closing it is possible
    * @param telling what the Old Practice will hear
+   * @param onWithdrawal what the Patient, or whoever signed, hears when it is withdrawn now, or
+   *     null when only closing it is possible
+   * @param onClosing the same when Staff close it
    * @param reopening whether it can be opened again when Staff close it now
    */
   public record Stop(
@@ -136,6 +144,8 @@ public record OpenedRequest(
       int keptDays,
       boolean canWithdraw,
       EndNotices.Telling telling,
+      PatientMessages.Told onWithdrawal,
+      PatientMessages.Told onClosing,
       Reopen reopening) {}
 
   /**

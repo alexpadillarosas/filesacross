@@ -217,7 +217,20 @@ public enum Template {
       EnumSet.of(Field.REFERENCE, Field.NUMBER_OF_FILES, Field.BLOCKED_FILES, Field.CONFIRMED_AT)),
   /** Nobody has confirmed them, and they are deleted soon. It says only for which request. */
   FILES_DELETED_SOON(
-      Audience.REPLY_INBOX, Action.EMAIL_ABOUT_RECORDS, EnumSet.of(Field.REFERENCE, Field.DATE));
+      Audience.REPLY_INBOX, Action.EMAIL_ABOUT_RECORDS, EnumSet.of(Field.REFERENCE, Field.DATE)),
+  /**
+   * To whoever a request is about, or who signed for that person, from the practice: the request
+   * has left. As the three below, it never says more than that there is a request at this practice:
+   * no Reference, no name, no day, no reason, no link, and not to whom it went. The module that
+   * sends them brings the words.
+   */
+  PERSON_SENT(Audience.PRIVATE_PERSON, Action.EMAIL_PRIVATE_PERSON, personFields()),
+  /** To the same: what was asked for is here. */
+  PERSON_ARRIVED(Audience.PRIVATE_PERSON, Action.EMAIL_PRIVATE_PERSON, personFields()),
+  /** To the same: there is a problem, and they should phone the practice. It doesn't say which. */
+  PERSON_PROBLEM(Audience.PRIVATE_PERSON, Action.EMAIL_PRIVATE_PERSON, personFields()),
+  /** To the same: the request was withdrawn. */
+  PERSON_WITHDRAWN(Audience.PRIVATE_PERSON, Action.EMAIL_PRIVATE_PERSON, personFields());
 
   private final Audience audience;
   private final Action action;
@@ -248,6 +261,10 @@ public enum Template {
         Field.NUMBER_OF_FILES);
   }
 
+  private static Set<Field> personFields() {
+    return EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.WHICH);
+  }
+
   public Audience audience() {
     return audience;
   }
@@ -270,7 +287,11 @@ public enum Template {
           SENDING_RECEIPT_INCOMPLETE,
           FORM_TO_SIGN,
           PAGE_FORM_SIGNED,
-          DELIVERY_RECEIPT ->
+          DELIVERY_RECEIPT,
+          PERSON_SENT,
+          PERSON_ARRIVED,
+          PERSON_PROBLEM,
+          PERSON_WITHDRAWN ->
           true;
       default -> false;
     };

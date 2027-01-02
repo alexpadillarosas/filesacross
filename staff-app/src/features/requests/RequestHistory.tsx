@@ -184,6 +184,18 @@ function useSentence(opened: OpenedRequest) {
     if (event === 'PERSON_TOLD' && told && i18n.exists(`history.told.${told}`)) {
       return t(`history.told.${told}`);
     }
+    const { notTold } = entry;
+    const reader = `history.emailed.reader.${signedBy ?? ''}`;
+    if (told && i18n.exists(reader)) {
+      const names = { reader: t(reader as 'history.emailed.reader.PATIENT') };
+      if (event === 'PERSON_EMAILED' && i18n.exists(`history.emailed.${told}`)) {
+        return t(`history.emailed.${told}`, names);
+      }
+      const failed = `history.notEmailed.${notTold ?? ''}.${told}`;
+      if (event === 'PERSON_NOT_EMAILED' && i18n.exists(failed)) {
+        return t(failed as 'history.notEmailed.CAME_BACK.SENT', names);
+      }
+    }
     const days = `history.day.${event ?? ''}.${daysOf(entry)}`;
     if (i18n.exists(days)) {
       return t(days as 'history.day.REMINDERS_PAUSED.changed', {

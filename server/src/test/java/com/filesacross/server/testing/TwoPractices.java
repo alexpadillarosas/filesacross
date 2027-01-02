@@ -3,6 +3,7 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 
+import com.filesacross.core.ids.Ids;
 import com.filesacross.core.signin.SecretToken;
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.References;
@@ -197,7 +198,8 @@ public class TwoPractices {
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
-            UUID.randomUUID());
+            // Older than whatever a test makes, because these IDs say what the newest news is.
+            Ids.next(Instant.EPOCH));
     var id = practice.id();
     var now = clock.instant().atOffset(ZoneOffset.UTC);
     var later = now.plusDays(1);

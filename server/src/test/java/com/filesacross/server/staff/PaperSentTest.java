@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -447,7 +448,7 @@ class PaperSentTest extends PaperCase {
     transactions.run(
         PracticeScope.of(practice.id()),
         connection -> {
-          calls.add(connection, UUID.fromString(about.request()), PatientMessage.SENT);
+          calls.add(connection, UUID.fromString(about.request()), PatientMessage.ARRIVED);
           return null;
         });
   }
@@ -478,21 +479,159 @@ class PaperSentTest extends PaperCase {
     assertThat(calledAbout(by)).isEqualTo(SignedPapers.SIGNER + " 0491570157 true");
     assertThat(calledAbout(other)).isEqualTo(OpenedRequests.SIGNER + " 0491570156 true");
 
-    assertDone(
-        press(
-            "told",
-            Map.of(
-                "pressedBy",
-                staff.email(),
-                "calls",
-                helper.asAdministrator(
-                    "SELECT id FROM transfers.patient_call WHERE request_id = '%s'"
-                        .formatted(by.request())))));
+    assertDone(toldAbout(by));
     assertThat(seen.ids(practice))
         .contains("patient-" + other.request())
         .doesNotContain("patient-" + by.request());
     assertThat(historyOf(by)).anyMatch(entry -> entry.startsWith("PERSON_TOLD PERSON"));
     assertThat(historyOf(other)).noneMatch(entry -> entry.startsWith("PERSON_TOLD"));
+  }
+
+  /** The emails to people about this Request, in the order in which they were made. */
+  private List<String> emailedAbout(Desk about) {
+    return helper.asAdministrator(
+        """
+        SELECT template || ' ' || recipient FROM core.email
+        WHERE template LIKE 'PERSON\\_%%' AND about_id = '%s' ORDER BY id\
+        """
+            .formatted(about.request()));
+  }
+
+  /** As above, by email. The Patient has an address, and nothing goes there. */
+  @Test
+  void whoeverSignedOnPaperIsEmailedAboutThatRequestOnly() {
+    pack = prepared(patient("someoneElseSigns", "true"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    papers.sign(by);
+    requests.sign(practice.withPack(pack), How.PARENT);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "withdraw"));
+    assertDone(end(other, "withdraw"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_WITHDRAWN " + SignedPapers.SIGNER_EMAIL);
+    assertThat(emailedAbout(other))
+        .containsExactly("PERSON_WITHDRAWN " + OpenedRequests.SIGNER_EMAIL);
+    assertThat(historyOf(by))
+        .last(InstanceOfAssertFactories.STRING)
+        .startsWith("PERSON_EMAILED JOB")
+        .contains("SOMEONE_ELSE");
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(callsAbout(other)).isEmpty();
+  }
+
+  /** One is signed on paper. For the other one, nobody knows yet who will, so somebody phones. */
+  @Test
+  void whoeverSignedOnPaperHearsNothingOfTheOneThatWaits() {
+    pack = prepared(patient("someoneElseSigns", "true", "phone", "0491 570 006"), harbour, hill);
+    by = desk(pack, harbour);
+    var other = desk(pack, hill);
+    papers.sign(by);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(other, "close"));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + SignedPapers.SIGNER_EMAIL);
+    assertThat(callsAbout(by)).isEmpty();
+    assertThat(emailedAbout(other)).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+  }
+
+  /**
+   * The email to the Patient waits. Then Staff correct who signs, and somebody else signs the other
+   * one on paper. So it doesn't leave, and somebody phones about it instead.
+   */
+  @Test
+  void anEmailToTheEarlierReaderDoesNotLeaveAfterAPaper() {
+    pack = prepared(patient("phone", "0491 570 006"), harbour, hill);
+    var other = desk(pack, harbour);
+    by = desk(pack, hill);
+    assertDone(end(other, "close"));
+    assertThat(emailedAbout(other)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(other)).containsExactly("PROBLEM");
+    assertThat(calledAbout(other)).isEqualTo(NAME + " 0491570006 false");
+    assertThat(historyOf(other))
+        .last(InstanceOfAssertFactories.STRING)
+        .startsWith("PERSON_NOT_EMAILED JOB")
+        .contains("NOT_DELIVERED");
+    assertThat(emailedAbout(by)).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+  }
+
+  /** The same with only one Request. It opens again, so that email is no news any more. */
+  @Test
+  void whoeverSignsOnPaperLaterHearsWhatTheEarlierReaderNeverGot() {
+    pack = prepared(patient(), hill);
+    by = desk(pack, hill);
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + OpenedRequests.EMAIL);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    correctWhoSigns();
+    papers.sign(by);
+    SentEmails.clear();
+    emails.sendDue();
+    assertThat(SentEmails.all()).isEmpty();
+    assertThat(callsAbout(by)).isEmpty();
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    emails.sendDue();
+    assertThat(SentEmails.all())
+        .singleElement()
+        .satisfies(email -> assertThat(email.to()).isEqualTo(SignedPapers.SIGNER_EMAIL));
+  }
+
+  private void correctWhoSigns() {
+    correct(pack, patient("someoneElseSigns", "true", "phone", "0491 570 006"), hill)
+        .then()
+        .statusCode(200);
+  }
+
+  private List<String> callsAbout(Desk about) {
+    return helper.asAdministrator(
+        "SELECT about FROM transfers.patient_call WHERE request_id = '%s'"
+            .formatted(about.request()));
+  }
+
+  /** What somebody said on the phone before the form was signed, whoever signed it hasn't heard. */
+  @Test
+  void whatWasToldBeforeThePaperDoesNotCountForWhoeverSignedIt() {
+    pack = prepared(patient("someoneElseSigns", "true"), harbour);
+    by = desk(pack, harbour);
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).isEmpty();
+    assertDone(toldAbout(by));
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    papers.sign(by);
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).containsExactly("PERSON_PROBLEM " + SignedPapers.SIGNER_EMAIL);
+
+    // Now it was said to the same person, within a day.
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(reopen());
+    clock.forward(Duration.ofSeconds(1));
+    assertDone(end(by, "close"));
+    assertThat(emailedAbout(by)).hasSize(1);
+  }
+
+  /** Somebody phoned, and says so. */
+  private Response toldAbout(Desk about) {
+    return postIn(
+        practices.sessionOf(staff),
+        base() + "/requests/" + about.request() + "/told",
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "calls",
+            helper.asAdministrator(
+                "SELECT id FROM transfers.patient_call WHERE request_id = '%s'"
+                    .formatted(about.request()))));
   }
 
   /** The list and the page of the Request say the same. */

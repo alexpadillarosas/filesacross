@@ -55,6 +55,7 @@ import com.filesacross.transfers.requests.Openings;
 import com.filesacross.transfers.requests.PackPart;
 import com.filesacross.transfers.requests.PatientCheckKind;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReceiptKind;
 import com.filesacross.transfers.requests.RecordDownloads;
 import com.filesacross.transfers.requests.RequestEvent;
@@ -587,7 +588,9 @@ public class RequestResource {
    * @param blocked how many files were deleted that nobody could confirm, because a virus was found
    *     in them, or null
    * @param callTo whom somebody put off phoning, or null. The day is the one afterwards
-   * @param told what somebody told the Patient, or whoever signed, on the phone, or null
+   * @param told what somebody told the Patient, or whoever signed, on the phone, or what an email
+   *     to them said or was to say, or null
+   * @param notTold why that email told nobody, or null
    * @param version that stands on the form on paper that it is about, or null
    */
   @Schema(
@@ -631,6 +634,7 @@ public class RequestResource {
       Integer blocked,
       CallAbout callTo,
       PatientMessage told,
+      PatientMessages.NotTold notTold,
       Integer version) {
 
     /** Never a name, because this can get into a log. */
@@ -678,6 +682,7 @@ public class RequestResource {
           entry.blocked(),
           entry.callTo(),
           entry.told(),
+          entry.notTold(),
           entry.version());
     }
   }
@@ -690,13 +695,22 @@ public class RequestResource {
    * @param canWithdraw false when it can only be closed
    * @param telling what the Old Practice will hear: nothing, an email, or only what somebody says
    *     on the phone. It goes back with the button
+   * @param onWithdrawal what the patient, or whoever signed, hears when it is withdrawn now. Left
+   *     out when it can only be closed. Neither of the two goes back with the button
+   * @param onClosing the same when it is closed
    * @param reopening whether it can be opened again when somebody closes it now
    */
   @Schema(
       name = "RequestStop",
       requiredProperties = {"others", "keptDays", "canWithdraw", "telling", "reopening"})
   public record StopAnswer(
-      int others, int keptDays, boolean canWithdraw, Telling telling, ReopeningAnswer reopening) {
+      int others,
+      int keptDays,
+      boolean canWithdraw,
+      Telling telling,
+      PersonToldAnswer onWithdrawal,
+      PersonToldAnswer onClosing,
+      ReopeningAnswer reopening) {
 
     static StopAnswer of(OpenedRequest.Stop stop) {
       return stop == null
@@ -706,7 +720,26 @@ public class RequestResource {
               stop.keptDays(),
               stop.canWithdraw(),
               stop.telling(),
+              PersonToldAnswer.of(stop.onWithdrawal()),
+              PersonToldAnswer.of(stop.onClosing()),
               ReopeningAnswer.of(stop.reopening()));
+    }
+  }
+
+  /**
+   * How a person hears of what somebody is about to do.
+   *
+   * @param telling by an email, or in a call that somebody of the practice makes
+   * @param reader the patient, or whoever signed or was going to
+   */
+  @Schema(
+      name = "PersonTold",
+      requiredProperties = {"telling", "reader"})
+  public record PersonToldAnswer(
+      PatientMessages.PersonTelling telling, PatientMessages.Reader reader) {
+
+    static PersonToldAnswer of(PatientMessages.Told told) {
+      return told == null ? null : new PersonToldAnswer(told.telling(), told.reader());
     }
   }
 
@@ -1303,6 +1336,8 @@ public class RequestResource {
    * @param closedNote their own words, only for "OTHER"
    * @param reopening left out unless it is closed
    * @param stop left out when it can't be withdrawn or closed
+   * @param arrival what the patient, or whoever signed, hears when somebody confirms the received
+   *     files. Left out when nobody can now
    * @param told what the Old Practice learned about the end. Left out unless Staff withdrew or
    *     closed it after it was sent
    * @param filesDeleted whether it was withdrawn or closed while files that had arrived weren't
@@ -1400,6 +1435,7 @@ public class RequestResource {
       String closedNote,
       ReopeningAnswer reopening,
       StopAnswer stop,
+      PersonToldAnswer arrival,
       Told told,
       boolean filesDeleted,
       List<SentOtherAnswer> sentOthers,
@@ -1463,6 +1499,7 @@ public class RequestResource {
           closing == null ? null : closing.note(),
           ReopeningAnswer.of(opened.reopening()),
           StopAnswer.of(opened.stop()),
+          PersonToldAnswer.of(opened.arrival()),
           opened.told(),
           opened.wasBeingChecked(),
           opened.sentOthers().stream()
@@ -1559,6 +1596,7 @@ public class RequestResource {
                   waiting.needs().until(about),
                   isToPatient ? waiting.callName() : null,
                   isToPatient && waiting.isSigner() ? true : null,
+                  isToPatient && waiting.isStillToSign() ? true : null,
                   isToPatient ? waiting.phone() : phone,
                   waiting.needs().all().stream()
                       .filter(need -> isToPatient && need.call() != null)
@@ -1582,6 +1620,8 @@ public class RequestResource {
    * @param name of the Patient, or of whoever signed. Left out for the Old Practice, and when
    *     nobody knows who signed
    * @param signer whether it is whoever signed for the Patient. Left out otherwise
+   * @param stillToSign whether somebody else was going to sign and nobody has, so the call is for
+   *     that person, whose name nobody knows. Left out otherwise
    * @param phone left out when none is known
    * @param ids of the calls to the Patient, which go back with "Done". Empty for the Old Practice
    */
@@ -1594,6 +1634,7 @@ public class RequestResource {
       LocalDate putOffUntil,
       String name,
       Boolean signer,
+      Boolean stillToSign,
       String phone,
       List<UUID> ids) {
 

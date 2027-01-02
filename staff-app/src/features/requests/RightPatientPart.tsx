@@ -10,6 +10,7 @@ import { isolated } from '../../shared/isolated';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
+import { PersonTold } from './PersonTold';
 import type { Reload } from './WhoSigned';
 
 interface RightPatientPartProps {
@@ -134,6 +135,7 @@ export function RightPatientPart(props: RightPatientPartProps) {
     return (
       <Question
         {...{ asked, patient, problem }}
+        arrival={request.arrival}
         busy={isBusy}
         onYes={() => void confirm(asked)}
         onNo={() => {
@@ -184,6 +186,7 @@ export function RightPatientPart(props: RightPatientPartProps) {
 
 interface QuestionProps {
   asked: Asked;
+  arrival: OpenedRequest['arrival'];
   patient: string;
   problem: string | undefined;
   busy: boolean;
@@ -192,7 +195,7 @@ interface QuestionProps {
 }
 
 /** What somebody says with it, and that it can't be undone. */
-function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps) {
+function Question({ asked, arrival, patient, problem, busy, onYes, onNo }: QuestionProps) {
   const { t } = useTranslation();
   const { count } = asked;
   const blocked = asked.blocked.length;
@@ -235,6 +238,7 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
       <p className="font-semibold">{t('right.deletes', { count })}</p>
       {blocked > 0 && <p>{t('right.deletesBlocked', { count: blocked })}</p>}
       <p>{t('right.stays')}</p>
+      <PersonTold told={arrival} about="ARRIVED" />
       <Problem takesFocus text={problem} />
       <MainButton label={t(busy ? 'right.busy' : 'right.now')} busy={busy} onClick={onYes} />
       <TextButton label={t('right.back')} busy={busy} onClick={onNo} />

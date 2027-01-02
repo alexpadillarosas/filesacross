@@ -83,6 +83,7 @@ public class RequestLifecycle {
   private final DraftEnd drafts;
   private final PaperScans scans;
   private final ReminderPlans plans;
+  private final PatientMessages messages;
 
   public RequestLifecycle(
       History history,
@@ -97,7 +98,9 @@ public class RequestLifecycle {
       OutsideLog log,
       DraftEnd drafts,
       PaperScans scans,
-      ReminderPlans plans) {
+      ReminderPlans plans,
+      PatientMessages messages) {
+    this.messages = messages;
     this.plans = plans;
     this.drafts = drafts;
     this.scans = scans;
@@ -228,7 +231,31 @@ public class RequestLifecycle {
   public void change(
       Connection connection, Actor actor, UUID request, Status to, ClosedReason reason)
       throws SQLException {
-    change(connection, actor, request, to, reason, null, null);
+    change(connection, actor, request, to, reason, null, null, ForPatient.NEWS);
+  }
+
+  /** Whether the Patient, or whoever signed, can hear of a change. */
+  private enum ForPatient {
+    /** {@link PatientMessages} decides. */
+    NEWS,
+    /** Somebody only changed the form, and the Patient sees that when signing it. */
+    EDIT
+  }
+
+  /**
+   * Staff take an Old Practice off a form that nobody has signed. The Request closes as above, but
+   * that is no news about it, so nobody is told, neither by email nor in a call.
+   */
+  void takeOffForm(Connection connection, Actor actor, UUID request) throws SQLException {
+    change(
+        connection,
+        actor,
+        request,
+        Status.CLOSED,
+        ClosedReason.CLOSED_BY_STAFF,
+        null,
+        null,
+        ForPatient.EDIT);
   }
 
   /**
@@ -238,7 +265,15 @@ public class RequestLifecycle {
    */
   void close(Connection connection, Actor actor, UUID request, StaffClosing why)
       throws SQLException {
-    change(connection, actor, request, Status.CLOSED, ClosedReason.CLOSED_BY_STAFF, why, null);
+    change(
+        connection,
+        actor,
+        request,
+        Status.CLOSED,
+        ClosedReason.CLOSED_BY_STAFF,
+        why,
+        null,
+        ForPatient.NEWS);
     if (why.choice() == CloseChoice.NOT_BELIEVED) {
       var pack = RequestRows.packOf(connection, request).orElseThrow();
       // An older page doesn't say it, so nobody can record a check there.
@@ -259,7 +294,7 @@ public class RequestLifecycle {
    * and nobody passes it on here.
    */
   void answer(Connection connection, UUID request, AnswerKind kind) throws SQLException {
-    change(connection, Actor.VISITOR, request, kind.status(), null, null, kind);
+    change(connection, Actor.VISITOR, request, kind.status(), null, null, kind, ForPatient.NEWS);
   }
 
   /**
@@ -273,7 +308,8 @@ public class RequestLifecycle {
       Status to,
       ClosedReason reason,
       StaffClosing why,
-      AnswerKind answer)
+      AnswerKind answer,
+      ForPatient forPatient)
       throws SQLException {
     var pack =
         RequestRows.packOf(connection, request)
@@ -455,6 +491,11 @@ public class RequestLifecycle {
     }
     if (isToldByEmail) {
       notices.add(connection, request);
+    }
+    // The only place. Before the log outside, because its lock comes last.
+    switch (forPatient) {
+      case NEWS -> messages.add(connection, request, to, reason);
+      case EDIT -> messages.dropWaiting(connection, request);
     }
     if (isReopened) {
       // Otherwise a restored database closes it again, or deletes it when nobody had signed.

@@ -72,6 +72,7 @@ public class Requests {
   private final Transactions transactions;
   private final RequestAnswers answers;
   private final EndNotices notices;
+  private final PatientMessages messages;
   private final ReminderPlans reminders;
   private final LinkExtensions extensions;
   private final UploadSwitch uploads;
@@ -84,6 +85,7 @@ public class Requests {
       Transactions transactions,
       RequestAnswers answers,
       EndNotices notices,
+      PatientMessages messages,
       ReminderPlans reminders,
       LinkExtensions extensions,
       UploadSwitch uploads,
@@ -92,6 +94,7 @@ public class Requests {
       Clock clock) {
     this.places = places;
     this.notices = notices;
+    this.messages = messages;
     this.reminders = reminders;
     this.extensions = extensions;
     this.uploads = uploads;
@@ -250,6 +253,11 @@ public class Requests {
                   .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), zone))
                   .orElse(null),
               stop(connection, pack, one, viewer),
+              one.status() == Status.RECEIVED
+                  ? messages
+                      .tellingsOf(connection, request, List.of(PatientMessage.ARRIVED))
+                      .get(PatientMessage.ARRIVED)
+                  : null,
               isStopped(one) ? notices.toldOf(connection, request) : null,
               isStopped(one)
                   && History.statusBefore(connection, request)
@@ -314,6 +322,7 @@ public class Requests {
         versions,
         contact == null || contact.contact() == null ? null : contact.contact().name(),
         contact != null && contact.isSigner(),
+        contact != null && contact.isStillToSign(),
         contact == null || contact.contact() == null ? null : contact.contact().phone(),
         CallsAgain.first(viewer.today()),
         CallsAgain.last(connection, viewer.today()),
@@ -561,11 +570,17 @@ public class Requests {
     if (!RequestStops.canBeStopped(one.status(), ClosedReason.CLOSED_BY_STAFF)) {
       return null;
     }
+    var canWithdraw = RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN);
+    var tellings =
+        messages.tellingsOf(
+            connection, one.id(), List.of(PatientMessage.WITHDRAWN, PatientMessage.PROBLEM));
     return new OpenedRequest.Stop(
         pack.stillAsked().size() - 1,
         SettingValues.period(connection, Setting.UNSIGNED_REQUEST_KEPT).getDays(),
-        RequestStops.canBeStopped(one.status(), ClosedReason.WITHDRAWN),
+        canWithdraw,
         notices.tellingOf(connection, one.id()),
+        canWithdraw ? tellings.get(PatientMessage.WITHDRAWN) : null,
+        tellings.get(PatientMessage.PROBLEM),
         Reopening.afterClosing(connection, one.id(), viewer.now())
             .map(rule -> OpenedRequest.Reopen.of(rule, pack, one.id(), viewer.zone()))
             .orElse(null));

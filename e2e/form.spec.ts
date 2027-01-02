@@ -1872,6 +1872,8 @@ for (const mode of MODES) {
     const which = /^.+, .+, [2-9A-Z]{3}-[2-9A-Z]{3}$/;
     const noUndo =
       "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.";
+    /** No email address is stored for this patient. */
+    const phone = '"Needs you" asks somebody at your practice to phone the patient.';
     const signed = [
       'This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.',
       'The same signature is for 1 other Request too. That one goes on unchanged.',
@@ -1905,6 +1907,7 @@ for (const mode of MODES) {
         which,
         "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
         noUndo,
+        phone,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);
@@ -1914,6 +1917,7 @@ for (const mode of MODES) {
         which,
         'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
         /^You can open it again before \d+ \w+ \d{4}, without a new signature\.$/,
+        phone,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);

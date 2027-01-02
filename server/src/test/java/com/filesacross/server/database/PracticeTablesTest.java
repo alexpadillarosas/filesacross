@@ -527,7 +527,8 @@ class PracticeTablesTest {
           'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
           'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
           'DELETION_WARNING_NOT_DELIVERED',
-          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD', 'MORE_FILES_ASKED']) type\
+          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD', 'MORE_FILES_ASKED',
+          'PERSON_EMAILED', 'PERSON_NOT_EMAILED']) type\
         """
             .formatted(own));
     helper.asAdministrator(

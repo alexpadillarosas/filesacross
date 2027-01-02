@@ -379,7 +379,7 @@ class LinkDeadlinesTest {
     assertThat(all.statusOf(which)).isEqualTo(status.name());
 
     helper.asAdministrator("TRUNCATE core.history, core.outside_entry");
-    assertThat(runAt(all.endOf(which))).isEmpty();
+    assertOnlyThePatientHears(which, runAt(all.endOf(which)));
     assertThat(all.statusOf(which)).isEqualTo(EXPIRED);
     assertThat(
             helper.asAdministrator(
@@ -387,7 +387,8 @@ class LinkDeadlinesTest {
                     + " subject_id = '%s'".formatted(which.request())))
         .containsExactly(
             "REQUEST_STATUS_CHANGED JOB {\"REASON\": \"EXPIRED\", \"STATUS\": {\"NEW\":"
-                + " \"CLOSED\", \"OLD\": \"%s\"}}".formatted(status));
+                + " \"CLOSED\", \"OLD\": \"%s\"}}".formatted(status),
+            "PERSON_EMAILED JOB {\"CHOICE\": \"PROBLEM\", \"SIGNER\": \"PATIENT\"}");
     // Nothing of the link works, and the copy outside the database knows it.
     assertThat(
             helper.asAdministrator(
@@ -427,7 +428,23 @@ class LinkDeadlinesTest {
     all.at("2026-12-29T11:10");
     onlyThisJob();
     assertThat(all.statusOf(which)).isEqualTo(EXPIRED);
-    assertThat(alive()).containsExactly("0", "0", "0", "0");
+    // The only email that waits says to the Patient that there is a problem.
+    assertThat(waiting()).containsExactly("PERSON_PROBLEM WAITING");
+    assertThat(alive()).containsExactly("0", "0", "0", "1");
+  }
+
+  /** Not the Old Practice, and not the practice, which can see it. */
+  private void assertOnlyThePatientHears(Sent which, List<Email> emails) {
+    assertThat(emails)
+        .singleElement()
+        .satisfies(email -> {
+          assertThat(email.to())
+              .isEqualTo(
+                  all.ask(
+                      "SELECT patient_email FROM transfers.signing_pack WHERE id = '%s'"
+                          .formatted(which.practice().signingPack())));
+          assertThat(email.text()).contains("There is a problem with one of your requests.");
+        });
   }
 
   /** Links, visits, codes and emails that wait. */
@@ -462,7 +479,7 @@ class LinkDeadlinesTest {
     assertThat(which.link().post("/code", null).asString()).doesNotContain("WORKS");
     assertThat(all.statusOf(which)).isEqualTo("OPENED");
 
-    assertThat(runAt(end.plus(Duration.ofDays(5)))).isEmpty();
+    assertOnlyThePatientHears(which, runAt(end.plus(Duration.ofDays(5))));
     assertThat(all.statusOf(which)).isEqualTo(EXPIRED);
     assertThat(warnings(which)).isEmpty();
     assertThat(which.link().reopen().asString()).isEqualTo(before.asString());

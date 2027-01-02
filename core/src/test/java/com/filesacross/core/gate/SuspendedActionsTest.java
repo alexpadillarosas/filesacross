@@ -133,7 +133,8 @@ class SuspendedActionsTest {
           CHOOSE_CALL_AGAIN,
           END_CALL_TO_PERSON,
           PRINT_FORM,
-          ATTACH_PAPER_FORM ->
+          ATTACH_PAPER_FORM,
+          EMAIL_PRIVATE_PERSON ->
           Stopped.BY_SUSPENSION;
       case SEE_SYSTEM_STATUS,
           SET_UP_OWN_ACCOUNT,

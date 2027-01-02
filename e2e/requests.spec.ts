@@ -621,7 +621,11 @@ for (const mode of MODES) {
     });
 
     await test.step('Staff see that it came back, and must phone', async () => {
-      inDatabase(`UPDATE core.email SET report = 'RETURNED' WHERE about_id = '${request ?? ''}'`);
+      // The Patient got an email about the same Request.
+      inDatabase(
+        "UPDATE core.email SET report = 'RETURNED' WHERE template = 'REQUEST'" +
+          ` AND about_id = '${request ?? ''}'`,
+      );
       await page.reload();
       await expect(page.getByText(/^The email came back\. No practice can send/)).toBeVisible();
       await expectScreen(page, 'Request', mode);

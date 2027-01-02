@@ -1095,6 +1095,7 @@
       "UPLOAD_LINK_WARNING": "Warning before the link for an Old Practice ends",
       "NOT_OPENED_CALL": "Weekdays until you phone about a Request that wasn't opened",
       "LATEST_CALL_AGAIN": "How far ahead a call can be put off",
+      "PROBLEM_MESSAGES_PER_DAY": "How often somebody hears of a problem with one Request within 24 hours",
       "REQUEST_WARNING": "Warning before a signed Request closes",
       "UNSIGNED_REQUEST_KEPT": "How long an unsigned Request stays after it closes",
       "PASSKEY_CHALLENGE": "Time to use a passkey",
@@ -1210,6 +1211,7 @@
       "UPLOAD_LINK_WARNING": "An email goes to the Reply Inbox of the practice so long before the end, and the list shows the day from then on. It is the address that FilesAcross checked last, also when the practice has a newer one. When this is longer than half of the time of a link, the email goes halfway.",
       "NOT_OPENED_CALL": "When an Old Practice hasn't opened a Request for so many full weekdays after it was sent, \"Needs you\" says to phone. Public holidays count as weekdays. Nothing is said while the reminders are paused.",
       "LATEST_CALL_AGAIN": "With \"Call again on\", somebody can take a call off \"Needs you\" until a day, for everybody at the practice. This is the latest day that they can choose.",
+      "PROBLEM_MESSAGES_PER_DAY": "When a Request is refused, runs out or is closed, the patient, or whoever signed, is asked to phone the practice, by email or in a call. This is how often at most for one Request within 24 hours. One more is dropped.",
       "UPLOAD_LINK": "It starts when the email with the link leaves. Until then, the Old Practice can upload the record. FilesAcross can set a shorter limit for all practices. A new link then works only until that limit.",
       "REQUEST_WARNING": "An email goes to the Reply Inbox of the practice so long before the end. It is the one that FilesAcross checked last, also when the practice has a newer one.",
       "UNSIGNED_REQUEST_KEPT": "Then it is deleted, with everything that was filled in.",
@@ -1327,7 +1329,11 @@
       "REQUEST_REMINDER": "Reminder of a Request, for the Old Practice",
       "FORM_TO_SIGN": "A form to sign at home",
       "PAGE_CODE": "Code for a form on the public page",
-      "PAGE_FORM_SIGNED": "A form was signed on the public page"
+      "PAGE_FORM_SIGNED": "A form was signed on the public page",
+      "PERSON_SENT": "A Request was sent, for the patient or whoever signed",
+      "PERSON_ARRIVED": "The records arrived, for the patient or whoever signed",
+      "PERSON_PROBLEM": "There is a problem with a Request, for the patient or whoever signed",
+      "PERSON_WITHDRAWN": "A Request was withdrawn, for the patient or whoever signed"
     },
     "audience": {
       "PEOPLE_OF_A_PRACTICE": "People of a practice, or whoever is invited",
@@ -1336,7 +1342,8 @@
       "REPLY_INBOX": "The Reply Inbox of a practice that was checked last",
       "OUTSIDER": "An Old Practice",
       "SIGNER": "Whoever signs a form at home",
-      "PAGE_VISITOR": "Whoever fills in the form on the public page of a practice"
+      "PAGE_VISITOR": "Whoever fills in the form on the public page of a practice",
+      "PRIVATE_PERSON": "The patient, or whoever signed for them"
     },
     "subject": "Subject",
     "body": "Text",
@@ -1368,7 +1375,8 @@
       "CODE": "The code. It stands once in the text",
       "USB": "\"Please don't post a USB stick. For security reasons we can't use them.\" when the practice has that setting on, otherwise nothing",
       "SO_FAR": "How it stands: the first email or one about more files, and whether the Request has been opened. It stands once in the text",
-      "FORM_LINK": "The link to the form. It stands once in the text, on a line of its own"
+      "FORM_LINK": "The link to the form. It stands once in the text, on a line of its own",
+      "WHICH": "\"your request\", or \"one of your requests\" when the same form is for several. It stands once in the text"
     },
     "sentences": "Sentences that must stay",
     "sentencesHelp": "They keep the readers safe, so each one must stay in the text word for word.",
@@ -2353,6 +2361,24 @@
     },
     "helpRefused": "If this Request isn't wanted any more, you can end it. The link of the Old Practice has stopped already."
   },
+  "personTold": {
+    "reader": {
+      "PATIENT": "the patient",
+      "SIGNER": "the person who signed",
+      "EXPECTED_SIGNER": "the person who was going to sign"
+    },
+    "email": {
+      "ARRIVED": "We email {{reader}} that the records have arrived.",
+      "PROBLEM": "We email {{reader}} that there is a problem and that they should phone you. The email gives no reason.",
+      "WITHDRAWN": "We email {{reader}} that the request was withdrawn."
+    },
+    "CALL": "\"Needs you\" asks somebody at your practice to phone {{reader}}.",
+    "before": {
+      "ARRIVED": "For {{reader}}, this is no news: they were told already that the records have arrived, or the email is on its way. Nobody tells them again.",
+      "PROBLEM": "For {{reader}}, this is no news: in the last 24 hours they were asked already to phone you, or the email is on its way. Nobody asks them again now."
+    },
+    "NOBODY": "FilesAcross doesn't tell {{reader}}."
+  },
   "files": {
     "title": "Files of the Old Practice",
     "perhapsWrong": {
@@ -2620,7 +2646,9 @@
       "FORM_PRINTED": "The form was opened to print it.",
       "PAPER_FORM_ATTACHED": "A scan of the form on paper was attached.",
       "PAPER_FORM_OPENED": "The scan of the form on paper was opened.",
-      "PAPER_FORM_CONFIRMED": "The scan was confirmed as the signed form."
+      "PAPER_FORM_CONFIRMED": "The scan was confirmed as the signed form.",
+      "PERSON_EMAILED": "We're emailing the patient, or whoever signed, about this Request.",
+      "PERSON_NOT_EMAILED": "An email to the patient, or to whoever signed, didn't tell them the news."
     },
     "putOff": {
       "OLD_PRACTICE": {
@@ -2637,6 +2665,42 @@
       "ARRIVED": "Somebody phoned the patient, or whoever signed, and told them that the records have arrived.",
       "PROBLEM": "Somebody phoned the patient, or whoever signed, and told them about a problem with the Request.",
       "WITHDRAWN": "Somebody phoned the patient, or whoever signed, and told them that the Request was withdrawn."
+    },
+    "emailed": {
+      "reader": {
+        "PATIENT": "the patient",
+        "SOMEONE_ELSE": "the person who signed"
+      },
+      "SENT": "We're emailing {{reader}}: the Request was sent.",
+      "ARRIVED": "We're emailing {{reader}}: the records have arrived.",
+      "PROBLEM": "We're emailing {{reader}}: there is a problem.",
+      "WITHDRAWN": "We're emailing {{reader}}: the Request was withdrawn."
+    },
+    "notEmailed": {
+      "OVERTAKEN": {
+        "SENT": "The email to {{reader}} (the Request was sent) wasn't needed any more.",
+        "ARRIVED": "The email to {{reader}} (the records have arrived) wasn't needed any more.",
+        "PROBLEM": "The email to {{reader}} (there is a problem) wasn't needed any more.",
+        "WITHDRAWN": "The email to {{reader}} (the Request was withdrawn) wasn't needed any more."
+      },
+      "NOT_DELIVERED": {
+        "SENT": "The email to {{reader}} (the Request was sent) never left.",
+        "ARRIVED": "The email to {{reader}} (the records have arrived) never left.",
+        "PROBLEM": "The email to {{reader}} (there is a problem) never left.",
+        "WITHDRAWN": "The email to {{reader}} (the Request was withdrawn) never left."
+      },
+      "CAME_BACK": {
+        "SENT": "The email to {{reader}} (the Request was sent) didn't arrive.",
+        "ARRIVED": "The email to {{reader}} (the records have arrived) didn't arrive.",
+        "PROBLEM": "The email to {{reader}} (there is a problem) didn't arrive.",
+        "WITHDRAWN": "The email to {{reader}} (the Request was withdrawn) didn't arrive."
+      },
+      "MARKED_AS_SPAM": {
+        "SENT": "The email to {{reader}} (the Request was sent) was marked as spam. We don't email this address for your practice any more.",
+        "ARRIVED": "The email to {{reader}} (the records have arrived) was marked as spam. We don't email this address for your practice any more.",
+        "PROBLEM": "The email to {{reader}} (there is a problem) was marked as spam. We don't email this address for your practice any more.",
+        "WITHDRAWN": "The email to {{reader}} (the Request was withdrawn) was marked as spam. We don't email this address for your practice any more."
+      }
     },
     "fileDownloaded": "File {{number}} was downloaded.",
     "laterFileDownloaded": "File {{number}} of round {{round}} was downloaded.",
@@ -3505,9 +3569,14 @@
     "phone": "Phone {{name}}",
     "phonePatient": "Phone the patient",
     "phoneSigner": "Phone the person who signed",
+    "phoneExpected": "Phone the person who was going to sign",
     "phoneAt": "{{name}}: {{phone}}",
     "signedFor": "{{name}} signed for {{patient}}.",
+    "expectedSigner": "Nobody has signed, and we don't know the other person's number. This is the number of {{patient}}. Ask for the person who was going to sign.",
+    "expectedNoNumber": "Nobody has signed. Look in your own file, and ask for the person who was going to sign.",
+    "expectedHidden": "Nobody has signed, and we don't know the other person's number. We have only the patient's. Ask for the person who was going to sign.",
     "noNumber": "No phone number here. Look in your own file.",
+    "unknownSigner": "We don't know who signed. Look in your own file.",
     "step": {
       "CORRECT_FORM": "Correct the form",
       "SEND_FORM_AGAIN": "Send the form again",
@@ -3597,7 +3666,31 @@
       "NOT_COLLECTED": "The files that you sent for our request {{reference}} were deleted before we had confirmed them. Could you send them again?",
       "NOT_OPENED": "We emailed you a records request, reference {{reference}}. Can you see it? I can stay on the line while you open it."
     },
+    "sayMore": "\"{{words}}\"",
     "sayPatient": "\"Hi, it's [your name] from {{practice}}. I have some news for you. Is this a good time to talk?\"",
+    "beforeTelling": "First ask who is speaking, and say nothing about a request before you know. On voicemail, leave only your name, your practice and your number. Don't say which practice you asked.",
+    "statusForYou": "Only for you: the status of this Request is \"{{status}}\".",
+    "tell": {
+      "SENT": {
+        "PATIENT": "We've asked your old practice for your records. It may contact you about a fee. You pay that directly to it.",
+        "SIGNER": "We've asked the old practice for the records that you signed for. It may contact you about a fee. You pay that directly to it."
+      },
+      "ARRIVED": {
+        "PATIENT": "Your records have arrived. You don't need to do anything.",
+        "SIGNER": "The records that you signed for have arrived. You don't need to do anything.",
+        "EXPECTED_SIGNER": "The records that you were going to sign for have arrived. You don't need to do anything."
+      },
+      "PROBLEM": {
+        "PATIENT": "There is a problem with your request for records. Do you have a moment?",
+        "SIGNER": "There is a problem with the request for records that you signed for. Do you have a moment?",
+        "EXPECTED_SIGNER": "There is a problem with the request for records that you were going to sign for. Do you have a moment?"
+      },
+      "WITHDRAWN": {
+        "PATIENT": "Your request for records was withdrawn, as you asked. If you didn't ask for that, please tell me.",
+        "SIGNER": "The request for records that you signed for was withdrawn, as you asked. If you didn't ask for that, please tell me.",
+        "EXPECTED_SIGNER": "The request for records that you were going to sign for was withdrawn, as you asked. If you didn't ask for that, please tell me."
+      }
+    },
     "todoTitle": "What to do",
     "nothingHere": "Nothing about this Request needs you right now.",
     "told": "Done, I told them",

@@ -80,7 +80,8 @@ public enum SettingGroup {
           UPLOAD_LINK_EXTENSION,
           UPLOAD_LINK_WARNING,
           NOT_OPENED_CALL,
-          LATEST_CALL_AGAIN ->
+          LATEST_CALL_AGAIN,
+          PROBLEM_MESSAGES_PER_DAY ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,

@@ -138,7 +138,8 @@ public enum Running {
           UNCONFIRMED_WARNING,
           UNCONFIRMED_LAST_WARNING,
           NOT_OPENED_CALL,
-          LATEST_CALL_AGAIN ->
+          LATEST_CALL_AGAIN,
+          PROBLEM_MESSAGES_PER_DAY ->
           NOTHING;
     };
   }

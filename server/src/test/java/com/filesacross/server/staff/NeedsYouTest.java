@@ -37,6 +37,7 @@ import com.filesacross.transfers.requests.NeedsYou;
 import com.filesacross.transfers.requests.OpenResult;
 import com.filesacross.transfers.requests.OpenedRequest;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
@@ -97,6 +98,7 @@ class NeedsYouTest {
   @Inject LinkKeys keys;
   @Inject RequestAnswers answers;
   @Inject EndNotices notices;
+  @Inject PatientMessages messages;
   @Inject ReminderPlans reminders;
   @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
@@ -578,7 +580,8 @@ class NeedsYouTest {
   void whatMovesInBetweenIsThereOnce(String what) {
     ways.begin();
     var which = all.opened();
-    ways.tell(which, PatientMessage.PROBLEM);
+    // It is true whatever becomes of the Request.
+    ways.tell(which, PatientMessage.ARRIVED);
     var close =
         "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '%s'";
     var open =
@@ -656,6 +659,7 @@ class NeedsYouTest {
                           new Transactions(database),
                           answers,
                           notices,
+                          messages,
                           reminders,
                           extensions,
                           uploads,
@@ -1191,7 +1195,7 @@ class NeedsYouTest {
     change(
         """
         INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
-          SELECT gen_random_uuid(), practice_id, id, 'PROBLEM', '2026-12-23T01:00:00Z'
+          SELECT gen_random_uuid(), practice_id, id, 'ARRIVED', '2026-12-23T01:00:00Z'
           FROM transfers.request WHERE practice_id = '%1$s' AND id = pack_id;
         INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
             signer_name, signer_phone, authority, confirmed_by, confirmed_at)

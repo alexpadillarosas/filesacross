@@ -157,6 +157,7 @@ final class PracticeTables {
    *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
    *       RECORD_ARRIVED, DELIVERY_RECEIPT, DELIVERY_RECEIPT_COPY, FILES_DELETED_SOON: about the
    *       Records that somebody sent for a Request
+   *   <li>PERSON_SENT, PERSON_ARRIVED, PERSON_PROBLEM, PERSON_WITHDRAWN: to a Patient or Signer
    *   <li>PAGE_CODE, PAGE_FORM_SIGNED: to somebody who fills in the form on the public page
    * </ul>
    */
@@ -195,7 +196,11 @@ final class PracticeTables {
           "PAGE_FORM_SIGNED",
           "DELIVERY_RECEIPT",
           "DELIVERY_RECEIPT_COPY",
-          "FILES_DELETED_SOON");
+          "FILES_DELETED_SOON",
+          "PERSON_SENT",
+          "PERSON_ARRIVED",
+          "PERSON_PROBLEM",
+          "PERSON_WITHDRAWN");
 
   /**
    * Those that stay closed then. Each needs a reason:
