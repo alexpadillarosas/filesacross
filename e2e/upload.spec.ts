@@ -600,8 +600,8 @@ for (const mode of MODES) {
   });
 }
 
-/** So long are the names of some programs. None holds more. */
-const long = (name: string) => `${name}-${'x'.repeat(250 - name.length)}`;
+/** With an ending of four characters, no name that is taken is longer. */
+const long = (name: string) => `${name}-${'x'.repeat(195 - name.length)}`;
 
 for (const mode of MODES) {
   test(`missing files are added some days later with the keyboard in ${mode}`, async ({ browser }, {

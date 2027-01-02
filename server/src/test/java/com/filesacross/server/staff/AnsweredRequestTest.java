@@ -306,6 +306,17 @@ class AnsweredRequestTest {
         assertRefused(resume(newest()), 409, "request-ended");
         return;
       }
+      // Only once the practice has the record, so there is nothing to resume either.
+      case ADDING -> {
+        helper.asAdministrator(
+            """
+            SET LOCAL session_replication_role = replica;
+            UPDATE transfers.request SET status = 'RECEIVED'\
+            """);
+        assertThat(page().getString("resume")).isNull();
+        assertRefused(resume(newest()), 409, "request-changed");
+        return;
+      }
     }
     // The page says of each what the Old Practice can do with it.
     assertThat(page().getString("resume.link")).isEqualTo(state.name());

@@ -110,8 +110,7 @@ CREATE OR REPLACE FUNCTION transfers.find_requests_to_tidy(at_moment timestamptz
               UNION ALL SELECT entry_id, false FROM transfers.past_hold) each_one GROUP BY entry_id) c
           JOIN transfers.directory_address a ON a.entry_id = c.entry_id
           JOIN transfers.request r ON r.entry_id = c.entry_id
-        WHERE (r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
-            OR r.status = 'RECEIVED' AND transfers.is_for_missing_files(r.id))
+        WHERE (r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED'))
           AND CASE WHEN r.sent_mark IS DISTINCT FROM a.mark
               AND NOT transfers.is_confirmed_again(r.sent_mark, a.mark)
             THEN r.address_noted IS DISTINCT FROM 'REPLACED'

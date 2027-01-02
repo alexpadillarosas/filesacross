@@ -86,8 +86,8 @@ export function AddingPage({ practice, view, store, uploads }: AddingPageProps) 
   // The server leaves out what the practice doesn't know of the patient. Nothing is asked then.
   const patient = {
     name: adding.patientName ?? t('upload.adding.somebody'),
-    dateOfBirth: adding.patientBirthDate,
-    previousName: adding.previousName,
+    dateOfBirth: adding.patientBirthDate ?? undefined,
+    previousName: adding.previousName ?? undefined,
   };
   const count = missing.length;
   const isTimeOver = typeof known !== 'string' && known.timeOver;

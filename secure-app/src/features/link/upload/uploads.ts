@@ -922,7 +922,7 @@ export function createUploads(link: string, hooks: Hooks, hasArrived = false) {
     (typeof view.known !== 'string' &&
       Boolean(view.known.sent) &&
       // Once the practice has it, the link goes on when a file is missing. Only the list says so.
-      (view.known.adding !== undefined ||
+      (Boolean(view.known.adding) ||
         view.files.some(({ state }) => state === 'question') ||
         view.refused.length > 0));
 
@@ -1095,7 +1095,7 @@ export function createUploads(link: string, hooks: Hooks, hasArrived = false) {
    * at the same time, so the newest of them says it.
    */
   const isArrival = ({ adding }: UploadedFiles) =>
-    adding !== undefined &&
+    Boolean(adding) &&
     typeof view.known !== 'string' &&
     newestIn(adding) > newestIn(view.known.adding);
 
@@ -1542,7 +1542,7 @@ export function createUploads(link: string, hooks: Hooks, hasArrived = false) {
       }
     }
     const { files, refused, known, kind } = view;
-    const isAdding = typeof known !== 'string' && known.adding !== undefined;
+    const isAdding = typeof known !== 'string' && Boolean(known.adding);
     const name = view.name.trim();
     const problems: SendProblem[] = [
       ...(files.length === 0
