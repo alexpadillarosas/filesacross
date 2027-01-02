@@ -192,7 +192,7 @@ describe('the Map', () => {
       one({ id: '1', patient: 'Ana', status: 'READY_TO_SEND', aboutToLeave: true }),
       one({ id: '2', patient: 'Ben', status: 'CANNOT_UPLOAD', locked: true, onHold: true }),
       one({ id: '3', patient: 'Cem', status: 'BEING_CHECKED' }),
-      one({ id: '4', patient: 'Dan', status: 'RECEIVED' }),
+      one({ id: '4', patient: 'Dan', status: 'RECEIVED', needsAction: true }),
     );
     await open('/');
     fireEvent.click(screen.getByRole('link', { name: 'Map' }));
@@ -207,7 +207,7 @@ describe('the Map', () => {
     expect(islands[1]).toContain('Harbour Medical');
     expect(boats()).toEqual([
       'Ana, Harbour Medical, Ready to send, About to be sent',
-      'Dan, Harbour Medical, Received',
+      'Dan, Harbour Medical, Received, Needs you',
       "Ben, Harbour Medical, Can't upload, The link is locked, On hold",
       'Cem, Harbour Medical, Being checked',
     ]);

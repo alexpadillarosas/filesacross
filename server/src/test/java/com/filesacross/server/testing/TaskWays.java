@@ -3,6 +3,8 @@ package com.filesacross.server.testing;
 import static com.filesacross.server.testing.EmailedForm.give;
 import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
+import static com.filesacross.server.testing.Sites.VISITOR_HOST;
+import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.access.UploadLinks;
@@ -18,7 +20,6 @@ import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.gate.Gate;
-import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.RemindedRequests.Sent;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
@@ -36,7 +37,6 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -374,31 +374,33 @@ public class TaskWays {
                     .formatted(which.request()))));
   }
 
-  /** Twenty wrong codes, each from another browser. One must have been asked for. */
+  /** Twenty wrong codes, each from another visitor. One must have been asked for. */
   public void lock(Sent which) {
-    // All of them come from one network, which would be blocked before.
-    helper.asAdministrator(
-        "INSERT INTO core.setting VALUES ('link-code.wrong-tries-by-network', 50)"
-            + " ON CONFLICT DO NOTHING");
     which
         .link()
         .post("/code", Map.of("token", which.link().token(), "codesSent", codesSent(which)))
         .then()
         .statusCode(200);
+    var body = Map.<String, Object>of("token", which.link().token(), "code", "000000", "remember", false);
     for (var time = 0; time < 20; time++) {
-      var browser =
-          new Opened(
-              which.link().asked(),
-              which.request(),
-              which.link().token(),
-              which.link().link(),
-              new LinkedHashMap<>());
-      var body = Map.of("token", browser.token(), "code", "000000", "remember", false);
+      // Five from one network would only block that network.
+      var network = helper.otherAddress();
       // The first answer only gives it the cookie that tells it from others.
-      browser.cookies().putAll(browser.post("/enter", body).getCookies());
-      browser.post("/enter", body);
+      var cookies = enter(which, network, Map.of(), body).getCookies();
+      enter(which, network, cookies, body);
     }
     assertThat(all.page(which).getString("sent.lockedAt")).isNotNull();
+  }
+
+  private static Response enter(
+      Sent which, String network, Map<String, String> cookies, Map<String, Object> body) {
+    return Sites.on(VISITOR_HOST)
+        .header("Origin", VISITOR_ORIGIN)
+        .header("X-Forwarded-For", network)
+        .cookies(cookies)
+        .contentType("application/json")
+        .body(body)
+        .post("/api/visitor/links/" + which.link().link() + "/enter");
   }
 
   private int codesSent(Sent which) {

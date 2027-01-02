@@ -175,7 +175,11 @@ const WAYS: { [Endpoint in RequestEndpoint]: WayOf<Endpoint> } = {
     },
   },
   'POST requests/{request}/told': {
-    ...{ ...SHORT, in: 'tellSigner', press: () => press(words.needsYou.told) },
+    ...{ ...SHORT, in: 'tellSigner' },
+    press: async () => {
+      await press(words.needsYou.told);
+      await press(words.needsYou.toldYes);
+    },
   },
   'POST requests/{request}/withdraw': { ...SHORT, in: 'sent', press: () => end('withdraw') },
   'POST requests/{request}/close': { ...SHORT, in: 'toSign', press: () => end('close') },
@@ -537,12 +541,12 @@ describe('while names are hidden', () => {
     sent: [TO_FORM, ...ENDS],
     pausable: [TO_FORM, 'button Pause reminders', ...ENDS],
     paused: [TO_FORM, SHOW, 'button Change', 'button End the pause', ...ENDS],
-    locked: [TO_FORM, 'button Unlock the link', ...ENDS],
+    locked: [AGAIN, TO_FORM, 'button Unlock the link', ...ENDS],
     extendable: [TO_FORM, 'button Extend until 22 March 2027', ...ENDS],
     asksForHelp: [AGAIN, TO_FORM, SHOW, 'button Resume', ...ENDS],
     refused: [AGAIN, TO_FORM, SHOW, 'a Ask another Old Practice /prepare/pack/another', ...ENDS],
     tellSigner: [SHOW, 'button Done, I told them', AGAIN, TO_FORM, ...ENDS],
-    toSendAgain: [TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
+    toSendAgain: [AGAIN, TO_FORM, URGENT, 'button Send the Request again', ...ENDS],
     arriving: [TO_FORM, ...ENDS],
     arrived: [TO_FORM],
     notCollected: [TO_FORM, ...ENDS],

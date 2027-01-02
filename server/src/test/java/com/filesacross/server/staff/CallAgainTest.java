@@ -292,6 +292,7 @@ class CallAgainTest {
   void whatIsNoCallIsNeverPutOff() {
     var which = all.opened();
     clock.stopAt(moment("2027-02-16T12:00"));
+    all.openAgain(which);
     ways.answer(which, "NEEDS_HELP");
     assertThat(reasonsOf(which)).containsExactly("CANNOT_UPLOAD", "LINK_ENDS");
     putOff(which, "2027-02-20");

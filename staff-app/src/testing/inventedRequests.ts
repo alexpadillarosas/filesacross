@@ -154,8 +154,17 @@ export const SITUATIONS = {
       },
     },
   },
-  locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
-  extendable: { status: 'OPENED', patientCheck, sent, linkTime },
+  locked: {
+    ...{ status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+    waiting: toPhone('LOCKED'),
+  },
+  extendable: {
+    ...{ status: 'OPENED', patientCheck, sent, linkTime },
+    waiting: {
+      ...{ ...waiting, needsAction: true },
+      reasons: [{ reason: 'LINK_ENDS', day: '2026-12-27' }],
+    },
+  },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
     waiting: toPhone('CANNOT_UPLOAD'),
@@ -169,6 +178,7 @@ export const SITUATIONS = {
   toSendAgain: {
     ...{ status: 'SENT', patientCheck, sending },
     sent: { ...sent, addressNews: 'REPLACED' },
+    waiting: toPhone('ADDRESS_REPLACED'),
   },
   /** Somebody must phone whoever signed, and can't email them. */
   tellSigner: {

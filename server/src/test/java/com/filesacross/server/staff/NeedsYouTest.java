@@ -27,6 +27,7 @@ import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestClock;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.EndNotices;
@@ -130,7 +131,12 @@ class NeedsYouTest {
 
     var rows = seen.of(practice);
     assertThat(rows.getList("tasks.id")).containsExactly(waiting.task());
-    assertThat(rows.getList("tasks[0].reasons.reason")).containsExactly(reason.name());
+    // Files with a virus are never the only ones here, because then it is another reason.
+    assertThat(rows.getList("tasks[0].reasons.reason"))
+        .isEqualTo(
+            reason == TaskReason.FILE_BLOCKED
+                ? List.of("RECORD_ARRIVED", "FILE_BLOCKED")
+                : List.of(reason.name()));
     assertThat(rows.getString("tasks[0].step")).isEqualTo(reason.step().name());
     assertThat(rows.getBoolean("tasks[0].call")).isEqualTo(reason.call() != null);
     assertThat(rows.getString("tasks[0].reasons[0].about"))
@@ -478,8 +484,8 @@ class NeedsYouTest {
     var other = all.entry("NSW");
     practices.confirmAddress(all.two(), other, "desk@second.example");
     change(
-        "UPDATE transfers.directory_address SET problem = 'RETURNED', problem_at = '%s' WHERE entry_id = '%s'"
-            .formatted(clock.instant(), other));
+        "UPDATE transfers.directory_address SET problem = 'RETURNED' WHERE entry_id = '%s'"
+            .formatted(other));
     assertThat(seen.ids(all.one())).isEmpty();
   }
 
@@ -503,8 +509,10 @@ class NeedsYouTest {
     ways.begin();
     var which = all.opened();
     ways.tell(which, PatientMessage.PROBLEM);
-    var close = "UPDATE transfers.request SET status = 'CLOSED' WHERE id = '%s'";
-    var open = "UPDATE transfers.request SET status = 'OPENED' WHERE id = '%s'";
+    var close =
+        "UPDATE transfers.request SET status = 'CLOSED', closed_reason = 'WITHDRAWN' WHERE id = '%s'";
+    var open =
+        "UPDATE transfers.request SET status = 'OPENED', closed_reason = NULL WHERE id = '%s'";
     if (what.equals("opens")) {
       change(close.formatted(which.request()));
     }
@@ -704,8 +712,9 @@ class NeedsYouTest {
     change(
         "UPDATE core.person SET email = '%s' WHERE id = '%s'"
             .formatted(before.email(), again.id()));
-    assertThat(seen.ids(all.one(), again)).isEmpty();
-    seen.areTheSameEverywhere(all.one(), again);
+    var back = new Person(again.id(), before.email(), null);
+    assertThat(seen.ids(all.one(), back)).isEmpty();
+    seen.areTheSameEverywhere(all.one(), back);
   }
 
   // STOPPED
@@ -998,9 +1007,9 @@ class NeedsYouTest {
     ways.begin();
     all.sent();
     var staff = practices.person(all.one(), "STAFF");
-    clock.stopAt(moment("2026-12-30T00:00"));
+    clock.stopAt(moment("2026-12-29T00:00"));
     var morning = seen.mark(all.one(), staff);
-    clock.stopAt(moment("2026-12-30T12:00:09"));
+    clock.stopAt(moment("2026-12-29T12:00:09"));
     assertThat(seen.mark(all.one(), staff)).isEqualTo(morning);
     clock.forward(SECOND);
     assertThat(seen.mark(all.one(), staff)).isNotEqualTo(morning);
@@ -1085,6 +1094,7 @@ class NeedsYouTest {
         "requests/open/mark");
 
     explain("2000", staff.id(), session);
+    org.assertj.core.api.Assertions.fail("MEASURED\n" + SAID);
     // With a tenth of them, it asks the database as often.
     var statements = statements(staff.id(), session);
     change(
@@ -1098,6 +1108,8 @@ class NeedsYouTest {
         .hasSizeBetween(190, 210);
     assertThat(statements(staff.id(), session)).isEqualTo(statements);
   }
+
+  private static final StringBuilder SAID = new StringBuilder();
 
   private void explain(String many, UUID person, String session) {
     var listening =
@@ -1133,7 +1145,7 @@ class NeedsYouTest {
                                     all.append("\nPLAN ").append(lines.getString(1));
                                   }
                                   var took = (System.nanoTime() - start) / 1_000_000;
-                                  LOG.infof(
+                                  SAID.append(String.format(
                                       "MEASURE %s %d ms: %s%s",
                                       many,
                                       took,
@@ -1141,7 +1153,7 @@ class NeedsYouTest {
                                           .substring(
                                               0,
                                               Math.min(160, real.replaceAll("\\s+", " ").length())),
-                                      took > 40 ? all : "");
+                                      took > 25 ? all : "") + "\n");
                                 }
                               }
                               try {
@@ -1154,9 +1166,9 @@ class NeedsYouTest {
                 });
     var scope = PracticeScope.of(all.one().id());
     var who = SignedIn.with(person, session);
-    LOG.info("MEASURE needs-you");
+    SAID.append("MEASURE needs-you" + "\n");
     new NeedsYou(places, new Transactions(listening), gate, clock).of(scope, who);
-    LOG.info("MEASURE list");
+    SAID.append("MEASURE list" + "\n");
     var requests =
         new Requests(
             places,
@@ -1171,7 +1183,7 @@ class NeedsYouTest {
             clock);
     requests.list(
         scope, who, com.filesacross.transfers.requests.RequestPage.OpenOrFinished.OPEN, null);
-    LOG.info("MEASURE open");
+    SAID.append("MEASURE open" + "\n");
     requests.allOpen(scope, who);
   }
 
@@ -1189,6 +1201,7 @@ class NeedsYouTest {
       var time = Duration.ofNanos(System.nanoTime() - start);
       answer.then().statusCode(200);
       LOG.infof("%s took %d ms", what, time.toMillis());
+      SAID.append(what + " took " + time.toMillis() + "\n");
       assertThat(time).as(what).isLessThan(Duration.ofSeconds(2));
     }
   }
@@ -1219,7 +1232,7 @@ class NeedsYouTest {
         INSERT INTO core.access_grant (id, purpose, subject_id, token_hash, key_version, made_by,
           made_at, expires_at, practice_id, basis)
         SELECT link, CASE WHEN n <= 2650 THEN 'UPLOAD' ELSE 'SIGN_BY_EMAIL' END, id,
-          sha256(id::text::bytea), 1, '%1$s', '2026-12-10T01:00:00Z',
+          sha256(id::text::bytea), CASE WHEN n <= 2650 THEN 1 END, '%1$s', '2026-12-10T01:00:00Z',
           CASE WHEN n <= 2650 THEN TIMESTAMPTZ '2027-02-21T01:00:00Z'
             WHEN n %% 10 = 0 THEN '2026-12-26T01:00:00Z' ELSE '2027-01-05T01:00:00Z' END, '%2$s',
           CASE WHEN n <= 2650 THEN a.mark END
