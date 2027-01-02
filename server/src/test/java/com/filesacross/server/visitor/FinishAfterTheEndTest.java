@@ -46,6 +46,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +59,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.rnorth.ducttape.unreliables.Unreliables;
 
 /**
  * The hours after the time of a link is over (Story 5.3). What was begun before can be finished,
@@ -627,6 +633,54 @@ class FinishAfterTheEndTest {
     answer.then().statusCode(409).body("code", equalTo("files-closed"));
     assertThat(one("SELECT count(*) FROM core.incoming_file")).isEqualTo("1");
     assertThat(files().getList("files")).hasSize(1);
+  }
+
+  /**
+   * The same when it waits for the link itself. Whether the call may come in holds the link for a
+   * moment too, so the link is held here only once the call waits for the practice.
+   */
+  @Test
+  void aFileThatWaitsForTheLinkWhileTheTimeEndsIsNotTaken() throws Exception {
+    upload("a.pdf");
+    clock.stopAt(end.minus(Duration.ofMillis(50)));
+    var isHeld = new CountDownLatch(1);
+    Callable<Void> ends =
+        () -> {
+          helper.whileHeld(
+              "SELECT 1 FROM core.access_grant WHERE purpose = 'UPLOAD' FOR UPDATE",
+              () -> {
+                isHeld.countDown();
+                waitUntilTheLinkIsWaitedFor();
+                clock.stopAt(end);
+              });
+          return null;
+        };
+    try (var others = Executors.newVirtualThreadPerTaskExecutor()) {
+      var ending = new AtomicReference<Future<Void>>();
+      var answer =
+          helper.whileOneWaits(
+              HOLD,
+              () -> add("late.pdf", null),
+              () -> {
+                ending.set(others.submit(ends));
+                Unreliables.retryUntilTrue(4, TimeUnit.SECONDS, () -> isHeld.getCount() == 0);
+              });
+      ending.get().get();
+      answer.then().statusCode(409).body("code", equalTo("files-closed"));
+    }
+    assertThat(one("SELECT count(*) FROM core.incoming_file")).isEqualTo("1");
+  }
+
+  private void waitUntilTheLinkIsWaitedFor() {
+    Unreliables.retryUntilTrue(
+        4,
+        TimeUnit.SECONDS,
+        () ->
+            one("""
+            SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'
+              AND query LIKE '%FOR NO KEY UPDATE OF access_grant'\
+            """)
+                .equals("1"));
   }
 
   /** The same for what was there, and its own last moment. */

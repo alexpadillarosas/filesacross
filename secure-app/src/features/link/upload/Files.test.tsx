@@ -286,8 +286,11 @@ const choose = (...chosen: File[]) => {
   });
 };
 const button = (name: string) => screen.getByRole('button', { name });
+/** As in a browser, what is pressed has the focus first. */
 async function press(name: string) {
-  fireEvent.click(button(name));
+  const pressed = button(name);
+  pressed.focus();
+  fireEvent.click(pressed);
   await pass(0);
 }
 /** Whether the browser lets somebody go without a question. */
@@ -2152,21 +2155,61 @@ describe('a file that somebody must look at', () => {
     expect(names()).not.toContain('Change: scan.pdf');
   });
 
-  /** The focus goes to the file with the answer. What was typed by then stays. */
-  it('takes no name away that is typed while the answer is on its way', async () => {
+  it('has the focus once the answer is there, when nobody went on', async () => {
     await somebodyChose('mine.pdf', 'scan.pdf');
     await press("I've opened it: scan.pdf");
     const held = late('confirm');
     await press(yes('scan.pdf'));
     await settle(held.isAsked);
-    fillIn('Priya Invented', 'Full record');
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
     await held.comes(list());
-    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).value).toBe(
-      'Priya Invented',
-    );
+    expect(focused()).toBe(button('Change: scan.pdf'));
+  });
+
+  it('takes neither the focus nor the name from whoever types it meanwhile', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    const name = screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' });
+    name.focus();
+    fireEvent.change(name, { target: { value: 'Priya' } });
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
+    await held.comes(list());
+    expect(text()).toContain("Confirmed: this file is Zoë Nguyễn's");
+    expect(focused()).toBe(name);
+    // As a browser does it: what is typed goes to what has the focus.
+    const typed = focused() as HTMLInputElement;
+    fireEvent.change(typed, { target: { value: `${typed.value} Invented` } });
+    expect(name.value).toBe('Priya Invented');
     await pass(5000);
+    expect(focused()).toBe(name);
     await press('Send records');
     expect(text()).not.toContain('Type your name.');
+  });
+
+  /** With the keyboard, Space presses what has the focus. */
+  it('keeps the answer when somebody chooses what is sent before it has arrived', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your name' }), {
+      target: { value: 'Priya Invented' },
+    });
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    const full = screen.getByRole<HTMLInputElement>('radio', { name: /^Full record/ });
+    full.focus();
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
+    await held.comes(list());
+    fireEvent.click(focused() ?? document.body);
+    await pass(0);
+    expect(bodies('ask-again')).toEqual([]);
+    expect(full.checked).toBe(true);
+    expect(text()).toContain("Confirmed: this file is Zoë Nguyễn's");
+    await press('Send records');
+    await says(SENT);
   });
 
   it('can be asked about again until it is sent', async () => {

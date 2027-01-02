@@ -58,9 +58,14 @@ export function Files({ store, people, others }: FilesProps & { others: OtherAns
   useEffect(() => {
     if (view.turnedTo !== turnedTo.current) {
       turnedTo.current = view.turnedTo;
-      // What was pressed is gone. At the same file there is what can be done now.
+      // What was pressed is gone. At the same file there is what can be done now. Whoever went on
+      // to something else while the answer was on its way stays there.
       const files = draft.current?.querySelectorAll<HTMLElement>('[data-file]') ?? [];
       const at = [...files].find(({ dataset }) => dataset.file === view.turnedTo?.key);
+      const now = document.activeElement;
+      if (now && now !== document.body && !at?.contains(now)) {
+        return;
+      }
       const place = at?.querySelector<HTMLElement>('[data-whose]');
       (place?.querySelector<HTMLElement>(':scope > button') ?? place)?.focus();
     }
