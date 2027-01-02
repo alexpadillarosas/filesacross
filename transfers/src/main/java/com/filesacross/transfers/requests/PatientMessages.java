@@ -268,7 +268,7 @@ public class PatientMessages implements ModuleEmails {
   private Told tellingOf(Connection connection, Facts facts, PatientMessage message)
       throws SQLException {
     var reader = facts.reader();
-    if (message == null) {
+    if (message == PatientMessage.PROBLEM && facts.isOnlyOnPage()) {
       // However it ends. Staff haven't sent it, so the story of these forms (7.5) tells of every
       // end but a withdrawal, in words of its own.
       return new Told(PersonTelling.NOBODY, reader);
@@ -553,7 +553,7 @@ public class PatientMessages implements ModuleEmails {
     var isNews = truthOf(connection, email) != Validity.NO;
     if (isSpam) {
       // Exactly where it went, whatever address the form has by now.
-      FormEmailRows.refuse(connection, rowOf(connection, email).address(), clock.instant());
+      FormEmailRows.refuse(connection, factsOf(connection, email.subject()).address().getFirst(), clock.instant());
     }
     recordNotTold(
         connection,
