@@ -1,9 +1,9 @@
-import type { TFunction } from 'i18next';
+import type { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import type { Compared } from '../../../api/uploads';
 import { dayOf } from '../day';
 
-export type Words = TFunction;
+export type Words = ReturnType<typeof useTranslation>['t'];
 
 /** Whom the files are about, and who asked for them. */
 export interface People {

@@ -54,8 +54,7 @@ public record FormText(
   public record WhoPart(String heading, List<Detail> details, String text) {}
 
   /**
-   * @param entry of the Directory, or the ID of an Old Practice that somebody typed: see {@link
-   *     NamedPractice}
+   * @param entry of the Directory
    */
   public record Paragraph(UUID entry, String text) {}
 

@@ -4,12 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.practices.PhoneNumber;
+import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.Authority;
 import com.filesacross.transfers.requests.FormFacts;
 import com.filesacross.transfers.requests.FormText;
 import com.filesacross.transfers.requests.FormText.Detail;
 import com.filesacross.transfers.requests.FormWords;
-import com.filesacross.transfers.requests.NamedPractice;
 import com.filesacross.transfers.requests.PatientDetails;
 import com.filesacross.transfers.requests.WhoSigns;
 import com.filesacross.transfers.requests.WhoSigns.Patient;
@@ -28,19 +28,28 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class FormWordsTest {
 
-  private static final NamedPractice HARBOUR = oldPractice("Harbour Medical", "Dubbo");
-  private static final NamedPractice HILL = oldPractice("Hill Rooms", "Orange");
+  private static final DirectoryEntry HARBOUR = oldPractice("Harbour Medical", "Dubbo");
+  private static final DirectoryEntry HILL = oldPractice("Hill Rooms", "Orange");
 
-  private static NamedPractice oldPractice(String name, String suburb) {
-    return new NamedPractice(UUID.randomUUID(), name, suburb, AustralianState.NSW);
+  private static DirectoryEntry oldPractice(String name, String suburb) {
+    return new DirectoryEntry(
+        UUID.randomUUID(),
+        name,
+        suburb,
+        AustralianState.NSW,
+        "0255501234",
+        "https://listing.example/invented",
+        null,
+        null,
+        false);
   }
 
-  private static FormText form(String phone, List<NamedPractice> oldPractices) {
+  private static FormText form(String phone, List<DirectoryEntry> oldPractices) {
     return form(phone, oldPractices, WhoSigns.ALONE, false);
   }
 
   private static FormText form(
-      String phone, List<NamedPractice> oldPractices, WhoSigns who, boolean isUnder18) {
+      String phone, List<DirectoryEntry> oldPractices, WhoSigns who, boolean isUnder18) {
     var patient =
         new PatientDetails(
             "Zoë Invented",
@@ -224,25 +233,6 @@ class FormWordsTest {
       assertThat(form("0491570006", List.of(HARBOUR), who, false).oldPractices().getFirst().text())
           .contains("the contact details")
           .doesNotContain("phone", "email");
-    }
-  }
-
-  /** NOT_LISTED: nobody knows its state, and nothing else in the form is different. */
-  @Test
-  void anOldPracticeThatSomebodyTypedHasNoState() {
-    var typed = new NamedPractice(HARBOUR.id(), HARBOUR.name(), HARBOUR.suburb(), null);
-    for (var who : List.of(WhoSigns.ALONE, new Patient("Kim Helper"), MOTHER)) {
-      var listed = form("0491570006", List.of(HARBOUR), who, false);
-      var asTyped = form("0491570006", List.of(typed), who, false);
-      assertThat(asTyped.oldPractices().getFirst().text())
-          .startsWith("Red Gum Clinic will ask Harbour Medical in Dubbo for a copy of")
-          .isEqualTo(
-              listed.oldPractices().getFirst().text().replace("Dubbo, NSW, for", "Dubbo for"));
-      assertThat(asTyped.know()).isEqualTo(listed.know());
-      assertThat(asTyped.agreement()).isEqualTo(listed.agreement());
-      assertThat(asTyped.fingerprint()).isNotEqualTo(listed.fingerprint());
-      assertThat(asTyped.fingerprint())
-          .isEqualTo(form("0491570006", List.of(typed), who, false).fingerprint());
     }
   }
 

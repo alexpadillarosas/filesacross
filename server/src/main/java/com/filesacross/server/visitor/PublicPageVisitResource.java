@@ -43,12 +43,10 @@ public class PublicPageVisitResource {
 
   /**
    * @param page names it in every other call
-   * @param visit of this browser. With another one, whatever was typed before is over
    * @param name of the practice, as it was checked last
    * @param phone the same, as people write it
    * @param colour that the practice chose. Nobody checked whether it can be read. Left out without
    *     one
-   * @param mostOldPractices that one form can name
    * @param secondsLeft until the page begins again in this browser
    * @param secondsUntilWarning until the page must say so
    * @param canStay whether it gets longer when the visitor does something. Otherwise this is the
@@ -58,21 +56,17 @@ public class PublicPageVisitResource {
       name = "OpenPage",
       requiredProperties = {
         "page",
-        "visit",
         "name",
         "phone",
-        "mostOldPractices",
         "secondsLeft",
         "secondsUntilWarning",
         "canStay"
       })
   public record OpenPageAnswer(
       UUID page,
-      UUID visit,
       String name,
       String phone,
       String colour,
-      int mostOldPractices,
       long secondsLeft,
       long secondsUntilWarning,
       boolean canStay) {
@@ -81,11 +75,9 @@ public class PublicPageVisitResource {
       TimeLeft time = shown.time();
       return new OpenPageAnswer(
           shown.page(),
-          shown.visit(),
           shown.name(),
           shown.phone(),
           shown.colour(),
-          shown.mostRecipients(),
           time.untilEnd().toSeconds(),
           time.untilWarning().toSeconds(),
           time.canStay());

@@ -103,7 +103,6 @@ public class SignInHelper {
           "core.public_page",
           "core.public_page_address",
           "core.page_visit",
-          "core.page_search_count",
           "core.invitation_answer",
           "transfers.directory_entry",
           "transfers.directory_addition",

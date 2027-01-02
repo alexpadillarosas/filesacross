@@ -40,9 +40,6 @@ final class PracticeTables {
    *       about whose. The application has no right to it
    *   <li>file_alert: the IDs of files about which the Super Admin must still be told, without a
    *       word about whose. The application has no right to it
-   *   <li>page_search_count: how often somebody searched from public pages, by keyed hashes of the
-   *       browser and of the network, which is counted over all pages. Nobody reaches it through an
-   *       endpoint, also not the helping Super Admin
    * </ul>
    */
   static final Set<String> SHARED =
@@ -60,8 +57,7 @@ final class PracticeTables {
           "transfers.stopped_mailbox",
           "transfers.renewed_mark",
           "core.scan_alert",
-          "core.file_alert",
-          "core.page_search_count");
+          "core.file_alert");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says

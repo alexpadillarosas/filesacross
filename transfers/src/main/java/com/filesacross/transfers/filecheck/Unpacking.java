@@ -15,8 +15,8 @@ final class Unpacking {
 
   /**
    * After so much, what was written goes to the disk before more is. What waits for that counts for
-   * the 256 MB of the unit, and the system slows down a program whose share is full of it: a check
-   * that takes seconds then takes minutes, until its time is over.
+   * the 256 MB of the unit. When they are full of it, the system can end this program, and the file
+   * waits minutes for its next try.
    */
   private static final int AT_ONCE = 8 << 20;
 

@@ -623,7 +623,7 @@ public class SigningForms {
             patient,
             practice.name(),
             practice.phone(),
-            pack.stillAsked().stream().map(NamedPractice::of).toList(),
+            pack.stillAsked(),
             who,
             Age.isUnder18(patient.dateOfBirth(), today)));
   }

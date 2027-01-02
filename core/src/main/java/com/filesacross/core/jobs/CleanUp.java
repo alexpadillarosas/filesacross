@@ -16,7 +16,6 @@ import com.filesacross.core.gate.Decision;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.help.PracticeHelps;
 import com.filesacross.core.log.ErrorSummary;
-import com.filesacross.core.pages.PageSearches;
 import com.filesacross.core.pages.PageVisits;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.practices.PracticeStates;
@@ -149,20 +148,6 @@ public class CleanUp {
           });
     } catch (RuntimeException e) {
       LOG.errorf("Old tries of visitors couldn't be removed: %s", ErrorSummary.of(e));
-    }
-    var end = clock.instant().plus(LONGEST_FOR_VISITS);
-    try {
-      int removed;
-      do {
-        removed =
-            LimitedTime.run(
-                transactions,
-                PracticeScope.NONE,
-                "Removing old counts",
-                connection -> PageSearches.deleteOld(connection, clock.instant()));
-      } while (removed == PageSearches.MOST_AT_ONCE && clock.instant().isBefore(end));
-    } catch (RuntimeException e) {
-      LOG.errorf("Old counts of searches couldn't be removed: %s", ErrorSummary.of(e));
     }
   }
 

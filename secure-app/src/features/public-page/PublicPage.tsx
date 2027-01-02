@@ -2,17 +2,10 @@ import { practiceColours } from '@filesacross/ui-tokens/practiceColour';
 import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OpenPage } from '../../api/publicPages';
-import '../../i18n/publicForm';
 import { Page } from '../../layout/Page';
-import { MainButton } from '../../shared/Buttons';
 import { Warning } from '../../shared/Warning';
-import { ClearButton, ClearQuestion } from './ClearEverything';
-import { OldPracticesStep } from './OldPracticesStep';
 import { Opening } from './Opening';
-import { ContactStep, HelperStep, PersonStep, WhomStep } from './Steps';
-import { useForm, type Form } from './useForm';
 import { createPageVisit } from './visit';
-import { WholeForm } from './WholeForm';
 
 const STEPS = ['who', 'sign', 'ask'] as const;
 
@@ -42,8 +35,7 @@ export default function PublicPage({ address }: { address: string }) {
     case 'shown':
       return (
         <>
-          {/* Whoever comes after the end of a visit finds nothing of the one before. */}
-          <Shown key={view.round} page={place.page} isStillOpen={visit.isStillOpen} />
+          <Shown page={place.page} />
           {warning?.isLast && (
             <Warning
               title={t('page.warning.lastTitle')}
@@ -67,72 +59,27 @@ export default function PublicPage({ address }: { address: string }) {
   }
 }
 
-interface ShownProps {
-  page: OpenPage;
-  isStillOpen: () => Promise<boolean>;
-}
-
-function Shown({ page, isStillOpen }: ShownProps) {
-  const { colour } = page;
+function Shown({ page }: { page: OpenPage }) {
+  const { t } = useTranslation();
+  const { name, phone, colour } = page;
   return (
     // Nobody checked the colour, so only shades of it are used that can be read.
     <div style={colour ? (practiceColours(colour) as CSSProperties) : undefined}>
-      <Place page={page} isStillOpen={isStillOpen} />
+      <Page title={name}>
+        <div aria-hidden="true" className="h-2 rounded-xl bg-act" />
+        <h2 className="text-xl font-bold">{t('page.how.title')}</h2>
+        <ol className="grid list-decimal gap-2 pl-6">
+          {STEPS.map((step) => (
+            <li key={step}>{t(`page.how.${step}`, { name })}</li>
+          ))}
+        </ol>
+        <p>
+          {t('page.phone')}{' '}
+          <a href={`tel:${phone.replace(/\D/g, '')}`} className="rounded py-1 text-act underline">
+            {t('page.call', { phone })}
+          </a>
+        </p>
+      </Page>
     </div>
-  );
-}
-
-function Place({ page, isStillOpen }: ShownProps) {
-  const form = useForm(page.page, isStillOpen);
-  return (
-    <>
-      <StepOfForm form={form} page={page} isStillOpen={isStillOpen} />
-      <ClearQuestion form={form} />
-    </>
-  );
-}
-
-function StepOfForm({ form, page, isStillOpen }: ShownProps & { form: Form }) {
-  const { at, ready } = form.state;
-  switch (at) {
-    case 'start':
-      return <Start form={form} page={page} />;
-    case 'whom':
-      return <WhomStep form={form} />;
-    case 'person':
-      return <PersonStep form={form} />;
-    case 'contact':
-      return <ContactStep form={form} />;
-    case 'practices':
-      return <OldPracticesStep form={form} page={page} isStillOpen={isStillOpen} />;
-    case 'helper':
-      return <HelperStep form={form} />;
-    case 'whole':
-      return ready && <WholeForm form={form} page={page} says={ready} />;
-  }
-}
-
-function Start({ form, page }: { form: Form; page: OpenPage }) {
-  const { t } = useTranslation();
-  const { name, phone } = page;
-  return (
-    <Page title={name}>
-      <div aria-hidden="true" className="h-2 rounded-xl bg-act" />
-      <h2 className="text-xl font-bold">{t('page.how.title')}</h2>
-      <ol className="grid list-decimal gap-2 pl-6">
-        {STEPS.map((step) => (
-          <li key={step}>{t(`page.how.${step}`, { name })}</li>
-        ))}
-      </ol>
-      <MainButton label={t('form.start')} onClick={form.start} />
-      <p>
-        {t('page.phone')}{' '}
-        <a href={`tel:${phone.replace(/\D/g, '')}`} className="rounded py-1 text-act underline">
-          {t('page.call', { phone })}
-        </a>
-      </p>
-      {/* What was typed is still there, one step further. */}
-      {form.isTyped && <ClearButton form={form} />}
-    </Page>
   );
 }

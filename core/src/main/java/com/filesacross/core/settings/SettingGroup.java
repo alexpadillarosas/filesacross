@@ -84,10 +84,7 @@ public enum SettingGroup {
           UNFINISHED_FILES,
           WHO_MAY_CONFIRM,
           CHANGE_REMINDER,
-          CHANGE_TIME_OUT,
-          PAGE_SEARCHES_PER_BROWSER,
-          PAGE_SEARCHES_PER_NETWORK,
-          PAGE_SEARCHES_PER_WIDE_NETWORK ->
+          CHANGE_TIME_OUT ->
           OLD_PRACTICES;
       case UPLOAD_SIZE,
           UPLOAD_FILES,

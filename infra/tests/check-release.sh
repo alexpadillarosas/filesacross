@@ -1126,6 +1126,13 @@ REFUSED NOT_SCANNABLE" ] || return 1
   check "nor one that is gone" test \
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
   check "none of these left anything" nothing_is_left
+  # Four times what the program may hold in memory. What isn't on the disk yet counts for that too.
+  local large=0190c1a0-0000-7000-8000-0000000000f5 large_size=$((256 * 1024 * 1024))
+  box truncate -s "$large_size" "/run/invented/incoming/$large"
+  check "a file much larger than the memory of the program arrives whole" test \
+    "$(echo "fetch $large invented $large_size 1000" | ask_one fetch) $(box stat -c %s "/var/lib/filesacross-check/$large")" = "ok $large_size"
+  box rm "/run/invented/incoming/$large"
+  check "and is taken away again" test "$(echo empty | ask_one fetch)" = ok
 
   # A check that waits for its question, so that one can look around in it.
   echo "fetch $good invented $size 1000" | ask_one fetch >/dev/null
@@ -1324,23 +1331,7 @@ REFUSED NOT_SCANNABLE"
   }
   # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
   local since=$SECONDS
-  docker exec -i "$BOX" sh -c 'cat >/run/sample.sh' <<'SAMPLE'
-n=0
-while [ $n -lt 64 ]; do
-  n=$((n+1))
-  c=$(find /sys/fs/cgroup -type d -name "filesacross-check@*" | head -1)
-  echo "$(date +%T) files $(find /var/lib/filesacross-check -type f -size +5M -printf '%f:%kkB/%bb ' 2>/dev/null) load $(cut -d' ' -f1-3 /proc/loadavg) $(grep -E '^(Dirty|Writeback|MemFree|Cached):' /proc/meminfo | tr -s ' ' | tr '\n' ' ')"
-  [ -n "$c" ] && echo "   mem $(cat $c/memory.current) $(grep -E '^(anon|file|file_dirty|file_writeback|pgscan|pgsteal|workingset_refault_file) ' $c/memory.stat | tr '\n' ' ') | $(grep -E '^(high|max|oom) ' $c/memory.events | tr '\n' ' ') | memp $(head -1 $c/memory.pressure) | iop $(head -1 $c/io.pressure) | cpu $(grep -E '^(usage_usec|nr_throttled)' $c/cpu.stat | tr '\n' ' ') | io $(head -3 $c/io.stat | tr '\n' ';')"
-  for t in $(cat $c/cgroup.procs 2>/dev/null); do for k in /proc/$t/task/*; do w=$(cat $k/wchan 2>/dev/null); st=$(cut -d')' -f2 $k/stat 2>/dev/null | cut -c2); case $w$st in futex*|0S|*poll*) ;; *) echo "   $(cat $k/comm) $st $w";; esac; done; done 2>/dev/null | sort | uniq -c | head -4
-  sleep 5
-done
-SAMPLE
-  docker exec "$BOX" bash /run/sample.sh >"/tmp/samples.txt" 2>&1 &
-  local sampler=$!
   WAIT=330 check "it is refused, too" wait_until too_much
-  kill "$sampler" 2>/dev/null || true
-  box sh -c 'df -h /var/lib/filesacross-check /data; findmnt -T /var/lib/filesacross-check; cat /proc/sys/vm/dirty_*; uname -r; nproc' >>/tmp/samples.txt
-  echo "TOOK $((SECONDS - since)) seconds" >>/tmp/samples.txt
   say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
     ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"

@@ -1130,10 +1130,7 @@
       "QUESTION_EMAIL": "When an Old Practice is emailed about files that need its answer",
       "QUESTION_UNANSWERED": "How long an Old Practice can answer about its files",
       "SEARCHED_PAGES": "How many pages of a PDF are searched for the patient",
-      "SEARCHED_LETTERS": "How many letters on a page are searched for the patient",
-      "PAGE_SEARCHES_PER_BROWSER": "Searches for an Old Practice on a public page by one browser within an hour",
-      "PAGE_SEARCHES_PER_NETWORK": "Searches for an Old Practice on public pages from one internet connection within an hour",
-      "PAGE_SEARCHES_PER_WIDE_NETWORK": "Searches for an Old Practice on public pages from neighbouring internet connections within an hour"
+      "SEARCHED_LETTERS": "How many letters on a page are searched for the patient"
     },
     "about": {
       "WRONG_SIGN_IN_TRIES": "After so many wrong tries, nobody can sign in to the account for a while.",
@@ -1225,10 +1222,7 @@
       "QUESTION_EMAIL": "The time starts with the first file after \"Send records\" that wasn't accepted, or that somebody must look at. The page of the link asks at once. 0 means that the email leaves at once, too.",
       "QUESTION_UNANSWERED": "The time starts with the last file after \"Send records\" that wasn't accepted, or that somebody must look at, and stands still while nobody can use the link. Without an answer, all files are deleted, at the latest 13 days after the first one was uploaded.",
       "SEARCHED_PAGES": "FilesAcross looks for the patient's name and date of birth on so many pages of each PDF. When they aren't found there, the Old Practice must check whose file it is.",
-      "SEARCHED_LETTERS": "The search of a PDF ends at a page with more letters. What was found before still counts. Otherwise the Old Practice must check whose file it is.",
-      "PAGE_SEARCHES_PER_BROWSER": "So that no program copies the list of Old Practices. After that, people can still type the name of their Old Practice.",
-      "PAGE_SEARCHES_PER_NETWORK": "As above, for all public pages together. Several people can share one connection, such as in a library.",
-      "PAGE_SEARCHES_PER_WIDE_NETWORK": "As above, for connections whose long addresses (IPv6) begin alike. One customer of an internet company can have thousands of them."
+      "SEARCHED_LETTERS": "The search of a PDF ends at a page with more letters. What was found before still counts. Otherwise the Old Practice must check whose file it is."
     }
   },
   "emailWords": {

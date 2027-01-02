@@ -1,12 +1,12 @@
-import type { SyntheticEvent } from 'react';
+import { useId, type ReactNode, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SignerForm } from '../../api/forms';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
 import { TextField } from '../../shared/TextField';
-import { WordsOfForm } from '../../shared/WordsOfForm';
-import { useFirstWrong } from '../../shared/useFirstWrong';
+import { Lines } from '../../shared/Lines';
+import { useFirstWrong } from './useFirstWrong';
 import type { Visit } from './visit';
 
 /** Somebody who helps the Patient. What was typed stays when the box isn't ticked. */
@@ -53,7 +53,22 @@ export function ReadForm(props: ReadFormProps) {
     <Page title={t('read.title')} status={status} startsAtNotice={isNews}>
       <Notice text={changes > 0 ? t('read.changed') : undefined} time={changes} takesFocus />
       <Notice text={isHelpNew ? t('read.helperShown') : undefined} takesFocus />
-      <WordsOfForm says={says} />
+      <p>{says.intro}</p>
+      <Part title={says.detailsHeading}>
+        <Lines lines={says.details} />
+      </Part>
+      {says.who && (
+        <Part title={says.who.heading}>
+          <Lines lines={says.who.details} />
+          <p>{says.who.text}</p>
+        </Part>
+      )}
+      <Part title={says.agreeHeading}>
+        <Paragraphs texts={says.oldPractices} />
+      </Part>
+      <Part title={says.knowHeading}>
+        <Paragraphs texts={says.know} />
+      </Part>
       <form ref={place} onSubmit={send} noValidate className="grid gap-5">
         {help && (
           <>
@@ -92,5 +107,20 @@ export function ReadForm(props: ReadFormProps) {
       {!help && <TextButton label={t('read.other')} onClick={onOther} />}
       <TextButton label={t('read.wrong')} busy={busy} onClick={onWrong} />
     </Page>
+  );
+}
+
+const Paragraphs = ({ texts }: { texts: readonly string[] }) =>
+  texts.map((text, place) => <p key={place}>{text}</p>);
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="grid gap-3">
+      <h2 id={id} className="text-xl font-bold">
+        {title}
+      </h2>
+      {children}
+    </section>
   );
 }

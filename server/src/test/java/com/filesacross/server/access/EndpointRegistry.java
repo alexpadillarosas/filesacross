@@ -273,24 +273,6 @@ public final class EndpointRegistry {
               List.of(),
               Work.NEW_FROM_VISITORS,
               new Names(List.of(new Id("page", Practice::publicPage)), 404)),
-          new Entry(
-              "POST",
-              "/api/visitor/public-pages/{page}/search",
-              SignIn.PAGE_VISITOR,
-              List.of(),
-              Work.NEW_FROM_VISITORS,
-              new Names(List.of(new Id("page", Practice::publicPage)), 404)),
-          // The page makes the ID of the form up, and nothing is stored with it.
-          new Entry(
-              "POST",
-              "/api/visitor/public-pages/{page}/form",
-              SignIn.PAGE_VISITOR,
-              List.of(),
-              Work.NEW_FROM_VISITORS,
-              new Names(
-                  List.of(
-                      new Id("page", Practice::publicPage), new Id("form", _ -> UUID.randomUUID())),
-                  404)),
           checkOfPractice("abn"),
           checkOfPractice("listing"),
           checkOfPractice("call", new Id("practiceAdmin", Practice::practiceAdmin)),

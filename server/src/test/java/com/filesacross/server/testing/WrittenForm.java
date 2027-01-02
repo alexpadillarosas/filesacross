@@ -3,12 +3,12 @@ package com.filesacross.server.testing;
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.gate.SigningDevice;
 import com.filesacross.server.testing.TwoPractices.Practice;
+import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.Authority;
 import com.filesacross.transfers.requests.FormFacts;
 import com.filesacross.transfers.requests.FormText;
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.GivenSignature;
-import com.filesacross.transfers.requests.NamedPractice;
 import com.filesacross.transfers.requests.PatientDetails;
 import com.filesacross.transfers.requests.SigningMethod;
 import com.filesacross.transfers.requests.WhoSigns;
@@ -28,11 +28,16 @@ final class WrittenForm {
 
   static byte[] of(Practice practice) {
     var entry =
-        new NamedPractice(
+        new DirectoryEntry(
             practice.directoryEntry(),
             "Shared Invention " + practice.directoryEntry(),
             "Invented Town",
-            AustralianState.NSW);
+            AustralianState.NSW,
+            "0255501001",
+            "https://listing.example/shared",
+            null,
+            null,
+            false);
     var patient =
         new PatientDetails(
             "Invented Patient " + practice.signingPack(),

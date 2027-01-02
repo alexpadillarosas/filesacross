@@ -374,12 +374,6 @@ sudo runuser -u postgres -- psql filesacross -c "SELECT count(*) FROM core.email
 
 The older one doesn't know the email that reminds an old practice. It sends none, puts each one that waits back every minute, and says so in the log each time. It also can't read what the email service says about reminders that have left. So when one comes back, or is marked as spam, that address isn't stopped until a newer release runs.
 
-**Never go back to a release from before `V46` once any form was signed with the third version of its words.** From `V46` on, every form has them, also one that Staff gave somebody to sign. The older release can't read such a form, so it can't make the copy of it for an old practice. This must be 0:
-
-```
-sudo runuser -u postgres -- psql filesacross -c "SELECT count(*) FROM transfers.signed_form WHERE words >= 3"
-```
-
 **Don't go back to a release from before Story 3.8 while something of it still waits.** The older one doesn't know the email that tells an old practice about the end of a request, and it writes nothing into the log of changes. The same holds for a release from before Story 5.5 **while the entry of a deleted note waits**: that one doesn't know this kind, so it refuses the entry, says so every 15 minutes, and keeps it until a newer release runs. Until then, a restored backup would bring the note back, and the log of changes wouldn't say so. Both numbers must be 0:
 
 ```

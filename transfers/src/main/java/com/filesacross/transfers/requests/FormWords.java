@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
 public class FormWords {
 
   /** The newest one, which everybody signs who signs now. */
-  public static final int VERSION = 3;
+  public static final int VERSION = 2;
 
   private static final Pattern PLACE = Pattern.compile("\\{([a-zA-Z]+)}");
   private static final DateTimeFormatter DATE =
@@ -89,9 +89,6 @@ public class FormWords {
               var all = new HashMap<>(values);
               all.put("oldPractice", one.name());
               all.put("suburb", one.suburb());
-              if (one.state() == null) {
-                return new Paragraph(one.id(), fill("oldPracticeAsTyped." + who.kind(), all));
-              }
               all.put("state", one.state().name());
               return new Paragraph(one.id(), fill("oldPractice." + who.kind(), all));
             })

@@ -6,7 +6,6 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from 'react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
@@ -124,7 +123,9 @@ function AskPage({ view, onType, onAsk, onHaveCode, children }: AskPageProps) {
   );
 }
 
-function askingWords(t: TFunction, why: ReferenceProblem['why']): string {
+type Translate = ReturnType<typeof useTranslation>['t'];
+
+function askingWords(t: Translate, why: ReferenceProblem['why']): string {
   switch (why.result) {
     case 'not-a-reference':
       return t('reference.not-a-reference');
@@ -139,7 +140,7 @@ function askingWords(t: TFunction, why: ReferenceProblem['why']): string {
   }
 }
 
-function codeWords(t: TFunction, why: ReferenceProblem['why']): string {
+function codeWords(t: Translate, why: ReferenceProblem['why']): string {
   switch (why.result) {
     case 'wrong':
       return t('reference.code.wrong', { count: why.triesLeft });

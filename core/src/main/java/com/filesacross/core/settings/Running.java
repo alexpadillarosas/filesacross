@@ -113,10 +113,7 @@ public enum Running {
           SEARCHED_PAGES,
           SEARCHED_LETTERS,
           UPLOAD_LINK_EXTENSION,
-          UPLOAD_LINK_WARNING,
-          PAGE_SEARCHES_PER_BROWSER,
-          PAGE_SEARCHES_PER_NETWORK,
-          PAGE_SEARCHES_PER_WIDE_NETWORK ->
+          UPLOAD_LINK_WARNING ->
           NOTHING;
     };
   }

@@ -75,12 +75,8 @@ class EndpointTest {
     var own = hostOf(endpoint.path());
     if (endpoint.access().orElseThrow().signIn() == SignIn.PAGE_VISITOR) {
       // Whatever is the matter with a public page, this is its one answer.
-      // What needs a body looks at it first. This one is right for none of them.
-      var request = on(own).header("Origin", "http://" + own);
-      if (!endpoint.path().endsWith("/continue")) {
-        request.contentType("application/json").body("{}");
-      }
-      request
+      on(own)
+          .header("Origin", "http://" + own)
           .request(endpoint.method(), endpoint.anyPath())
           .then()
           .statusCode(404)

@@ -33,15 +33,6 @@ final class DirectoryRows {
    */
   private static final String CAN_BE_CHOSEN = "same_as IS NULL AND NOT is_rejected";
 
-  /**
-   * SQL: whether a stranger may see it. Somebody phoned it once to confirm its address, and the
-   * Super Admin has nothing to decide about it. Such an entry never changes again.
-   */
-  private static final String IS_PUBLIC =
-      CAN_BE_CHOSEN
-          + " AND NOT needs_approval AND EXISTS (SELECT FROM transfers.directory_address c"
-          + " WHERE c.entry_id = directory_entry.id)";
-
   /** Fewer letters and digits than this fit too many entries. */
   private static final int FEWEST = 3;
 
@@ -162,96 +153,6 @@ final class DirectoryRows {
             Stream.concat(where.values.stream(), order.values.stream()).toList());
     return new Directory.Found(
         found.stream().limit(most).toList(), found.size() > most, false, false);
-  }
-
-  /**
-   * The entries for strangers: those that hold every word that was typed, or one like it. The ones
-   * that fit best are chosen, and then shown by name and suburb. Two with the same words are one
-   * line, because nobody could tell them apart.
-   *
-   * @param typed on one line, with single spaces. It has a letter
-   */
-  static PublicDirectory.Answer.Found searchPublic(Connection connection, String typed, int most)
-      throws SQLException {
-    var all = wordsOf(connection, typed);
-    var single =
-        Stream.of(all.split(" "))
-            .filter(word -> !word.isEmpty())
-            .map(DirectoryRows::beginningOf)
-            .distinct()
-            .sorted(Comparator.comparing(DirectoryRows::isShort).thenComparing(Likeness::isUsual))
-            .limit(MOST_WORDS)
-            .toList();
-    // The index can't find a shorter one, so those only say what comes first.
-    var longer = single.stream().filter(word -> !isShort(word)).toList();
-    var own = longer.stream().filter(word -> !Likeness.isUsual(word)).toList();
-    var needed = own.isEmpty() ? longer : own;
-    if (needed.isEmpty()) {
-      return PublicDirectory.Answer.Found.NOTHING;
-    }
-    useTheIndex(connection, SAME_WORD);
-    var order = new Part();
-    single.forEach(word -> order.add(" + ", "(search_words LIKE ?)::int", anywhere(word)));
-    var where = new Part();
-    for (var word : needed) {
-      where.and(
-          "(search_words LIKE ? OR ? OPERATOR(transfers.<%) search_words)", anywhere(word), word);
-    }
-    var values = new ArrayList<>(order.values);
-    values.add(String.join(" ", single));
-    values.addAll(where.values);
-    try (var question =
-        connection.prepareStatement(
-            "SELECT name, suburb, state, found FROM (SELECT name, suburb, state,"
-                + " count(*) OVER () AS found, max("
-                + order.sql
-                + ") AS exact, max(transfers.word_similarity(?, search_words)) AS alike"
-                + " FROM transfers.directory_entry WHERE "
-                + IS_PUBLIC
-                + " AND "
-                + where.sql
-                + " GROUP BY name, suburb, state"
-                + " ORDER BY exact DESC, alike DESC, name, suburb, state LIMIT "
-                + most
-                + ") AS best ORDER BY transfers.words_of(name), transfers.words_of(suburb), name,"
-                + " suburb, state")) {
-      fill(question, values);
-      try (var answer = question.executeQuery()) {
-        var found = new ArrayList<PublicEntry>();
-        var hasMore = false;
-        while (answer.next()) {
-          hasMore = answer.getLong(4) > most;
-          found.add(
-              new PublicEntry(
-                  answer.getString(1),
-                  answer.getString(2),
-                  AustralianState.valueOf(answer.getString(3))));
-        }
-        return new PublicDirectory.Answer.Found(List.copyOf(found), hasMore);
-      }
-    }
-  }
-
-  private static boolean isShort(String word) {
-    return word.codePointCount(0, word.length()) < FEWEST;
-  }
-
-  /** Those of them with exactly these three words. */
-  static List<DirectoryEntry> publicOnes(
-      Connection connection, String name, String suburb, AustralianState state)
-      throws SQLException {
-    useTheIndex(connection, SAME_WORD);
-    return read(
-        connection,
-        // The first one is for the index, and the others decide.
-        "WHERE search_words LIKE ? AND name = ? AND suburb = ? AND state = ? AND "
-            + IS_PUBLIC
-            + " ORDER BY id LIMIT 2",
-        List.of(
-            anywhere(wordsOf(connection, name + " " + suburb + " " + state.name())),
-            name,
-            suburb,
-            state.name()));
   }
 
   /** Letters and digits only, so that nothing in it has a meaning for LIKE. */

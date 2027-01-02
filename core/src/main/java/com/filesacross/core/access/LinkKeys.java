@@ -89,29 +89,6 @@ public final class LinkKeys {
   }
 
   /**
-   * The same for the searches from public pages. It is another hash, so nobody can tell from both
-   * that it is the same network.
-   */
-  public byte[] hashOfSearchingNetwork(InetAddress address) {
-    return sign(keys.get(current), "searching network " + Networks.of(address));
-  }
-
-  /** The same for the wide network around it. Nothing for IPv4, which has none. */
-  public Optional<byte[]> hashOfSearchingWideNetwork(InetAddress address) {
-    return Networks.wide(address)
-        .map(network -> sign(keys.get(current), "searching wide network " + network));
-  }
-
-  /**
-   * Stands for a browser that searches from a public page.
-   *
-   * @param visit its visit of that page
-   */
-  public byte[] hashOfSearchingVisit(UUID visit) {
-    return sign(keys.get(current), "searching visit " + visit);
-  }
-
-  /**
    * Stands for an email address, for something that must be known of it for a long time. As above,
    * nobody can find it out by trying addresses.
    *

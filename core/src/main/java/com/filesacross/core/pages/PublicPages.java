@@ -1,8 +1,6 @@
 package com.filesacross.core.pages;
 
-import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.access.Grants.TimeLeft;
-import com.filesacross.core.database.LimitedTime;
 import com.filesacross.core.database.Lookups;
 import com.filesacross.core.database.Lookups.PageOfPractice;
 import com.filesacross.core.database.PracticeScope;
@@ -40,9 +38,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.TimeUnit;
-import java.util.function.Supplier;
 
 /**
  * The public page of a practice: switching it on and off, its addresses, and opening it (AD-12).
@@ -68,18 +63,12 @@ public class PublicPages {
 
   private static final Duration DAY = Duration.ofDays(1);
 
-  /** Of all connections to the database, strangers never have more for their slow questions. */
-  public static final int AT_ONCE = 4;
-
-  private static final Duration LONGEST_WAIT = Duration.ofSeconds(1);
-
   private final Transactions transactions;
   private final Gate gate;
   private final PublicPagesSwitch pagesSwitch;
   private final ReservedAddresses reserved;
   private final History history;
   private final Clock clock;
-  private final Semaphore places = new Semaphore(AT_ONCE, true);
 
   public PublicPages(
       Transactions transactions,
@@ -99,20 +88,11 @@ public class PublicPages {
   /**
    * What a visitor sees.
    *
-   * @param visit stays the same until the visit is over. What was typed before belongs to it
    * @param name the last checked one, as the next one
    * @param phone as people write it
    * @param colour that the practice chose, or null
-   * @param mostRecipients how many one form can name
    */
-  public record Shown(
-      UUID page,
-      UUID visit,
-      String name,
-      String phone,
-      String colour,
-      int mostRecipients,
-      TimeLeft time) {}
+  public record Shown(UUID page, String name, String phone, String colour, TimeLeft time) {}
 
   /**
    * @param token which only this browser gets, for this page alone. The one before opens nothing
@@ -133,12 +113,8 @@ public class PublicPages {
     String token(UUID page);
   }
 
-  /**
-   * A page that is open in this browser, and can be used.
-   *
-   * @param id as above
-   */
-  public record Visit(UUID id, Caller.PageVisitor caller, PracticeScope scope) {}
+  /** A page that is open in this browser, and can be used. */
+  public record Visit(Caller.PageVisitor caller, PracticeScope scope) {}
 
   /**
    * Opens a page, or opens it again. Nothing when it can't be used, whatever the reason.
@@ -189,9 +165,9 @@ public class PublicPages {
     return transactions.run(
         found.scope(),
         connection -> {
-          var open = PageVisits.open(connection, found.page(), browser, clock.instant());
+          var isOpen = PageVisits.isOpen(connection, found.page(), browser, clock.instant());
           var usable = usable(connection, found.page());
-          return usable.flatMap(one -> open.map(id -> new Visit(id, one.caller(), found.scope())));
+          return usable.filter(_ -> isOpen).map(one -> new Visit(one.caller(), found.scope()));
         });
   }
 
@@ -212,61 +188,6 @@ public class PublicPages {
           var end = PageVisits.stay(connection, page, browser, now);
           return end.isPresent()
               ? Optional.of(shown(connection, usable.get(), now, end.get()))
-              : Optional.empty();
-        });
-  }
-
-  /**
-   * Strangers can ask slow questions as often as they like. So only a few of them use the database
-   * at the same moment, and the others wait here, before they take a connection that everybody else
-   * needs. Whoever waits too long can try again later.
-   *
-   * @param work all of it, also what is counted
-   */
-  public <T> T withPlace(Supplier<T> work) {
-    try {
-      if (!places.tryAcquire(LONGEST_WAIT.toMillis(), TimeUnit.MILLISECONDS)) {
-        throw new TemporarilyUnavailableException("Too many public pages are asking");
-      }
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new TemporarilyUnavailableException("Interrupted while waiting", e);
-    }
-    try {
-      return work.get();
-    } finally {
-      places.release();
-    }
-  }
-
-  /**
-   * What a visitor wants from a page, as long as it is still open and can be used: both are asked
-   * in the same transaction. It counts as doing something, as above, and nothing else is written.
-   *
-   * <p>The visit is asked before the work, and goes on only after it, so that slow work never holds
-   * it. When it ended meanwhile, there is no answer either.
-   *
-   * @param action what it is, for the gate
-   * @param work nobody holds the practice for it
-   * @return nothing as above
-   */
-  public <T> Optional<T> use(
-      Visit visit, String browser, Action action, Transactions.Work<T> work) {
-    return LimitedTime.run(
-        transactions,
-        visit.scope(),
-        "The public page",
-        connection -> {
-          var page = visit.caller().page();
-          var usable = usable(connection, page);
-          if (usable.isEmpty()
-              || gate.decide(usable.get().caller(), action) != Decision.ALLOWED
-              || PageVisits.open(connection, page, browser, clock.instant()).isEmpty()) {
-            return Optional.empty();
-          }
-          var done = work.run(connection);
-          return PageVisits.stay(connection, visit.id(), clock.instant())
-              ? Optional.of(done)
               : Optional.empty();
         });
   }
@@ -316,11 +237,9 @@ public class PublicPages {
     var untilWarning = untilEnd.minus(SettingValues.time(connection, Setting.LINK_WARNING));
     return new Shown(
         usable.caller().page(),
-        visit.visit(),
         usable.name(),
         usable.phone(),
         usable.colour(),
-        SettingValues.count(connection, Setting.RECIPIENTS_PER_FORM),
         new TimeLeft(
             untilEnd, untilWarning.isNegative() ? Duration.ZERO : untilWarning, visit.canStay()));
   }
