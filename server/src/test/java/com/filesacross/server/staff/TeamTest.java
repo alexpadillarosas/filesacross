@@ -938,7 +938,7 @@ class TeamTest {
         UPDATE transfers.delivery SET state = 'SENT', sent_at = '%3$s', sender_name = 'Invented', press = gen_random_uuid(),
           kind = 'FULL', released_at = '%3$s', left_out = '{}' WHERE id = '%1$s';
         UPDATE core.incoming_file SET state = 'PASSED', etag = 'invented', upload_id = NULL,
-          arrived_at = '%3$s', compared = 'MATCHED', passed_at = '%3$s', number = 1
+          finished_at = '%3$s', compared = 'MATCHED', passed_at = '%3$s', next_try = '%3$s', number = 1
         WHERE id = '%2$s'\
         """
             .formatted(practice.delivery(), practice.upload(), clock.instant()));

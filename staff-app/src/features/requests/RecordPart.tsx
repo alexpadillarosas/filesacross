@@ -103,7 +103,10 @@ export function RecordPart(props: RecordPartProps) {
           <Incomplete leftOut={round.leftOut} />
           <ul className="grid w-full gap-3">
             {round.files.map((file) => (
-              <li key={file.id} className="grid gap-2 rounded-xl border border-line px-4 py-3">
+              <li
+                key={file.id}
+                className="grid grid-cols-1 gap-2 rounded-xl border border-line px-4 py-3"
+              >
                 <OneFile {...{ file, round: round.round, request, downloads }} />
               </li>
             ))}

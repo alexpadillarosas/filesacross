@@ -11,6 +11,7 @@ import com.filesacross.core.access.UploadLinks;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailSender;
+import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailWorker;
 import com.filesacross.core.email.ModuleEmails;
 import com.filesacross.core.email.Outbox;
@@ -86,6 +87,9 @@ class RecordDownloadTest {
   private static final String NAME =
       remember("Zoë \"quoted\"; filename=x <script> \u202Egnp.fdp \uD83E\uDE7A downloads.pdf");
 
+  /** The one that {@link OpenedRequests} gives the practice, with all checks. */
+  private static final String INBOX = "checked@clinic.example";
+
   @Inject SignInHelper helper;
   @Inject TestClock clock;
   @Inject TestRecords records;
@@ -153,9 +157,11 @@ class RecordDownloadTest {
     for (var at = 0; at < results.length; at++) {
       sender.check(files.get(at), results[at]);
       if (results[at] != Compared.MATCHED) {
-        by.post("/files/" + files.get(at) + "/confirm", Map.of("theirs", true))
+        by.post(
+                "/files/" + files.get(at) + "/confirm",
+                Map.of("theirs", true, "name", TestSender.NAME))
             .then()
-            .statusCode(204);
+            .statusCode(200);
       }
     }
     releases.runDue();
@@ -236,6 +242,7 @@ class RecordDownloadTest {
   void oneIsWrittenDownAndThenGivenOut() {
     var file = receiveOne();
     assertThat(page(opened).getString("rounds[0].files[0].firstDownloadedAt")).isNull();
+    clock.forward(Duration.ofMinutes(1));
     var answer = download(file);
     assertThat(given(answer))
         .isEqualTo("https://store.example/%s?as=7KQ-4TX-1.pdf&n=1".formatted(storedName(file)));
@@ -411,7 +418,7 @@ class RecordDownloadTest {
         """
         SET LOCAL session_replication_role = replica;
         INSERT INTO transfers.delivery SELECT (jsonb_populate_record(d, jsonb_build_object(
-            'id', '%2$s', 'round', %3$d, 'sender_name', 'Later Sender') || '%5$s')).*
+            'id', '%2$s', 'press', '%2$s', 'round', %3$d, 'sender_name', 'Later Sender') || '%5$s')).*
           FROM transfers.delivery d
           WHERE id = (SELECT subject_id FROM core.incoming_file WHERE id = '%1$s');
         INSERT INTO core.incoming_file SELECT (jsonb_populate_record(f, jsonb_build_object(
@@ -434,7 +441,9 @@ class RecordDownloadTest {
     assertThat(page.getList("rounds.senderName", String.class))
         .containsExactly("Later Sender", TestSender.NAME);
     assertThat(page.getString("rounds[0].files[0].savedAs")).isEqualTo("7KQ-4TX-round2-1.pdf");
+    clock.forward(Duration.ofMinutes(1));
     assertThat(given(download(second))).contains("?as=7KQ-4TX-round2-1.pdf&");
+    clock.forward(Duration.ofMinutes(1));
     assertThat(given(download(first))).contains("?as=7KQ-4TX-1.pdf&");
     assertThat(entries())
         .hasSize(2)
@@ -490,7 +499,8 @@ class RecordDownloadTest {
       if (change.startsWith("compared")) {
         assertThat(page.getString("rounds[0].files[0].compared")).isNull();
       } else {
-        assertThat(page.getList("rounds[0].leftOut")).isEqualTo(List.of(Map.of("count", 1)));
+        assertThat(page.getList("rounds[0].leftOut.count", Integer.class)).containsExactly(1);
+        assertThat(page.getString("rounds[0].leftOut[0].why")).isNull();
       }
       given(download(file));
     } finally {
@@ -769,14 +779,19 @@ class RecordDownloadTest {
   void theRemovalOfTheOriginalAndADownloadDoNotDisturbEachOther() throws Exception {
     var file = receiveOne();
     clock.forward(Duration.ofHours(2));
-    // The removal leaves out what somebody holds, and does it later.
-    var answer = helper.whileOneWaits(lockOf(file), () -> download(file), () -> removals.runDue());
-    given(answer);
+    Callable<String> download = () -> given(download(file));
+    Callable<String> removal =
+        () -> {
+          removals.runDue();
+          return "removed";
+        };
+    // The removal waits for the practice, which the download has, and goes on after it.
+    for (var work : helper.whileLocked(lockOf(file), download, removal)) {
+      assertThat(work.get()).isNotEmpty();
+    }
     var gone =
         "SELECT original_gone_at IS NOT NULL FROM core.incoming_file WHERE id = '%s'"
             .formatted(file);
-    assertThat(one(gone)).isEqualTo("f");
-    removals.runDue();
     assertThat(one(gone)).isEqualTo("t");
     assertThat(firstDownload(file)).isNotEqualTo("never");
     given(download(file));
@@ -834,7 +849,6 @@ class RecordDownloadTest {
   @Test
   void itWorksWhileTheAddressOfTheOldPracticeIsOnHold() {
     var file = receiveOne();
-    practices.checkCompletely(practice, "0255501199");
     practices.proposeAddress(practice, CLINIC.entry(), "new@listing.example");
     given(download(file));
   }
@@ -951,7 +965,7 @@ class RecordDownloadTest {
     var staff = practices.person(practice, "STAFF");
     var theirs = practices.sessionOf(staff);
     given(download(theirs, staff, file));
-    downloadedBefore(opened, 49, practices.person(practice, "STAFF").id());
+    downloadedBefore(opened, 49, UUID.randomUUID());
     assertRefused(download(theirs, staff, file), 429, "too-many-downloads");
   }
 
@@ -961,7 +975,8 @@ class RecordDownloadTest {
     var file = receiveOne();
     var staff = practices.person(practice, "STAFF");
     var theirs = practices.sessionOf(staff);
-    downloadedBefore(opened, 599, practices.person(practice, "STAFF").id());
+    // By neither of the two, or the half of one person would already be over.
+    downloadedBefore(opened, 599, UUID.randomUUID());
     var answers =
         helper.whileLocked(
             lockOfRequest(), () -> download(file), () -> download(theirs, staff, file));
@@ -1010,7 +1025,7 @@ class RecordDownloadTest {
     var theirs = practices.person(stranger, "PRACTICE_ADMIN");
     var theirSession = practices.sessionOf(theirs);
     var second = practices.person(practice, "STAFF");
-    var third = practices.person(practice, "STAFF");
+    var third = practices.addStaff(practice);
     var secondSession = practices.sessionOf(second);
     var thirdSession = practices.sessionOf(third);
     var isThere = new CountDownLatch(2);
@@ -1060,15 +1075,11 @@ class RecordDownloadTest {
 
   @Test
   void theReplyInboxHearsOnceThatItArrivedAndNothingElse() {
-    practices.checkInbox(practice, "inbox.downloads@clinic.example");
     receive(opened, Compared.MATCHED, Compared.NOT_FOUND);
     emails.sendDue();
-    var told =
-        SentEmails.all().stream()
-            .filter(email -> email.toString().contains("inbox.downloads@clinic.example"))
-            .toList();
+    var told = toTheInbox();
     assertThat(told).hasSize(1);
-    assertThat(told.getFirst().toString() + told.getFirst().text())
+    assertThat(told.getFirst().subject() + told.getFirst().text())
         .contains("7KQ-4TX")
         .doesNotContain("Zoë", CLINIC.name(), "7KQ-4TX-1", "MATCHED", "1961");
     releases.runDue();
@@ -1079,6 +1090,9 @@ class RecordDownloadTest {
 
   @Test
   void withoutAReplyInboxThePageSaysItAllTheSame() {
+    helper.asAdministrator(
+        "SET LOCAL session_replication_role = replica; DELETE FROM core.practice_check WHERE practice_id = '%s'"
+            .formatted(practice.id()));
     receiveOne();
     assertThat(one("SELECT count(*) FROM core.email WHERE template = 'RECORD_ARRIVED'"))
         .isEqualTo("0");
@@ -1088,26 +1102,21 @@ class RecordDownloadTest {
   /** It waits while the practice is suspended, and isn't sent when nothing is left to open. */
   @Test
   void theEmailWaitsForTheEndOfASuspensionAndIsNotSentForFilesThatAreGone() {
-    practices.checkInbox(practice, "inbox.downloads@clinic.example");
     var file = receiveOne();
     practices.suspend(practice);
     emails.sendDue();
-    assertThat(SentEmails.all())
-        .noneMatch(email -> email.toString().contains("inbox.downloads@clinic.example"));
+    assertThat(toTheInbox()).isEmpty();
     helper.asAdministrator(
         "UPDATE core.practice SET status = 'ACTIVE' WHERE id = '%s'".formatted(practice.id()));
     happens(Change.DELETED, file);
     clock.forward(Duration.ofHours(1));
     emails.sendDue();
-    assertThat(SentEmails.all())
-        .noneMatch(email -> email.toString().contains("inbox.downloads@clinic.example"));
+    assertThat(toTheInbox()).isEmpty();
   }
 
-  private List<String> toTheInbox() {
-    return SentEmails.all().stream()
-        .map(Object::toString)
-        .filter(email -> email.contains("inbox.downloads@clinic.example"))
-        .toList();
+  /** Without the receipts, which only name it for the answers. */
+  private List<Email> toTheInbox() {
+    return SentEmails.all().stream().filter(email -> email.to().equals(INBOX)).toList();
   }
 
   private String notDelivered() {
@@ -1120,7 +1129,6 @@ class RecordDownloadTest {
   @ParameterizedTest
   @CsvSource({"VIRUS_IN_ALL, 0", "DOWNLOADED, 0", "VIRUS_IN_ONE, 1"})
   void theEmailIsSentOnlyWhileItIsNeeded(String what, int times) {
-    practices.checkInbox(practice, "inbox.downloads@clinic.example");
     var files = receive(opened, Compared.MATCHED, Compared.MATCHED);
     switch (what) {
       case "VIRUS_IN_ALL" -> files.forEach(file -> happens(Change.VIRUS, file));
@@ -1137,7 +1145,6 @@ class RecordDownloadTest {
   @ParameterizedTest
   @CsvSource({"RETURNED, 1", "NO_MAILBOX, 1", "COMPLAINT, 0"})
   void anEmailThatComesBackIsSaidOnce(EmailReports.Kind kind, String times) {
-    practices.checkInbox(practice, "inbox.downloads@clinic.example");
     receiveOne();
     emails.sendDue();
     assertThat(toTheInbox()).hasSize(1);
@@ -1152,7 +1159,6 @@ class RecordDownloadTest {
   /** It was too late after a long suspension, and nobody has seen the files. */
   @Test
   void anEmailThatNeverLeftIsSaid() {
-    practices.checkInbox(practice, "inbox.downloads@clinic.example");
     receiveOne();
     practices.suspend(practice);
     emails.sendDue();
