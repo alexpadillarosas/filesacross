@@ -123,6 +123,8 @@ class CallAgainTest {
   void aCallIsGoneUntilThatDay() {
     var which = locked();
     assertThat(all.listed(which, "callAgainOn")).isNull();
+    // After the lock in the History.
+    clock.forward(SECOND);
     putOff(which, "2026-12-28");
     for (var role : List.of("STAFF", "PRACTICE_ADMIN")) {
       var who = practices.person(all.one(), role);

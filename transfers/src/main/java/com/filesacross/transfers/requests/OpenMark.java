@@ -14,7 +14,7 @@ import java.util.List;
  * as soon as anything of that changes, and says nothing else.
  *
  * <p>It is calculated from all of them each time, which is quick enough to need no counter: the
- * whole question took about 50 ms, with 500 of them as with 2,000 (December 2026, a laptop).
+ * whole question took about 0.1 seconds with 2,000 of them (January 2027, a small server).
  *
  * @param value a hash, or null when there are too many open ones
  * @param askAgain how long to wait before asking whether it is still the same

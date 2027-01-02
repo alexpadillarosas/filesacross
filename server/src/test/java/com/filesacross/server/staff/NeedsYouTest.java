@@ -744,7 +744,7 @@ class NeedsYouTest {
     practices.replaceAddress(all.two(), replaced.entry(), remember("new@middle.example"));
     var toSend = all.sent();
     all.close(toSend);
-    all.reopen(toSend).then().statusCode(200);
+    all.reopen(toSend).then().statusCode(204);
     assertThat(seen.ids(all.one())).hasSize(3);
     if (what.equals("switched off")) {
       practices.switchOff(all.one());
@@ -1086,7 +1086,6 @@ class NeedsYouTest {
     // A server that has just started is slower, and that is another question.
     assertThat(seen.ids(all.one(), staff)).hasSize(300 + 1175 + 235).doesNotHaveDuplicates();
     isFast(session, "needs-you", "needs-you/mark", "requests/list");
-    explain("5000", staff.id(), session);
 
     // So many fit into the list that updates by itself, and into the Map.
     change(
@@ -1108,8 +1107,6 @@ class NeedsYouTest {
         "requests/open",
         "requests/open/mark");
 
-    explain("2000", staff.id(), session);
-    org.assertj.core.api.Assertions.fail("MEASURED\n" + SAID);
     // With a tenth of them, it asks the database as often.
     var statements = statements(staff.id(), session);
     change(
@@ -1122,85 +1119,6 @@ class NeedsYouTest {
     assertThat(getIn(session, here("requests/open")).jsonPath().getList("requests"))
         .hasSizeBetween(190, 210);
     assertThat(statements(staff.id(), session)).isEqualTo(statements);
-  }
-
-  private static final StringBuilder SAID = new StringBuilder();
-
-  private void explain(String many, UUID person, String session) {
-    var listening =
-        (DataSource)
-            Proxy.newProxyInstance(
-                DataSource.class.getClassLoader(),
-                new Class<?>[] {DataSource.class},
-                (_, method, arguments) -> {
-                  var connection = (Connection) method.invoke(database, arguments);
-                  return Proxy.newProxyInstance(
-                      Connection.class.getClassLoader(),
-                      new Class<?>[] {Connection.class},
-                      (_, called, with) -> {
-                        var made = called.invoke(connection, with);
-                        if (!called.getName().equals("prepareStatement")) {
-                          return made;
-                        }
-                        return Proxy.newProxyInstance(
-                            Connection.class.getClassLoader(),
-                            new Class<?>[] {java.sql.PreparedStatement.class},
-                            (_, asked, values) -> {
-                              if (asked.getName().equals("executeQuery")) {
-                                var real =
-                                    ((java.sql.PreparedStatement) made)
-                                        .unwrap(org.postgresql.PGStatement.class)
-                                        .toString()
-                                        .replaceAll("unnest\\((\\('\\{[^']*\\}'\\)|'\\{[^']*\\}')\\)", "unnest(($1)::uuid[])");
-                                var start = System.nanoTime();
-                                try (var plain = connection.createStatement();
-                                    var lines =
-                                        plain.executeQuery("EXPLAIN (ANALYZE, BUFFERS) " + real)) {
-                                  var all = new StringBuilder();
-                                  while (lines.next()) {
-                                    all.append("\nPLAN ").append(lines.getString(1));
-                                  }
-                                  var took = (System.nanoTime() - start) / 1_000_000;
-                                  SAID.append(String.format(
-                                      "MEASURE %s %d ms: %s%s",
-                                      many,
-                                      took,
-                                      real.replaceAll("\\s+", " ")
-                                          .substring(
-                                              0,
-                                              Math.min(160, real.replaceAll("\\s+", " ").length())),
-                                      took > 25 ? all : "") + "\n");
-                                }
-                              }
-                              try {
-                                return asked.invoke(made, values);
-                              } catch (java.lang.reflect.InvocationTargetException e) {
-                                throw e.getCause();
-                              }
-                            });
-                      });
-                });
-    var scope = PracticeScope.of(all.one().id());
-    var who = SignedIn.with(person, session);
-    SAID.append("MEASURE needs-you" + "\n");
-    new NeedsYou(places, new Transactions(listening), gate, clock).of(scope, who);
-    SAID.append("MEASURE list" + "\n");
-    var requests =
-        new Requests(
-            places,
-            new Transactions(listening),
-            answers,
-            notices,
-            reminders,
-            extensions,
-            uploads,
-            keys,
-            gate,
-            clock);
-    requests.list(
-        scope, who, com.filesacross.transfers.requests.RequestPage.OpenOrFinished.OPEN, null);
-    SAID.append("MEASURE open" + "\n");
-    requests.allOpen(scope, who);
   }
 
   private String here(String what) {
@@ -1217,7 +1135,6 @@ class NeedsYouTest {
       var time = Duration.ofNanos(System.nanoTime() - start);
       answer.then().statusCode(200);
       LOG.infof("%s took %d ms", what, time.toMillis());
-      SAID.append(what + " took " + time.toMillis() + "\n");
       assertThat(time).as(what).isLessThan(Duration.ofSeconds(2));
     }
   }
