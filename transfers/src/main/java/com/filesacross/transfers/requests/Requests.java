@@ -8,6 +8,7 @@ import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.ReleasedFiles;
 import com.filesacross.core.files.UploadSwitch;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.gate.Gate;
@@ -33,6 +34,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -74,6 +76,7 @@ public class Requests {
   private final RequestAnswers answers;
   private final EndNotices notices;
   private final ReminderPlans reminders;
+  private final LinkExtensions extensions;
   private final UploadSwitch uploads;
   private final Gate gate;
   private final Clock clock;
@@ -83,11 +86,13 @@ public class Requests {
       RequestAnswers answers,
       EndNotices notices,
       ReminderPlans reminders,
+      LinkExtensions extensions,
       UploadSwitch uploads,
       Gate gate,
       Clock clock) {
     this.notices = notices;
     this.reminders = reminders;
+    this.extensions = extensions;
     this.uploads = uploads;
     this.answers = answers;
     this.transactions = transactions;
@@ -254,6 +259,8 @@ public class Requests {
                   : null,
               sent(connection, request),
               one.status() == Status.BEING_CHECKED ? checked(connection, request) : null,
+              one.status() == Status.RECEIVED ? received(connection, request) : null,
+              RecordDownloads.rounds(connection, request),
               notAccepted(connection, request, returned),
               deleted(connection, request, returned),
               returned != null && returned.why().isBySender() ? returned.why() : null,
@@ -263,6 +270,7 @@ public class Requests {
               perhapsWrong(connection, request, one.status()),
               AnswerRows.of(connection, request),
               answers.resumeOf(connection, request, one.status()),
+              extensions.timeOf(connection, request, one.status()).orElse(null),
               one.status() == Status.WAITING_FOR_SIGNATURE
                   ? FormEmailRows.address(connection, pack.id())
                   : null,
@@ -345,6 +353,18 @@ public class Requests {
             : null);
   }
 
+  /** Only how many. {@link RecordDownloads#rounds} has the files themselves. */
+  private static OpenedRequest.Received received(Connection connection, UUID request)
+      throws SQLException {
+    var released = ReleaseRows.released(connection, request);
+    return released.isEmpty()
+        ? null
+        : new OpenedRequest.Received(
+            released.get().at(),
+            ReleasedFiles.of(connection, released.get().delivery()).size(),
+            countOf(released.get().leftOut()));
+  }
+
   /** Until others are sent. What is in the draft now isn't said, and changes nothing here. */
   private static OpenedRequest.NotAccepted notAccepted(
       Connection connection, UUID request, DeliveryRows.Returned returned) throws SQLException {
@@ -353,11 +373,13 @@ public class Requests {
     }
     return new OpenedRequest.NotAccepted(
         countOf(returned.refused()),
-        FileNotices.toldOf(connection, Outbox.Subject.refusedFiles(request), returned.at()));
+        FileNotices.toldOfReturn(
+            connection, request, Outbox.Subject.refusedFiles(request), returned.at()));
   }
 
-  private static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
-    var reasons = new TreeMap<RefusedWhy, Integer>();
+  /** Last is null, for every reason that this release doesn't know. */
+  static SortedMap<RefusedWhy, Integer> countOf(List<RefusedWhy> refused) {
+    var reasons = new TreeMap<RefusedWhy, Integer>(Comparator.nullsLast(Comparator.naturalOrder()));
     refused.forEach(why -> reasons.merge(why, 1, Integer::sum));
     return reasons;
   }
@@ -370,7 +392,8 @@ public class Requests {
                 || returned.why() == ReturnedWhy.NOT_CHECKED)
         ? new OpenedRequest.Deleted(
             returned.why(),
-            FileNotices.toldOf(connection, Outbox.Subject.deletedFiles(request), returned.at()))
+            FileNotices.toldOfReturn(
+                connection, request, Outbox.Subject.deletedFiles(request), returned.at()))
         : null;
   }
 

@@ -5,7 +5,8 @@ on:
   workflow_call:
   pull_request:
   push:
-    branches: [main]
+    # The second ones are checked here before they go anywhere else.
+    branches: [main, 'build/check-*']
 
 # Read-only, no secrets and no AWS (Q-35).
 permissions:
@@ -30,10 +31,15 @@ jobs:
           cache: npm
       - run: ./check.sh format lint types css colours modules versions app-tests size
 
-  server:
-    name: Server
+  # In parts, because one after the other they take hours.
+  server-parts:
+    name: Server ${{ matrix.part }} of 8
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,13 +52,55 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      - run: ./check.sh java-format java
+          cache: npm
+      - run: ./check.sh java
+        env:
+          FILESACROSS_JAVA_PART: ${{ matrix.part }}/8
+      # For the coverage of all parts together.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-${{ matrix.part }}
+          path: server/target/jacoco-quarkus.exec
+          if-no-files-found: error
+          retention-days: 1
 
-  browsers:
-    name: Browsers and API types
+  # The other Java tests, the finished package and the coverage of all parts.
+  server:
+    name: Server
+    needs: server-parts
     runs-on: ubuntu-24.04
-    # More than the limits in scripts/e2e.sh and scripts/website.sh together, which are 107 minutes.
-    timeout-minutes: 120
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: part-*
+          path: parts
+      # Where the rule about coverage looks for them.
+      - run: |
+          for part in parts/*; do
+            mkdir "$(basename "$part")" && mv "$part" "$(basename "$part")/target"
+          done
+      - run: scripts/check-java.sh
+        env:
+          FILESACROSS_JAVA_PART: rest/8
+
+  package:
+    name: API types and website
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,13 +117,75 @@ jobs:
       - run: npm ci --no-audit
       # The versions that belong to the locked Playwright.
       - run: npx playwright install --with-deps chromium firefox webkit
-      - run: ./check.sh api browsers website upload
+      - run: ./check.sh java-format api website upload
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: browser-traces
+          name: website-traces
           path: test-results/
           retention-days: 7
+
+  browser-parts:
+    name: Browsers ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    # More than the limits of the longest part in scripts/e2e.sh.
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [chrome, firefox, webkit, super-admin]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --no-audit
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: ./check.sh browsers
+        env:
+          FILESACROSS_BROWSER_PART: ${{ matrix.part }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-${{ matrix.part }}
+          path: target/e2e/screens
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-traces-${{ matrix.part }}
+          path: test-results/
+          retention-days: 7
+
+  browsers:
+    name: Every screen was checked
+    needs: browser-parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: screens-*
+          path: parts
+      - run: |
+          mkdir screens
+          for file in parts/*/*.txt; do cat "$file" >> "screens/$(basename "$file")"; done
+          node scripts/check-screens.mjs screens
 
   # Beside the browsers, so that neither job gets long.
   start:
@@ -106,7 +216,7 @@ jobs:
           retention-days: 7
 
   infra:
-    name: Servers and releases
+    name: Files for servers
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -124,7 +234,49 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
-      - run: ./check.sh infra migrations proxy release backup
+      - run: ./check.sh infra migrations proxy
+
+  release:
+    name: Releases
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history with its tags, to compare with the last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: ./check.sh release
+
+  backup:
+    name: Backups
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history with its tags, to compare with the last release.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: corretto
+          java-version: '25'
+          cache: maven
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: ./check.sh backup
 
   security:
     name: Security
@@ -134,7 +286,20 @@ jobs:
   all-checks:
     name: all-checks
     if: always()
-    needs: [apps, server, browsers, start, infra, security]
+    needs:
+      [
+        apps,
+        server-parts,
+        server,
+        package,
+        browser-parts,
+        browsers,
+        start,
+        infra,
+        release,
+        backup,
+        security,
+      ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

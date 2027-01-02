@@ -494,12 +494,14 @@ class EmailWorkerTest {
       case PRACTICE_CHANGED -> columns.put("practice_identity_id", "gen_random_uuid()");
       case FILE_CHANGED -> columns.put("file_id", "gen_random_uuid()");
       case REQUEST_ENDS_SOON,
+          LINK_ENDS_SOON,
           REQUEST_ANSWERED,
           PRACTICE_STILL_SUSPENDED,
           CHANGE_WAITS,
           CHANGE_WAITS_FOR_SUPER_ADMIN,
           ADDRESS_REPLACED,
-          CHECK_DELAYED_FOR_PRACTICE ->
+          CHECK_DELAYED_FOR_PRACTICE,
+          RECORD_ARRIVED ->
           columns.put("about_id", "gen_random_uuid()");
       case REQUEST, REQUEST_REMINDER, FORM_TO_SIGN -> {
         columns.put("about_id", "gen_random_uuid()");
@@ -507,7 +509,14 @@ class EmailWorkerTest {
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
       }
-      case REQUEST_ENDED, FILES_NEED_ANSWER, FILES_NOT_ACCEPTED, FILES_DELETED, CHECK_DELAYED -> {
+      case REQUEST_ENDED,
+          FILES_NEED_ANSWER,
+          FILES_NOT_ACCEPTED,
+          FILES_DELETED,
+          FILES_GONE,
+          CHECK_DELAYED,
+          SENDING_RECEIPT,
+          SENDING_RECEIPT_INCOMPLETE -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");
         columns.put("reply_to", "'reply@clinic.example'");
@@ -562,12 +571,14 @@ class EmailWorkerTest {
   @EnumSource(
       names = {
         "REQUEST_ENDS_SOON",
+        "LINK_ENDS_SOON",
         "PRACTICE_STILL_SUSPENDED",
         "REQUEST_ANSWERED",
         "CHANGE_WAITS",
         "CHANGE_WAITS_FOR_SUPER_ADMIN",
         "SCANS_LATE",
-        "CHECK_DELAYED_FOR_PRACTICE"
+        "CHECK_DELAYED_FOR_PRACTICE",
+        "RECORD_ARRIVED"
       })
   void aNoticeIsStoredWithoutAnAddress(Template template) {
     assertThatThrownBy(() ->

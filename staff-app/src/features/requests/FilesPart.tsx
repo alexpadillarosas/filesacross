@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import type { OpenedRequest } from '../../api/requests';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
+import { Incomplete } from './Incomplete';
 import { useRefusedText } from './useRefusedText';
 
 type Told = NonNullable<OpenedRequest['notAccepted']>['told'];
@@ -11,18 +12,31 @@ const TAKEN_BACK = ['NOT_THEIRS', 'CANCELLED'] as const;
 const ABOUT_PEOPLE = ['OTHER_PERSON', 'SEVERAL_PEOPLE'] as const;
 
 /**
- * What the practice must know of files that it hasn't got: that they are checked, that none was
- * accepted, that they were deleted or taken back, or that this Request may be wrong. Never a name of
- * one, because nobody has said yet that they are for this practice.
+ * What the practice must know of files: that they are checked, that it has them and what is missing,
+ * that none was accepted, that they were deleted or taken back, or that this Request may be wrong.
+ * Never a name of one, because nobody has confirmed yet that they are for this practice.
  */
-export function FilesPart({ request }: { request: OpenedRequest }) {
+export function FilesPart(props: {
+  request: OpenedRequest;
+  /** The files themselves stand on the page, with what is missing. */
+  isRecordShown: boolean;
+}) {
+  const { request, isRecordShown } = props;
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
+  const received = isRecordShown ? undefined : request.received;
   const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
-  if (!checked && !notAccepted && !deleted && !takenBack && perhapsWrong.length === 0) {
+  if (
+    !checked &&
+    !received &&
+    !notAccepted &&
+    !deleted &&
+    !takenBack &&
+    perhapsWrong.length === 0
+  ) {
     return null;
   }
   const toldText = (told: Told) =>
@@ -41,6 +55,10 @@ export function FilesPart({ request }: { request: OpenedRequest }) {
           )}
         </>
       )}
+      {received && (
+        <p>{t('files.received', { count: received.files, moment: momentText(received.at) })}</p>
+      )}
+      {received && <Incomplete leftOut={received.leftOut} />}
       {takenBack && (
         <p>
           {t(`files.takenBack.${takenBack}`)}

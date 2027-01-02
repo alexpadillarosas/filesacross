@@ -546,7 +546,24 @@ public enum Setting {
       5_000,
       50_000,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /** So much longer a link works when somebody gives it more time, up to {@link #LONGEST_LINK}. */
+  UPLOAD_LINK_EXTENSION(
+      "upload-link.extension", Type.DAYS, 30, 7, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end of such a link the practice is told. Halfway through its life, when
+   * that is later.
+   */
+  UPLOAD_LINK_WARNING(
+      "upload-link.warning", Type.DAYS, 7, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * Of the received files of one request, all together. One person gets at most half of them, so
+   * that nobody can use up what the others need. That is three times as many as {@link
+   * #UPLOAD_FILES}, and far more than anybody needs, so it stops only programs. It doesn't limit
+   * how many different files somebody can take with a session that isn't theirs.
+   */
+  DOWNLOADS_PER_DAY(
+      "download.per-day", Type.COUNT, 600, 100, 3000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

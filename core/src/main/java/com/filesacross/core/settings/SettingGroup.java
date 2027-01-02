@@ -55,7 +55,8 @@ public enum SettingGroup {
           REQUEST_WARNING,
           UNSIGNED_REQUEST_KEPT,
           OPEN_LIST_REFRESH,
-          NOTES_PER_DAY ->
+          NOTES_PER_DAY,
+          DOWNLOADS_PER_DAY ->
           REQUESTS;
       case TIME_TO_UNDO,
           SENDINGS_PER_DAY,
@@ -68,7 +69,9 @@ public enum SettingGroup {
           LATEST_CHOSEN_REMINDER,
           LINK_AFTER_PAUSE,
           LONGEST_LINK,
-          DATE_CHANGES_PER_DAY ->
+          DATE_CHANGES_PER_DAY,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING ->
           SENDING;
       case WRONG_LINK_CODES_BY_NETWORK,
           LINK_CODE_BLOCK,

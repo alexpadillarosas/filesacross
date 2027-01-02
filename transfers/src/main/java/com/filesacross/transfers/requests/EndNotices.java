@@ -216,7 +216,7 @@ public class EndNotices implements ModuleEmails {
     history.record(connection, HistoryEvent.ENDED_EMAIL_NOT_DELIVERED, Actor.JOB, email.subject());
   }
 
-  private static boolean isNotDelivered(EmailReports.Kind kind) {
+  static boolean isNotDelivered(EmailReports.Kind kind) {
     return kind == EmailReports.Kind.NOT_TRIED
         || kind == EmailReports.Kind.RETURNED
         || kind == EmailReports.Kind.NO_MAILBOX;

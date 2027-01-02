@@ -131,7 +131,8 @@ printf '%s\n' STAFF_HOST=app.filesacross.com VISITOR_HOST=secure.filesacross.com
   RELEASES_BUCKET=invented AWS_REGION=ap-southeast-2 HEALTH_SECONDS=60 RETURN_SECONDS=60 \
   AUTHENTICATOR_KEY=invented-key SENDING_ADDRESS=no-reply@filesacross.com EMAIL_REPORTS=invented-queue \
   EVIDENCE_BUCKET=invented-evidence CHANGES_BUCKET=invented-changes LINK_KEY_VERSION=1 QUARKUS_PROFILE=dev \
-  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming SCAN_RESULTS=invented-scans >"$work/settings"
+  UPLOADS= INCOMING_ADDRESS=http://127.0.0.1:4566/invented-incoming \
+  RECORDS_ADDRESS=http://127.0.0.1:4566/invented-records SCAN_RESULTS=invented-scans >"$work/settings"
 # Certificates that only the throwaway server trusts.
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 300 \
   -subj /CN=invented -addext 'subjectAltName=DNS:app.filesacross.com,DNS:secure.filesacross.com' \
@@ -174,6 +175,8 @@ part_1() {
     /etc/systemd/system/filesacross-email.socket /etc/systemd/system/filesacross-email@1.service \
     /etc/systemd/system/filesacross-files.socket /etc/systemd/system/filesacross-files@1.service \
     /etc/systemd/system/filesacross-uploads.socket /etc/systemd/system/filesacross-uploads@1.service \
+    /etc/systemd/system/filesacross-records.socket /etc/systemd/system/filesacross-records@1.service \
+    /etc/systemd/system/filesacross-downloads.socket /etc/systemd/system/filesacross-downloads@1.service \
     /etc/systemd/system/filesacross-scans.socket /etc/systemd/system/filesacross-scans@1.service \
     /etc/systemd/system/filesacross-fetch.socket /etc/systemd/system/filesacross-fetch@1.service \
     /etc/systemd/system/filesacross-check.socket /etc/systemd/system/filesacross-check@1.service \
@@ -987,6 +990,99 @@ END
   check_not "nor is a file in the log of its helper" sh -c \
     "docker exec '$BOX' journalctl --no-pager -t upload-one | grep '$file'"
 
+  say "" "The release of files"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-records.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-records/' /tmp/ask-files.py >"$work/ask-records.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-records.py' <"$work/ask-records.py"
+  record_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-records.py; }
+  local sent=0190c1a0-0000-7000-8000-0000000000f6
+  has_copy() { box test -e "/run/invented/records/$sent"; }
+  box mkdir -p -m 1777 /run/invented/incoming /run/invented/records
+  box sh -c "printf Invented >/run/invented/incoming/$sent"
+  check "a file is copied with the keys of the server's own role" \
+    test "$(echo "copy $sent invented 8" | record_one)" = ok
+  check "whole" test "$(box cat "/run/invented/records/$sent")" = Invented
+  check "the server hears that it is there" test "$(echo "find $sent" | record_one)" = "found 8"
+  check "it is deleted" test "$(echo "remove $sent" | record_one)" = ok
+  check_not "and gone" has_copy
+  check "which it hears, too" test "$(echo "find $sent" | record_one)" = missing
+  check "nothing to delete is as good" test "$(echo "remove $sent" | record_one)" = ok
+  check "another file than the scanned one isn't copied" \
+    test "$(echo "copy $sent another 8" | record_one)" = changed
+  check_not "and leaves nothing" has_copy
+  check "one that is gone is missing" \
+    test "$(echo "copy ${sent%6}7 invented 8" | record_one)" = missing
+  box touch /run/invented/copy-breaks
+  check "a copy that breaks after the store said that all is well has failed" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  box rm /run/invented/copy-breaks
+  box touch /run/invented/copy-slow
+  check "a slow one is waited for" test "$(echo "copy $sent invented 8" | record_one)" = ok
+  box rm /run/invented/copy-slow
+  check "it refuses to read a file" test "$(echo "read $sent" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never an exchanged file" \
+    test "$(echo "copy $sent invented 8" | record_one)" = failed
+  check "nor a missing one" test "$(echo "find $sent" | record_one)" = failed
+  check "nor a deleted one" test "$(echo "remove $sent" | record_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t record-one | grep -q "Amazon S3 refused: 403 AccessDenied"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|invented-incoming|X-Amz|invented-role-token'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t record-one | grep '$sent'"
+
+  say "" "The download of a received file"
+  check "only the server can ask for it" box sh -c \
+    '[ "$(stat -c "%U %a" /run/filesacross-downloads.sock)" = "filesacross 600" ]'
+  box sed 's/filesacross-files/filesacross-downloads/' /tmp/ask-files.py >"$work/ask-downloads.py"
+  docker exec -i "$BOX" sh -c 'cat >/tmp/ask-downloads.py' <"$work/ask-downloads.py"
+  download_one() { docker exec -i --user filesacross "$BOX" python3 -I /tmp/ask-downloads.py; }
+  check "a file that isn't there is missing" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = missing
+  box sh -c "printf Invented >/run/invented/records/$sent"
+  check "one of another size too" test "$(echo "link $sent 9 7KQ-4TX-1.pdf" | download_one)" = missing
+  signed=$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)
+  check "a whole one gets a signed address" \
+    sh -c "[ '${signed%%\?*}' = 'ok http://127.0.0.1:4566/invented-records/$sent' ]"
+  printf %s "${signed#ok }" | docker exec -i "$BOX" sh -c 'cat >/tmp/signed'
+  check "which gives the file, without any key" \
+    test "$(box sh -c 'curl -sf "$(cat /tmp/signed)"')" = Invented
+  check "and always as something to save" box sh -c \
+    'curl -sf -D - -o /dev/null "$(cat /tmp/signed)" | grep -i "^content-disposition: attachment; filename=\"7KQ-4TX-1.pdf\""'
+  box rm /tmp/signed
+  check "it takes no other name to save it under" \
+    test "$(echo "link $sent 8 Invented.pdf" | download_one)" = failed
+  check "and can't copy" test "$(echo "copy $sent invented 8" | download_one)" = failed
+  check "nor delete" test "$(echo "remove $sent" | download_one)" = failed
+  check "nor can the helper that copies give out an address" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | record_one)" = failed
+  box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
+  check "a store that refuses is never a missing file" \
+    test "$(echo "link $sent 8 7KQ-4TX-1.pdf" | download_one)" = failed
+  check "the log gets only the name of the problem" box sh -c \
+    'journalctl --no-pager -t download-one | grep -q "Amazon S3 refused: 403"'
+  box rm /run/invented/files-problem
+  check_not "no name, address or signature is in the log" sh -c \
+    "docker exec '$BOX' sh -c \"{ journalctl --no-pager; cat /var/log/filesacross/*; } |
+      grep -E 'invented-records|X-Amz|invented-role-token|7KQ-4TX'\""
+  check_not "nor is a file in the log of its helper" sh -c \
+    "docker exec '$BOX' journalctl --no-pager -t download-one | grep '$sent'"
+  # Under a name that no other store has.
+  local received=${sent%6}7
+  box sh -c "printf Invented >/run/invented/records/$received"
+  check "the helper of uploads doesn't find a received file" \
+    test "$(echo "find $received" | upload_one)" = missing
+  check "nor give out an address for one" \
+    test "$(echo "link $received 8 7KQ-4TX-1.pdf" | upload_one)" = failed
+  check "nor does the helper of the evidence read one" \
+    test "$(echo "read evidence $received 9" | files_one)" = missing
+  box rm "/run/invented/records/$received"
+  box rm -f "/run/invented/incoming/$sent" "/run/invented/records/$sent"
+
   say "" "The check of files"
   check "only the server can ask for it" box sh -c \
     'for one in scans fetch check; do
@@ -1077,6 +1173,10 @@ REFUSED NOT_SCANNABLE" ] || return 1
     "$(echo "fetch $good another $size 1000" | ask_one fetch)" = missing
   check "nor one that is gone" test \
     "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box sh -c "printf %s '$record' >/run/invented/records/0190c1a0-0000-7000-8000-0000000000f9"
+  check "nor one that was received already" test \
+    "$(echo "fetch 0190c1a0-0000-7000-8000-0000000000f9 invented $size 1000" | ask_one fetch)" = missing
+  box rm /run/invented/records/0190c1a0-0000-7000-8000-0000000000f9
   check "none of these left anything" nothing_is_left
 
   # A check that waits for its question, so that one can look around in it.
@@ -1274,7 +1374,11 @@ REFUSED NOT_SCANNABLE"
   too_much() {
     [ "$(remove_in_database "SELECT why FROM core.refused_file WHERE id = '$trap'")" = TOO_MUCH ]
   }
-  WAIT=90 check "it is refused, too" wait_until too_much
+  # As long as CHECK_TIME lets a check take, and a little more: on a slow disk 2 GB need more than a minute.
+  local since=$SECONDS
+  WAIT=330 check "it is refused, too" wait_until too_much
+  say "        after $((SECONDS - since)) seconds; left of it: $(remove_in_database "SELECT state || ', tries ' || check_tries ||
+    ', next ' || COALESCE(next_check::text, '-') || ', now ' || now() FROM core.incoming_file WHERE id = '$trap'")"
   check "the results are removed" test -z "$(box cat /run/invented/scans)"
   # The server dies between the fetch and the check, or anywhere else.
   box sh -c 'echo invented >/var/lib/filesacross-check/left'
@@ -1314,6 +1418,8 @@ REFUSED NOT_SCANNABLE"
     "$(echo "add 1 $line 12 $one ADDRESS_REVERSED $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
   check "and one that was confirmed again" test \
     "$(echo "add 1 $line 14 $one ADDRESS_CONFIRMED_AGAIN $form $form $line 2026-12-24T01:00:00Z" | log_one)" = ok
+  check "and a request whose time was over" test \
+    "$(echo "add 1 $line 15 $one REQUEST_EXPIRED $about" | log_one)" = ok
   while IFS= read -r question; do
     check "it doesn't know: $question" test "$(echo "$question" | log_one)" = failed
   done <<END
@@ -1337,6 +1443,7 @@ add 1 $line 10 $one ADDRESS_STOPPED $about
 add 1 $line 10 $one ADDRESS_REPLACED $about
 add 1 $line 10 $one ADDRESS_CONFIRMED_AGAIN $about
 add 1 $line 10 $one REQUEST_CLOSED $form $form $form 2026-12-24T01:00:00Z
+add 1 $line 10 $one REQUEST_EXPIRED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $form $form $form 2026-12-24T01:00:00Z
 add 1 $line 10 $one NOTE_DELETED $about Invented note
 add 1 $line 10 $one REQUEST_WITHDRAWN $about Invented Patient
@@ -1344,7 +1451,7 @@ add 1 $line 10 $one REQUEST_WITHDRAWN $form Invented 2026-12-24T01:00:00Z
 add 1 $line 10 $one REQUEST_WITHDRAWN $form $form - yesterday
 add 1 $line 10 $one REQUEST_WITHDRAWN $about --debug
 END
-  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 6
+  check "none of these was kept" test "$(box find /run/invented/changes -type f | wc -l | tr -d ' ')" = 7
   box sh -c 'echo "403 AccessDenied" >/run/invented/files-problem'
   check "a store that refuses is a failure" test \
     "$(echo "add 1 $line 13 $one REQUEST_WITHDRAWN $about" | log_one)" = failed

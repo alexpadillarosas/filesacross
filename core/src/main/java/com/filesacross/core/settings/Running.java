@@ -111,16 +111,21 @@ public enum Running {
           FORM_EMAILS_PER_DAY,
           FORM_EMAILS_PER_PRACTICE,
           SEARCHED_PAGES,
-          SEARCHED_LETTERS ->
+          SEARCHED_LETTERS,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING,
+          DOWNLOADS_PER_DAY ->
           NOTHING;
     };
   }
 
   /**
    * Whether a person can choose that a new value counts for what is open, too. When something that
-   * is closed is deleted stays as it was said, and so does the end of a link that was sent.
+   * is closed is deleted stays as it was said.
    */
   public static boolean canCountForOpenWork(Setting setting) {
-    return setting == Setting.REQUEST_TO_SIGN || setting == Setting.REQUEST_TO_SEND;
+    return setting == Setting.REQUEST_TO_SIGN
+        || setting == Setting.REQUEST_TO_SEND
+        || setting == Setting.UPLOAD_LINK;
   }
 }

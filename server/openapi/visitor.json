@@ -34,6 +34,18 @@
           }
         }
       },
+      "AnswerInvitationRequest" : {
+        "required" : [ "answer", "wording" ],
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "$ref" : "#/components/schemas/InvitationAnswer"
+          },
+          "wording" : {
+            "$ref" : "#/components/schemas/Wording"
+          }
+        }
+      },
       "AnswerKind" : {
         "type" : "string",
         "enum" : [ "NEEDS_HELP", "PHONE_FIRST", "NOT_A_PATIENT", "CANNOT_SEND" ]
@@ -305,6 +317,10 @@
         "format" : "date-time",
         "examples" : [ "2022-03-10T16:15:50Z" ]
       },
+      "InvitationAnswer" : {
+        "type" : "string",
+        "enum" : [ "YES" ]
+      },
       "KeptAnswer" : {
         "required" : [ "answers" ],
         "type" : "object",
@@ -367,10 +383,6 @@
             "$ref" : "#/components/schemas/Instant"
           }
         }
-      },
-      "LinkState" : {
-        "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED" ]
       },
       "LinkTime" : {
         "required" : [ "secondsLeft", "secondsUntilWarning" ],
@@ -460,6 +472,44 @@
           },
           "reopen" : {
             "type" : "boolean"
+          }
+        }
+      },
+      "OpenPage" : {
+        "required" : [ "page", "name", "phone", "secondsLeft", "secondsUntilWarning", "canStay" ],
+        "type" : "object",
+        "properties" : {
+          "page" : {
+            "$ref" : "#/components/schemas/UUID"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phone" : {
+            "type" : "string"
+          },
+          "colour" : {
+            "type" : "string"
+          },
+          "secondsLeft" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "secondsUntilWarning" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "canStay" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "OpenPageRequest" : {
+        "required" : [ "address" ],
+        "type" : "object",
+        "properties" : {
+          "address" : {
+            "type" : "string"
           }
         }
       },
@@ -577,6 +627,35 @@
       "RefusedWhy" : {
         "type" : "string",
         "enum" : [ "VIRUS", "PASSWORD", "NOT_SCANNABLE", "NOT_ACCEPTED", "WRONG_KIND", "DAMAGED", "TOO_MUCH", "OTHER_PERSON", "SEVERAL_PEOPLE", "NOT_THEIRS" ]
+      },
+      "Released" : {
+        "required" : [ "released", "files", "leftOut" ],
+        "type" : "object",
+        "properties" : {
+          "released" : {
+            "type" : "boolean"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "uuid",
+              "pattern" : "[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}"
+            }
+          },
+          "leftOut" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/RefusedWhy"
+            }
+          },
+          "address" : {
+            "type" : "string"
+          }
+        }
       },
       "ReminderDayProblem" : {
         "required" : [ "type", "status", "code", "why", "first", "last" ],
@@ -780,7 +859,7 @@
             "$ref" : "#/components/schemas/UUID"
           },
           "state" : {
-            "$ref" : "#/components/schemas/LinkState"
+            "$ref" : "#/components/schemas/ShownLinkState"
           },
           "practice" : {
             "$ref" : "#/components/schemas/AskingPractice"
@@ -803,6 +882,10 @@
             "$ref" : "#/components/schemas/LinkTime"
           }
         }
+      },
+      "ShownLinkState" : {
+        "type" : "string",
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED" ]
       },
       "SignFormRequest" : {
         "required" : [ "fingerprint", "confirmed", "method" ],
@@ -1111,10 +1194,13 @@
         }
       },
       "UploadedFiles" : {
-        "required" : [ "open", "files", "refused", "limits" ],
+        "required" : [ "open", "timeOver", "files", "refused", "limits" ],
         "type" : "object",
         "properties" : {
           "open" : {
+            "type" : "boolean"
+          },
+          "timeOver" : {
             "type" : "boolean"
           },
           "files" : {
@@ -1196,6 +1282,10 @@
       "Why" : {
         "type" : "string",
         "enum" : [ "KIND", "EMPTY", "TOO_LARGE", "TOO_MANY", "NAME" ]
+      },
+      "Wording" : {
+        "type" : "string",
+        "enum" : [ "FIRST" ]
       },
       "WrongDay" : {
         "type" : "string",
@@ -3708,6 +3798,78 @@
         "x-roles" : [ ]
       }
     },
+    "/api/visitor/links/{link}/invitation" : {
+      "post" : {
+        "operationId" : "answerInvitation",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnswerInvitationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "It is kept. A second one changes nothing"
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for everybody who doesn't hear of the release either, and when the address isn't usable any more. Trying again doesn't help",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Answer Invitation",
+        "tags" : [ "Invitation Resource" ],
+        "x-sign-in" : "RELEASED_LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
     "/api/visitor/links/{link}/leave" : {
       "post" : {
         "operationId" : "leaveLink",
@@ -3747,6 +3909,65 @@
         "summary" : "Leave Link",
         "tags" : [ "Link Resource" ],
         "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/links/{link}/released" : {
+      "post" : {
+        "operationId" : "wereFilesReleased",
+        "parameters" : [ {
+          "name" : "link",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Whether the practice has what was sent with this link. False for everybody whose browser didn't have it open after the code, also for a link that doesn't exist",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Released"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "not-found, for what is no ID",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable, or temporarily-unavailable when it takes too long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Were Files Released",
+        "tags" : [ "Release Resource" ],
+        "x-sign-in" : "RELEASED_LINK_VISITOR",
         "x-roles" : [ ]
       }
     },
@@ -4193,6 +4414,136 @@
         "summary" : "Download Signed Form",
         "tags" : [ "Sent Request Resource" ],
         "x-sign-in" : "LINK_VISITOR",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/open" : {
+      "post" : {
+        "operationId" : "openPublicPage",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/OpenPageRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "The page is open in this browser",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenPage"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "bad-request",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, the same for every reason and for an address that nobody has",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Open Public Page",
+        "tags" : [ "Public Page Visit Resource" ],
+        "x-sign-in" : "NONE",
+        "x-roles" : [ ]
+      }
+    },
+    "/api/visitor/public-pages/{page}/continue" : {
+      "post" : {
+        "operationId" : "continueOnPublicPage",
+        "parameters" : [ {
+          "name" : "page",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/UUID"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "The page is still open, with what it shows now",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/OpenPage"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "page-not-available, as above, and when it isn't open in this browser",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503" : {
+            "description" : "database-unavailable",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429" : {
+            "description" : "too-many-calls from this address in this minute. Retry-After says for how long",
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary" : "Continue On Public Page",
+        "tags" : [ "Public Page Visit Resource" ],
+        "x-sign-in" : "PAGE_VISITOR",
         "x-roles" : [ ]
       }
     },
