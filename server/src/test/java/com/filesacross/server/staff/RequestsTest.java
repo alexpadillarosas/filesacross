@@ -32,6 +32,7 @@ import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.FileNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
 import com.filesacross.transfers.requests.References;
+import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestLifecycle;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.StatusRefusedException;
@@ -85,6 +86,7 @@ class RequestsTest {
   @Inject FileNotices fileNotices;
   @Inject OutsideLog outside;
   @Inject DraftEnd drafts;
+  @Inject ReminderPlans plans;
 
   private Both both;
   private Person staff;
@@ -109,8 +111,10 @@ class RequestsTest {
     valley = entry("Valley Rooms", "0755502222");
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.files_asked, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email,"
@@ -973,7 +977,8 @@ class RequestsTest {
             notices,
             fileNotices,
             outside,
-            drafts);
+            drafts,
+            plans);
     var other = both.other();
     var pack = UUID.randomUUID();
     helper.asAdministrator(

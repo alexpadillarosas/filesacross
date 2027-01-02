@@ -14,12 +14,13 @@ import { join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { parse } from 'yaml';
-import { STAFF_HEADERS, visitorHeaders } from '../../config/page-headers.ts';
+import { staffHeaders, visitorHeaders } from '../../config/page-headers.ts';
 
 // Caddy makes its own certificates for these names, and asks nobody for one.
 const STAFF = 'app.localhost';
 const VISITOR = 'secure.localhost';
 const STORE = 'https://invented-incoming.s3.ap-southeast-2.amazonaws.com';
+const RECORDS = 'https://invented-records.s3.ap-southeast-2.amazonaws.com';
 const TOKEN = 'invented-token-5f2c';
 /** As long as the code that a phone scans. */
 const CODE = 'Inv3nted-c0de_ZqWxYvUtSrPnMkLjHgFdBcA98765x';
@@ -113,14 +114,15 @@ function statusOf(headers, body) {
 }
 
 /** Caddy leaves a space where there is no store, which means nothing. @param {unknown} header */
-const tidy = (header) => (typeof header === 'string' ? header.replaceAll(' ;', ';') : header);
+const tidy = (header) =>
+  typeof header === 'string' ? header.replaceAll(/ +(?=[ ;])/g, '') : header;
 
 /**
  * @param {import('node:http').IncomingHttpHeaders} headers
  * @param {string | undefined} [host]
  */
 function assertPageHeaders(headers, host = STAFF) {
-  const expected = host === STAFF ? STAFF_HEADERS : visitorHeaders(STORE);
+  const expected = host === STAFF ? staffHeaders(RECORDS) : visitorHeaders(STORE);
   for (const [name, value] of Object.entries(expected)) {
     assert.equal(tidy(headers[name.toLowerCase()]), value, name);
   }
@@ -144,7 +146,7 @@ before(async () => {
     ...['run', '--detach', '--name', PROXY, '--tmpfs', '/run/caddy'],
     ...['--publish', '127.0.0.1::80', '--publish', '127.0.0.1::443'],
     ...['--env', `STAFF_HOST=${STAFF}`, '--env', `VISITOR_HOST=${VISITOR}`],
-    ...['--env', `INCOMING_ADDRESS=${STORE}`],
+    ...['--env', `INCOMING_ADDRESS=${STORE}`, '--env', `RECORDS_ADDRESS=${RECORDS}`],
     ...['--volume', `${folder}:/opt/filesacross/current:ro`],
     ...['--volume', `${resolve('infra/caddy/Caddyfile')}:/etc/caddy/Caddyfile:ro`, IMAGE],
   );
@@ -208,12 +210,19 @@ describe('pages', () => {
       const found = stdout.matchAll(/"Content-Security-Policy":\["([^"]+)"\]/g);
       return [...new Set([...found].map(([, policy]) => tidy(policy)))].sort();
     };
-    const own = STAFF_HEADERS['Content-Security-Policy'];
-    const withStore = visitorHeaders(STORE)['Content-Security-Policy'];
+    /** @param {{ 'Content-Security-Policy': string }} headers */
+    const policyOf = (headers) => headers['Content-Security-Policy'];
+    const without = [policyOf(staffHeaders()), policyOf(visitorHeaders())].sort();
+    const withStore = policyOf(visitorHeaders(STORE));
+    const withRecords = policyOf(staffHeaders(RECORDS));
     assert.match(withStore, /connect-src 'self' https:\/\/invented-incoming\.[^ ;*]+;/);
-    assert.deepEqual(policies(), [own]);
-    assert.deepEqual(policies('--env', 'INCOMING_ADDRESS='), [own]);
-    assert.deepEqual(policies('--env', `INCOMING_ADDRESS=${STORE}`), [own, withStore].sort());
+    // Received files come from that store into frames, and nothing else does.
+    assert.match(withRecords, /connect-src 'self'; frame-src https:\/\/invented-records\.[^ ;*]+;/);
+    assert.deepEqual(policies(), without);
+    const empty = ['--env', 'INCOMING_ADDRESS=', '--env', 'RECORDS_ADDRESS='];
+    assert.deepEqual(policies(...empty), without);
+    const both = ['--env', `INCOMING_ADDRESS=${STORE}`, '--env', `RECORDS_ADDRESS=${RECORDS}`];
+    assert.deepEqual(policies(...both), [withRecords, withStore].sort());
   });
 
   it('files of the app are kept by the browser, and a missing one is not a page', async () => {

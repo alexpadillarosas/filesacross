@@ -14,6 +14,7 @@ import { OutOfDate } from '../../shared/OutOfDate';
 import { ToggleButton } from '../../shared/ToggleButton';
 import { useDateText } from '../../shared/useDateText';
 import { useNamesHidden } from '../../shared/useNamesHidden';
+import { usePlaceText } from '../../shared/usePlaceText';
 import { usePointerRest } from '../../shared/usePointerRest';
 import { useRepeatedly } from '../../shared/useRepeatedly';
 import { PartsEnd } from './PartsEnd';
@@ -219,10 +220,11 @@ export function Row(props: {
   const { t, i18n } = useTranslation();
   const dateText = useDateText();
   const statusText = useStatusText();
+  const placeText = usePlaceText();
   const { areHidden } = useNamesHidden();
   const { id, patient, oldPractice, appointment, reference, days, since } = request;
-  const { name, suburb, state } = oldPractice;
   const { aboutToLeave, addressNews, toSendAgain, emailState, pausedUntil, askedOn } = request;
+  const { linkEndsOn, linkOver } = request;
   const isAddressRight = addressNews === 'REPLACED' || addressNews === 'CONFIRMED_AGAIN';
   // Before it leaves again, nobody has to do anything. And only one that can be sent now says so.
   const news =
@@ -254,7 +256,7 @@ export function Row(props: {
       )}
       <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5 @max-4xl/beside:grid-cols-2">
         <Detail label={t('directory.entryTitle')}>
-          {t('directory.place', { name, suburb, state })}
+          {placeText(oldPractice)}
           {request.namedAs && (
             <span className="block font-normal">
               {t('requests.onForm', { name: request.namedAs })}
@@ -280,6 +282,13 @@ export function Row(props: {
           {askedOn && (
             <span className="block">
               {t('requests.askedOn', { day: longDate(askedOn, i18n.language) })}
+            </span>
+          )}
+          {linkEndsOn && (
+            <span className="block text-need">
+              {linkOver
+                ? t('requests.linkOver')
+                : t('requests.linkEndsOn', { day: longDate(linkEndsOn, i18n.language) })}
             </span>
           )}
           {request.hasNotes && <span className="block">{t('requests.hasNotes')}</span>}

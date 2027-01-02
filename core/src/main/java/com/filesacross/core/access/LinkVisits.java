@@ -279,21 +279,33 @@ public class LinkVisits {
    * ID. Otherwise two could wait for each other.
    */
   public static void endAll(Connection connection, Link link) throws SQLException {
-    for (var sql :
-        List.of(
+    try (var change =
+        connection.prepareStatement(
             """
             WITH held AS (SELECT id FROM core.link_visit WHERE grant_id = ? ORDER BY id FOR UPDATE)
             DELETE FROM core.link_visit v USING held WHERE v.id = held.id\
-            """,
+            """)) {
+      change.setObject(1, link.id());
+      change.executeUpdate();
+    }
+    forgetBrowsers(connection, link);
+  }
+
+  /**
+   * Only the second half of that. Whoever has the link open did what it was for, and its page still
+   * asks what came of it until the time of the visit is over. The link itself has ended, so the
+   * visit opens nothing.
+   */
+  public static void forgetBrowsers(Connection connection, Link link) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
             """
             WITH held AS (
               SELECT id FROM core.remembered_browser WHERE grant_id = ? ORDER BY id FOR UPDATE)
             DELETE FROM core.remembered_browser b USING held WHERE b.id = held.id\
             """)) {
-      try (var change = connection.prepareStatement(sql)) {
-        change.setObject(1, link.id());
-        change.executeUpdate();
-      }
+      change.setObject(1, link.id());
+      change.executeUpdate();
     }
   }
 

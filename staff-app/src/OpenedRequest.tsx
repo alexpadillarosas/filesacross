@@ -3,14 +3,26 @@ import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 import { openRequest, type OpenedBy, type OpenedRequest, type OpenResult } from './api/requests';
 import { notOpenedNow, onUnseenFailure, openedNow, type Opened } from './api/unseenFailures';
-import { withPatientCheck, withSignerCheck } from './features/requests/checks';
+import {
+  withDownload,
+  withoutFiles,
+  withPatientCheck,
+  withSignerCheck,
+} from './features/requests/checks';
 import { AnswerPart } from './features/requests/AnswerPart';
 import { FilesPart } from './features/requests/FilesPart';
 import { LinkLock } from './features/requests/LinkLock';
+import { LinkTime } from './features/requests/LinkTime';
+import { isFromPublicPage } from './features/requests/form';
+import { CheckFirst } from './features/requests/Missing';
+import { MoreFilesPart } from './features/requests/MoreFilesPart';
 import { NotesPart } from './features/requests/NotesPart';
 import { PatientCheckPart } from './features/requests/PatientCheckPart';
 import { EntryNews } from './features/requests/EntryNews';
 import { SIGNING } from './features/requests/places';
+import { RecordPart } from './features/requests/RecordPart';
+import { ReopenRequest } from './features/requests/ReopenRequest';
+import { roundOf } from './features/requests/round';
 import { RequestFacts } from './features/requests/RequestFacts';
 import { RequestHistory } from './features/requests/RequestHistory';
 import { SignedFormFile } from './features/requests/SignedFormFile';
@@ -41,6 +53,9 @@ type Found =
   Exclude<OpenResult<OpenedRequest>, { result: 'session-changed' }> | { result: 'failed' };
 
 export const isEnded = ({ status }: OpenedRequest) => status === 'COMPLETE' || status === 'CLOSED';
+/** Also once it is complete, somebody can ask for more files, and a check can be missing for that. */
+const isOverForCheck = (shown: OpenedRequest, check: 'PATIENT_CHECK' | 'SIGNER_CHECK') =>
+  isEnded(shown) && !shown.moreFiles?.missing.includes(check);
 
 /** One Request that somebody opened, for its own page and for the panel beside the Map. */
 export function useOpenedRequest(props: OpenedRequestProps) {
@@ -260,6 +275,12 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
     setWasLong(true);
   }
   const isStopped = useNewRequestsStopped();
+  /** Somebody writes what is missing in the files. Two buttons lead there. */
+  const [asksForMore, setAsksForMore] = useState(false);
+  if (isShort && asksForMore) {
+    // It can name the Patient, so it goes with the names.
+    setAsksForMore(false);
+  }
   /** Whether it was seen when it was signed. Whoever shows it later stays where they are. */
   const [wasSeen, setSeen] = useState<boolean>();
   if (wasSeen === undefined && of.news && found?.result === 'done' && found.shown.signedForm) {
@@ -295,6 +316,8 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
           isStopped,
           words,
           wasSeen,
+          asksForMore,
+          setAsksForMore,
         }).map(({ name, part }) => {
           const isAlwaysThere = WITHOUT_NAMES.has(name);
           const isHidden = isUnsure || (isShort && !isAlwaysThere);
@@ -316,6 +339,7 @@ export function OpenedParts({ of, isPracticeAdmin, isShort = false }: OpenedPart
  */
 const WITHOUT_NAMES: ReadonlySet<string> = new Set([
   ...['facts', 'entry', 'form', 'answer', 'files', 'send', 'lock', 'corrected', 'signing', 'stop'],
+  ...['linkTime', 'website', 'reopen'],
 ]);
 
 interface PartsProps extends Required<OpenedPartsProps> {
@@ -325,19 +349,57 @@ interface PartsProps extends Required<OpenedPartsProps> {
   words: { form: string; corrected: string };
   /** The Signed Form, when somebody signed it a moment ago. */
   wasSeen: boolean | undefined;
+  asksForMore: boolean;
+  setAsksForMore: (asks: boolean) => void;
 }
 
 /** In the order of the page. */
 function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
   const { of, shown, isPracticeAdmin, isShort, isStopped, words, wasSeen } = props;
+  const { asksForMore, setAsksForMore } = props;
   const { practice, request, email, onSessionChanged, page } = of;
   const { news, onSigned, onChanged, loadAgain, reload, onPart } = of;
   const { pack, status, signedForm } = shown;
   /** What nearly every part needs. */
   const all = { practice, email, onChanged, reload, onSessionChanged };
+  const round = roundOf(shown);
+  /** Hidden with the names, because it says whose they are. */
+  const record = {
+    name: 'record',
+    part: (
+      <RecordPart
+        {...all}
+        request={shown}
+        onStarted={(file, at) => {
+          onPart((before) => withDownload(before, file, at));
+        }}
+        onConfirmed={() => {
+          onPart(withoutFiles);
+          onChanged();
+        }}
+        onAskForMore={
+          shown.moreFiles && !asksForMore
+            ? () => {
+                setAsksForMore(true);
+              }
+            : undefined
+        }
+      />
+    ),
+  };
+  /** As above: what somebody wrote can name the Patient. */
+  const moreFiles = {
+    name: 'moreFiles',
+    part: <MoreFilesPart {...all} request={shown} isOpen={asksForMore} onOpen={setAsksForMore} />,
+  };
+  const isArrived = status === 'RECEIVED';
   return [
+    // Whoever opens it comes for the files.
+    ...(isArrived ? [record, moreFiles] : []),
     { name: 'facts', part: <RequestFacts request={shown} isShort={isShort} /> },
+    { name: 'reopen', part: <ReopenRequest {...all} request={shown} /> },
     { name: 'entry', part: <EntryNews request={shown} /> },
+    { name: 'website', part: status === 'NEW_FROM_WEBSITE' && <CheckFirst /> },
     {
       name: 'form',
       part: (
@@ -346,10 +408,16 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
         </Link>
       ),
     },
-    { name: 'answer', part: <AnswerPart {...all} request={shown} /> },
-    { name: 'files', part: <FilesPart request={shown} /> },
-    { name: 'send', part: <SendRequest {...all} request={shown} /> },
-    { name: 'lock', part: <LinkLock {...all} request={shown} /> },
+    { name: 'answer', part: <AnswerPart key={round} {...all} request={shown} /> },
+    {
+      name: 'files',
+      part: <FilesPart request={shown} isRecordShown={!isShort && shown.rounds.length > 0} />,
+    },
+    ...(isArrived ? [] : [moreFiles]),
+    { name: 'send', part: <SendRequest key={round} {...all} request={shown} /> },
+    { name: 'lock', part: <LinkLock key={round} {...all} request={shown} /> },
+    { name: 'linkTime', part: <LinkTime key={round} {...all} request={shown} /> },
+    ...(isArrived ? [] : [record]),
     {
       name: 'patientCheck',
       part: (
@@ -361,7 +429,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           dateOfBirth={shown.dateOfBirth}
           isNotBelieved={shown.notBelieved}
           check={shown.patientCheck}
-          canCheck={shown.canCheckPatient && !isEnded(shown)}
+          canCheck={shown.canCheckPatient && !isOverForCheck(shown, 'PATIENT_CHECK')}
           isSigned={status !== 'WAITING_FOR_SIGNATURE'}
           signed={signedForm}
           onChecked={(now) => {
@@ -372,7 +440,7 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
     },
     {
       name: 'corrected',
-      part: status === 'READY_TO_SEND' && !isStopped && (
+      part: status === 'READY_TO_SEND' && !isStopped && !isFromPublicPage(shown) && (
         <Link to={`/prepare/${pack}/corrected`} className={LINK}>
           {words.corrected}
         </Link>
@@ -418,14 +486,14 @@ function partsOf(props: PartsProps): { name: string; part: ReactNode }[] {
           {...all}
           pack={pack}
           signed={signedForm}
-          isEnded={isEnded(shown)}
+          isEnded={isOverForCheck(shown, 'SIGNER_CHECK')}
           onChecked={(now) => {
             onPart((before) => withSignerCheck(before, now));
           }}
         />
       ),
     },
-    { name: 'stop', part: <StopRequest {...all} request={shown} /> },
+    { name: 'stop', part: <StopRequest key={round} {...all} request={shown} /> },
     {
       name: 'notes',
       part: <NotesPart {...all} page={page} request={shown} isPracticeAdmin={isPracticeAdmin} />,

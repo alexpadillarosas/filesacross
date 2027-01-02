@@ -107,6 +107,9 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      if (from === 'CLOSED' && names.to) {
+        return t('history.reopened', { to: names.to });
+      }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {
         return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });
@@ -211,6 +214,12 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     if (event === 'FILES_REFUSED' && files && refused) {
       return t('history.filesRefused', { reasons: refusedText([{ why: refused, count: files }]) });
     }
+    if (event === 'FILES_RECEIVED' && files) {
+      const all = t('history.filesReceived', { count: files });
+      return entry.leftOut
+        ? `${all} ${t('history.receivedWithout', { count: entry.leftOut })}`
+        : all;
+    }
     if (event === 'FILES_LEFT_OUT' && files) {
       return t('history.filesLeftOut', { count: files });
     }
@@ -226,6 +235,35 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
     }
     if (event === 'FILES_RETURNED' && files && i18n.exists(why, { count: files })) {
       return t(why as 'history.filesReturned.NOT_CHECKED', { count: files });
+    }
+    const { file, round } = entry;
+    if (event === 'FILE_DOWNLOADED' && file) {
+      return round && round > 1
+        ? t('history.laterFileDownloaded', { number: file, round })
+        : t('history.fileDownloaded', { number: file });
+    }
+    if (event === 'RECEIVED_FILES_CONFIRMED' && files) {
+      const all = t('history.rightPatient', { count: files, patient });
+      return entry.blocked ? `${all} ${t('history.blockedToo', { count: entry.blocked })}` : all;
+    }
+    if (event === 'UNCONFIRMED_FILES_DELETED' && files) {
+      const isBlocked = entry.blocked === files;
+      const all =
+        round && round > 1
+          ? t(isBlocked ? 'history.laterBlockedDeleted' : 'history.laterUnconfirmedDeleted', {
+              count: files,
+              round,
+            })
+          : t(isBlocked ? 'history.blockedDeleted' : 'history.unconfirmedDeleted', {
+              count: files,
+            });
+      return entry.blocked && !isBlocked
+        ? `${all} ${t('files.blockedOfThem', { count: entry.blocked })}`
+        : all;
+    }
+    const receipt = `history.receiptNotDelivered.${entry.receipt ?? ''}`;
+    if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {
+      return t(receipt as 'history.receiptNotDelivered.DELIVERY');
     }
     const signed = `history.signed.${signedBy ?? ''}.${entry.method ?? ''}`;
     if (event === 'SIGNING_FINISHED' && i18n.exists(signed)) {

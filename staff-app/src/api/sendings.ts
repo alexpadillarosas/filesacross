@@ -122,6 +122,39 @@ export async function unlockLink(
   return result;
 }
 
+export type ExtendResult = UnlockResult | 'link-ended' | 'request-ended' | 'link-longest';
+
+/** The same link works for longer. Repeated, it counts once. Rejects when the server didn't decide. */
+export async function extendLink(
+  practice: string,
+  request: string,
+  pressedBy: string,
+  /** As the page showed it, so that nobody gives more or less than they saw. */
+  shown: { moves: number; until: string },
+): Promise<ExtendResult> {
+  const signal = AbortSignal.timeout(20_000);
+  const { response, error } = await api.POST(
+    '/api/staff/practices/{practice}/requests/{request}/extend',
+    { params: { path: { practice, request } }, body: { pressedBy, ...shown }, signal },
+  );
+  if (response.status === 204) {
+    return 'done';
+  }
+  switch (error?.code) {
+    case 'request-changed':
+    case 'link-ended':
+    case 'link-longest':
+    case 'request-ended':
+    case 'temporarily-unavailable':
+      return error.code;
+  }
+  const { result } = await refusalOf(error, practice, pressedBy, signal);
+  if (result === 'limit') {
+    throw new Error('No useful answer');
+  }
+  return result;
+}
+
 export type ResumeResult = UnlockResult | 'link-ended' | 'request-ended';
 
 /** The Old Practice can go on with the link that it has. Rejects when the server didn't decide. */

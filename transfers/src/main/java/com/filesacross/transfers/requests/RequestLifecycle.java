@@ -4,6 +4,7 @@ import com.filesacross.core.access.AccessCodes;
 import com.filesacross.core.access.Grants;
 import com.filesacross.core.access.LinkVisits;
 import com.filesacross.core.access.UploadLinks;
+import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.details.TimeZones;
 import com.filesacross.core.email.Outbox;
 import com.filesacross.core.history.Actor;
@@ -33,6 +34,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.jboss.logging.Logger;
 
@@ -44,9 +46,8 @@ import org.jboss.logging.Logger;
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
- * ready to be sent or was sent, and only what isn't signed can wait for the signature again. What
- * the story that opens Requests again (FR-23) must still add: that {@code send_by} isn't over, the
- * way back to {@link Status#NEW_FROM_WEBSITE} for one that Staff hadn't checked, and that check.
+ * ready to be sent or was sent, and only what isn't signed can wait for the signature again.
+ * Whether a closed one can be opened again, and to where, only {@link Reopening} says.
  *
  * <p>The end of each clock is stored when the clock starts (AD-11). {@link Deadlines} looks for
  * those that are over.
@@ -65,6 +66,9 @@ public class RequestLifecycle {
   /** Deadlines in one transaction, so that the practice isn't held for long. */
   static final int MOST_AT_ONCE = 200;
 
+  /** The same for links, each of which takes longer. */
+  static final int MOST_LINKS_AT_ONCE = 50;
+
   private final History history;
   private final Clock clock;
   private final References references;
@@ -76,6 +80,7 @@ public class RequestLifecycle {
   private final FileNotices fileNotices;
   private final OutsideLog log;
   private final DraftEnd drafts;
+  private final ReminderPlans plans;
 
   public RequestLifecycle(
       History history,
@@ -88,7 +93,9 @@ public class RequestLifecycle {
       EndNotices notices,
       FileNotices fileNotices,
       OutsideLog log,
-      DraftEnd drafts) {
+      DraftEnd drafts,
+      ReminderPlans plans) {
+    this.plans = plans;
     this.drafts = drafts;
     this.notices = notices;
     this.fileNotices = fileNotices;
@@ -111,6 +118,29 @@ public class RequestLifecycle {
   public void start(
       Connection connection, Actor actor, UUID pack, Collection<UUID> entries, Status first)
       throws SQLException {
+    start(connection, actor, pack, entries, List.of(), first);
+  }
+
+  /**
+   * The same for what somebody signed on the public page. Staff must check each before anything can
+   * be sent.
+   *
+   * @param typed those that they only wrote, which the pack has already
+   */
+  void startFromWebsite(
+      Connection connection, UUID pack, Collection<UUID> entries, Collection<UUID> typed)
+      throws SQLException {
+    start(connection, Actor.VISITOR, pack, entries, typed, Status.NEW_FROM_WEBSITE);
+  }
+
+  private void start(
+      Connection connection,
+      Actor actor,
+      UUID pack,
+      Collection<UUID> entries,
+      Collection<UUID> typed,
+      Status first)
+      throws SQLException {
     if (!StatusTable.allows(null, first, null)) {
       throw new StatusRefusedException(null, first);
     }
@@ -120,18 +150,32 @@ public class RequestLifecycle {
       throw new StatusRefusedException(null, first);
     }
     for (var entry : entries) {
-      var id = Ids.next(clock.instant());
-      insert(connection, id, pack, entry, first);
-      history.record(
-          connection,
-          HistoryEvent.REQUEST_STATUS_CHANGED,
-          actor,
-          id,
-          Detail.changed(Detail.Name.STATUS, null, first));
+      begin(connection, actor, pack, entry, null, first);
+    }
+    for (var one : typed) {
+      begin(connection, actor, pack, null, one, first);
     }
   }
 
-  private void insert(Connection connection, UUID id, UUID pack, UUID entry, Status first)
+  private void begin(
+      Connection connection, Actor actor, UUID pack, UUID entry, UUID typed, Status first)
+      throws SQLException {
+    var id = Ids.next(clock.instant());
+    insert(connection, id, pack, entry, typed, first);
+    history.record(
+        connection,
+        HistoryEvent.REQUEST_STATUS_CHANGED,
+        actor,
+        id,
+        Detail.changed(Detail.Name.STATUS, null, first));
+  }
+
+  /**
+   * @param entry or null, when there is only what the Patient wrote
+   * @param typed that, or null
+   */
+  private void insert(
+      Connection connection, UUID id, UUID pack, UUID entry, UUID typed, Status first)
       throws SQLException {
     var start = clock.instant();
     var now = start.atOffset(ZoneOffset.UTC);
@@ -141,8 +185,8 @@ public class RequestLifecycle {
         connection.prepareStatement(
             """
             INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
-              created_at, sign_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
+              created_at, sign_by, typed_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (reference) DO NOTHING\
             """)) {
       change.setObject(1, id);
       change.setObject(2, pack);
@@ -151,6 +195,7 @@ public class RequestLifecycle {
       change.setObject(6, now);
       change.setObject(7, now);
       change.setObject(8, signBy, Types.TIMESTAMP_WITH_TIMEZONE);
+      change.setObject(9, typed);
       for (var tries = 0; tries < MOST_TRIES; tries++) {
         change.setString(4, references.next());
         if (change.executeUpdate() == 1) {
@@ -237,10 +282,11 @@ public class RequestLifecycle {
     }
     var isReopened = before.status() == Status.CLOSED;
     var isSigned = isSigned(connection, pack);
-    if (isReopened && to == Status.WAITING_FOR_SIGNATURE && isSigned
-        || isReopened && to == Status.READY_TO_SEND && !isSigned
-        || before.status() == Status.COMPLETE && !isSigned) {
+    if (before.status() == Status.COMPLETE && !isSigned) {
       throw new StatusRefusedException(before.status(), to);
+    }
+    if (isReopened) {
+      refuseUnlessOpenedTo(connection, request, to);
     }
     var address = to == Status.SENT ? addressFor(connection, pack, request) : null;
     // The entry is held, so the address stays. Its mark can still change, when somebody confirms
@@ -249,9 +295,6 @@ public class RequestLifecycle {
         to == Status.SENT
             ? Addresses.markOf(connection, RequestRows.entryOf(connection, request).orElseThrow())
             : null;
-    if (isReopened && hasAnother(connection, request)) {
-      throw new NewerRequestException();
-    }
     if (before.status() == Status.WAITING_FOR_SIGNATURE
         && to == Status.READY_TO_SEND
         && !isSigned) {
@@ -280,6 +323,7 @@ public class RequestLifecycle {
               sent_mark = coalesce(?, sent_mark),
               address_noted = CASE WHEN ? = 'SENT' THEN NULL ELSE address_noted END,
               sent_urgent = CASE WHEN ? = 'SENT' THEN is_urgent ELSE sent_urgent END,
+              is_urgent = is_urgent AND NOT ?,
               sending_version = sending_version + (sending_at IS NOT NULL)::int, sending_at = NULL,
               sending_by = NULL, sending_to = NULL, sending_next = NULL, sending_tries = 0,
               not_sent = NULL,
@@ -314,11 +358,13 @@ public class RequestLifecycle {
       change.setObject(11, mark, Types.OTHER);
       change.setString(12, to.name());
       change.setString(13, to.name());
-      change.setBoolean(14, isRemindedAnew);
-      change.setObject(15, now.atOffset(ZoneOffset.UTC));
-      change.setBoolean(16, isFirstOpening);
-      change.setBoolean(17, isRemindedAnew);
-      change.setObject(18, request);
+      // It was for the time before. Whoever sends it again chooses again.
+      change.setBoolean(14, isReopened);
+      change.setBoolean(15, isRemindedAnew);
+      change.setObject(16, now.atOffset(ZoneOffset.UTC));
+      change.setBoolean(17, isFirstOpening);
+      change.setBoolean(18, isRemindedAnew);
+      change.setObject(19, request);
       change.executeUpdate();
     }
     if (before.status() == Status.READY_TO_SEND) {
@@ -331,11 +377,29 @@ public class RequestLifecycle {
       }
     }
     if (before.status() != to) {
-      fileNotices.removeWaiting(connection, request);
+      fileNotices.removeWaiting(connection, request, reason);
     }
     if (to == Status.REFUSED || to == Status.SENT || to.isFinished()) {
-      endLink(connection, request);
+      endLink(connection, request, false);
+      // Of an address that was replaced it stays right: the Request ends on the same day.
+      Outbox.remove(connection, Outbox.Subject.endingLink(request));
+      if (to == Status.SENT) {
+        // It was sent, ended and opened before, so what waits would say something wrong. What has
+        // left stays, because it can still come back.
+        outbox.removeWaiting(connection, Outbox.Subject.endedRequest(request));
+      }
+    } else if (to == Status.RECEIVED) {
+      // Also after files were left out. The story with the missing file (4.13) decides here when
+      // the link goes on instead.
+      endLink(connection, request, true);
+      // It says that the link is about to end without anything having arrived.
+      Outbox.remove(connection, Outbox.Subject.endingLink(request));
     } else {
+      if (to == Status.BEING_CHECKED
+          && outbox.removeWaiting(connection, Outbox.Subject.endingLink(request))) {
+        // It says that nothing has arrived. When the files come back, the practice is warned then.
+        forgetWarning(connection, request);
+      }
       // It would come after an answer, or say that nobody has opened the link.
       ReminderRows.removeWaiting(connection, outbox, history, clock.instant(), request);
     }
@@ -353,6 +417,10 @@ public class RequestLifecycle {
     if (answer != null) {
       details.add(Detail.of(Detail.Name.CHOICE, answer));
     }
+    // Before the History has this end, because it says whether there was one before.
+    var isToldByEmail =
+        (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF)
+            && notices.tellingOf(connection, request) == EndNotices.Telling.EMAIL;
     history.record(
         connection,
         HistoryEvent.REQUEST_STATUS_CHANGED,
@@ -367,15 +435,44 @@ public class RequestLifecycle {
       grants.endFor(connection, pack, actor);
       outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
     }
-    if (reason == ClosedReason.WITHDRAWN || reason == ClosedReason.CLOSED_BY_STAFF) {
+    if (to == Status.WAITING_FOR_SIGNATURE) {
+      // The form names one more now, as when somebody adds it, so it must be emailed again.
+      grants.endEmailed(connection, pack, Grants.EndReason.CHANGED, actor);
+      outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
+    }
+    if (isToldByEmail) {
       notices.add(connection, request);
-      // Those that a job closes need none: after a restore, it closes them again.
+    }
+    if (isReopened) {
+      // Otherwise a restored database closes it again, or deletes it when nobody had signed.
+      log.add(connection, OutsideEntry.Kind.REQUEST_REOPENED, request);
+    }
+    if (reason == ClosedReason.WITHDRAWN
+        || reason == ClosedReason.CLOSED_BY_STAFF
+        || reason == ClosedReason.EXPIRED) {
+      // The others that a job closes need none: after a restore, it closes them again. One whose
+      // link had expired could be sent again until then.
       log.add(
           connection,
-          reason == ClosedReason.WITHDRAWN
-              ? OutsideEntry.Kind.REQUEST_WITHDRAWN
-              : OutsideEntry.Kind.REQUEST_CLOSED,
+          switch (reason) {
+            case WITHDRAWN -> OutsideEntry.Kind.REQUEST_WITHDRAWN;
+            case EXPIRED -> OutsideEntry.Kind.REQUEST_EXPIRED;
+            default -> OutsideEntry.Kind.REQUEST_CLOSED;
+          },
           request);
+    }
+  }
+
+  /** The same rule as for the page and the button, so nobody gets around it, and no job. */
+  private void refuseUnlessOpenedTo(Connection connection, UUID request, Status to)
+      throws SQLException {
+    switch (Reopening.of(connection, request, clock.instant()).orElseThrow()) {
+      case Reopening.Possible(var right, _) when right == to -> {}
+      case Reopening.Refused(var why, _, _) when why == NotReopened.SIGNATURE_TOO_OLD ->
+          throw new SignatureTooOldException();
+      case Reopening.Refused(var why, _, _) when why == NotReopened.NEWER_REQUEST ->
+          throw new NewerRequestException();
+      default -> throw new StatusRefusedException(Status.CLOSED, to);
     }
   }
 
@@ -385,13 +482,21 @@ public class RequestLifecycle {
    * that hasn't left would bring a dead link. Each sending makes a new one, after what was there
    * ended here. A pause and a chosen day belong to the link, so they end too, and nothing in the
    * History says it apart.
+   *
+   * @param keepsVisits whether a browser that has it open can still hear what came of it, and
+   *     nothing else: see {@link ReleaseNews}
    */
-  private void endLink(Connection connection, UUID request) throws SQLException {
+  private void endLink(Connection connection, UUID request, boolean keepsVisits)
+      throws SQLException {
     // Before it ends, because afterwards nobody finds it. Whoever makes another one holds the pack.
     var current = links.current(connection, request);
     if (current.isPresent()) {
       var link = links.hold(connection, current.get().id()).orElseThrow();
-      LinkVisits.endAll(connection, link);
+      if (keepsVisits) {
+        LinkVisits.forgetBrowsers(connection, link);
+      } else {
+        LinkVisits.endAll(connection, link);
+      }
       codes.end(connection, AccessCodes.Purpose.OPEN_LINK, link.id());
     }
     links.endFor(connection, request);
@@ -468,7 +573,7 @@ public class RequestLifecycle {
       return;
     }
     if (now == AddressNote.REPLACED) {
-      endLink(connection, request);
+      endLink(connection, request, false);
     }
     try (var change =
         connection.prepareStatement(
@@ -716,7 +821,8 @@ public class RequestLifecycle {
     return after(connection, start, Setting.REQUEST_TO_SIGN);
   }
 
-  private static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
+  /** Of a pack that was signed. */
+  static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
     try (var question =
         connection.prepareStatement("SELECT signed_at FROM transfers.signing_pack WHERE id = ?")) {
       question.setObject(1, pack);
@@ -753,7 +859,8 @@ public class RequestLifecycle {
   /**
    * Those whose deadline of this setting counts, with its start, its end as it is stored, and as it
    * is: the time to sign is longer by the time that the practice was suspended. Not one that is
-   * over, which only waits for the job to close it, or that an older release gave no end.
+   * over, which only waits for the job to close it, or that an older release gave no end. For a
+   * link, four more columns say what keeps it from ending sooner.
    */
   private static String openWith(Setting setting) {
     return switch (setting) {
@@ -770,21 +877,59 @@ public class RequestLifecycle {
           FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
           WHERE r.status = 'READY_TO_SEND' AND r.send_by > ?\
           """;
+      // Its newest one, which works or can again. Not one that the next sending is about to end.
+      case UPLOAD_LINK ->
+          """
+          SELECT r.id, r.pack_id, g.made_at, g.expires_at, e.real_end,
+            coalesce(r.link_end_set_at >= g.made_at, false), r.paused_until, %s, d.state
+          FROM transfers.request r JOIN transfers.directory_entry d ON d.id = r.entry_id
+            JOIN core.access_grant g ON g.subject_id = r.id AND g.purpose = 'UPLOAD'
+              AND g.ended_at IS NULL
+            CROSS JOIN (SELECT ?::timestamptz AS moment) now
+            CROSS JOIN LATERAL core.end_with_stops(g.made_at, g.expires_at, moment, g.basis)
+              AS e (real_end)
+          WHERE %s AND r.sending_at IS NULL AND e.real_end > moment\
+          """
+              .formatted(ReminderRows.STILL_ASKED_ON, LinkDeadlines.CAN_EXPIRE_SQL);
       default -> throw new IllegalArgumentException(setting + " gives open Requests no deadline");
     };
   }
 
   /**
-   * @param stored its end without the time that the practice was suspended
+   * What keeps a link from ending sooner.
+   *
+   * @param isSetByPerson whether somebody of the practice gave this link more time
+   * @param pausedUntil or null, and so is the next one
+   * @param askedOn the day of a reminder that the Old Practice asked for
    */
-  private record Open(UUID id, UUID pack, Instant started, Instant stored, Instant end) {
-    static Open of(ResultSet answer) throws SQLException {
+  private record OfLink(
+      boolean isSetByPerson, LocalDate pausedUntil, LocalDate askedOn, AustralianState state) {}
+
+  /**
+   * @param stored its end without the time that the practice was suspended
+   * @param link null unless it is about the time of a link
+   */
+  private record Open(
+      UUID id, UUID pack, Instant started, Instant stored, Instant end, OfLink link) {
+    static Open of(ResultSet answer, Setting setting) throws SQLException {
       return new Open(
           answer.getObject(1, UUID.class),
           answer.getObject(2, UUID.class),
           answer.getObject(3, OffsetDateTime.class).toInstant(),
           answer.getObject(4, OffsetDateTime.class).toInstant(),
-          answer.getObject(5, OffsetDateTime.class).toInstant());
+          answer.getObject(5, OffsetDateTime.class).toInstant(),
+          setting == Setting.UPLOAD_LINK
+              ? new OfLink(
+                  answer.getBoolean(6),
+                  answer.getObject(7, LocalDate.class),
+                  answer.getObject(8, LocalDate.class),
+                  AustralianState.valueOf(answer.getString(9)))
+              : null);
+    }
+
+    /** With the times of its link as it was found while it was held. */
+    Open with(UploadLinks.Link held) {
+      return new Open(id, pack, held.madeAt(), held.storedEnd(), held.until(), link);
     }
 
     /**
@@ -796,6 +941,94 @@ public class RequestLifecycle {
   }
 
   /**
+   * What a new value means for each one, with the other settings of now.
+   *
+   * @param longest how long a link may work at most
+   * @param afterPause for how many days it works after a pause
+   * @param warning how long before its end the practice is told
+   * @param hour of the reminders
+   */
+  private record NewTime(
+      Period time,
+      ZoneId zone,
+      Instant now,
+      Period longest,
+      int afterPause,
+      Period warning,
+      int hour) {
+
+    static NewTime of(Connection connection, Setting setting, int value, Instant now)
+        throws SQLException {
+      return new NewTime(
+          SettingValues.periodOf(setting, value),
+          TimeZones.zone(connection),
+          now,
+          SettingValues.period(connection, Setting.LONGEST_LINK),
+          SettingValues.period(connection, Setting.LINK_AFTER_PAUSE).getDays(),
+          SettingValues.period(connection, Setting.UPLOAD_LINK_WARNING),
+          SettingValues.count(connection, Setting.REMINDER_HOUR));
+    }
+
+    Instant endOf(Open one) {
+      var wanted = TimeZones.after(zone, one.started(), time).plus(one.suspended());
+      return one.link() == null
+          ? newEnd(wanted, one.end(), now)
+          : endOfLink(one, one.link(), wanted);
+    }
+
+    /**
+     * As for the others, and never longer than any link may work. What a person gave it stays. A
+     * sooner end leaves the time that {@link LinkEnds#soonest} wants.
+     */
+    private Instant endOfLink(Open one, OfLink link, Instant wanted) {
+      var end = one.end();
+      if (link.isSetByPerson() && wanted.isBefore(end)) {
+        return end;
+      }
+      var ends = endsOf(one);
+      var next = earlier(newEnd(wanted, end, now), later(ends.longestEnd(), end));
+      if (!next.isBefore(end)) {
+        return next;
+      }
+      var soonest = ends.soonest(now, warning, link.pausedUntil(), link.askedOn());
+      return later(next, earlier(soonest, end));
+    }
+
+    /** Of its link, as it is now. */
+    LinkEnds endsOf(Open one) {
+      return new LinkEnds(
+          one.started(),
+          one.end(),
+          one.suspended(),
+          longest,
+          afterPause,
+          zone,
+          ReminderTimes.in(one.link().state(), hour));
+    }
+
+    private static Instant earlier(Instant one, Instant other) {
+      return one.isBefore(other) ? one : other;
+    }
+
+    private static Instant later(Instant one, Instant other) {
+      return one.isAfter(other) ? one : other;
+    }
+
+    boolean givesAnotherDay(Open one) {
+      return !dayOf(endOf(one)).equals(dayOf(one.end()));
+    }
+
+    LocalDate dayOf(Instant moment) {
+      return LocalDate.ofInstant(moment, zone);
+    }
+
+    /** The same from another moment on. */
+    NewTime at(Instant moment) {
+      return new NewTime(time, zone, moment, longest, afterPause, warning, hour);
+    }
+  }
+
+  /**
    * Because a person wants a new value to count for what is open, too. The practice is held. None
    * ends sooner than {@link #SOONEST} because of it, unless it would have done so anyway. Only what
    * gets another day is changed, so one that began with the new value stays as it is, and it can be
@@ -803,67 +1036,109 @@ public class RequestLifecycle {
    */
   OpenWork.Part changeDeadlines(Connection connection, Actor actor, Setting setting, int value)
       throws SQLException {
-    var time = SettingValues.periodOf(setting, value);
-    var zone = TimeZones.zone(connection);
     var now = clock.instant();
+    var wanted = NewTime.of(connection, setting, value, now);
+    var isForLinks = setting == Setting.UPLOAD_LINK;
+    var most = isForLinks ? MOST_LINKS_AT_ONCE : MOST_AT_ONCE;
     var found = new ArrayList<Open>();
     try (var question =
         connection.prepareStatement(openWith(setting) + " ORDER BY r.pack_id, r.id")) {
       question.setObject(1, now.atOffset(ZoneOffset.UTC));
       try (var answer = question.executeQuery()) {
-        while (found.size() <= MOST_AT_ONCE && answer.next()) {
-          var one = Open.of(answer);
-          if (getsAnotherDay(one, time, zone, now)) {
+        while (found.size() <= most && answer.next()) {
+          var one = Open.of(answer, setting);
+          if (wanted.givesAnotherDay(one)) {
             found.add(one);
           }
         }
       }
     }
     var changed = 0;
-    for (var one : found.subList(0, Math.min(found.size(), MOST_AT_ONCE))) {
+    var shared = isForLinks && !found.isEmpty() ? ReminderPlans.Shared.of(connection) : null;
+    for (var one : found.subList(0, Math.min(found.size(), most))) {
       PackRows.hold(connection, one.pack());
-      if (changeDeadline(connection, actor, setting, one.id(), time, zone, now)) {
+      if (changeDeadline(connection, actor, setting, one.id(), wanted, shared)) {
         changed++;
       }
     }
-    return new OpenWork.Part(changed, found.size() > MOST_AT_ONCE);
+    return new OpenWork.Part(changed, found.size() > most);
   }
 
-  private static boolean getsAnotherDay(Open one, Period time, ZoneId zone, Instant now) {
-    return !LocalDate.ofInstant(next(one, time, zone, now), zone)
-        .equals(LocalDate.ofInstant(one.end(), zone));
-  }
-
-  private static Instant next(Open one, Period time, ZoneId zone, Instant now) {
-    return newEnd(TimeZones.after(zone, one.started(), time).plus(one.suspended()), one.end(), now);
-  }
-
+  /**
+   * @param shared for the reminders, or null when it isn't about links
+   */
   private boolean changeDeadline(
       Connection connection,
       Actor actor,
       Setting setting,
       UUID request,
-      Period time,
-      ZoneId zone,
-      Instant now)
+      NewTime wanted,
+      ReminderPlans.Shared shared)
       throws SQLException {
     Open one;
     try (var question =
         connection.prepareStatement(openWith(setting) + " AND r.id = ? FOR NO KEY UPDATE OF r")) {
-      question.setObject(1, now.atOffset(ZoneOffset.UTC));
+      question.setObject(1, wanted.now().atOffset(ZoneOffset.UTC));
       question.setObject(2, request);
       try (var answer = question.executeQuery()) {
         // It went on meanwhile.
         if (!answer.next()) {
           return false;
         }
-        one = Open.of(answer);
+        one = Open.of(answer, setting);
       }
     }
-    if (!getsAnotherDay(one, time, zone, now)) {
+    if (one.link() != null) {
+      return changeLink(connection, actor, one, wanted, shared);
+    }
+    if (!wanted.givesAnotherDay(one)) {
       return false;
     }
-    var next = next(one, time, zone, now);
+    var next = wanted.endOf(one);
+    moveDeadline(connection, setting, one, next);
+    recordDeadline(connection, actor, one, wanted, next);
+    return true;
+  }
+
+  private void recordDeadline(
+      Connection connection, Actor actor, Open one, NewTime wanted, Instant next)
+      throws SQLException {
+    history.record(
+        connection,
+        HistoryEvent.REQUEST_DEADLINE_CHANGED,
+        actor,
+        one.id(),
+        Detail.changed(Detail.Name.DEADLINE, wanted.dayOf(one.end()), wanted.dayOf(next)));
+  }
+
+  /**
+   * False when it ended meanwhile or keeps its day. A hold that goes on adds time at every moment,
+   * so what was read before the link was held would take some of it away.
+   */
+  private boolean changeLink(
+      Connection connection, Actor actor, Open found, NewTime wanted, ReminderPlans.Shared shared)
+      throws SQLException {
+    var current = links.current(connection, found.id());
+    var held =
+        current.isEmpty()
+            ? Optional.<UploadLinks.Link>empty()
+            : links.hold(connection, current.get().id());
+    if (held.isEmpty() || held.get().isOver()) {
+      return false;
+    }
+    var one = found.with(held.get());
+    var fromNow = wanted.at(clock.instant());
+    if (!fromNow.givesAnotherDay(one)) {
+      return false;
+    }
+    var next = fromNow.endOf(one);
+    moveLink(connection, held.get(), fromNow.endsOf(one), next, shared);
+    recordDeadline(connection, actor, one, fromNow, next);
+    return true;
+  }
+
+  private static void moveDeadline(Connection connection, Setting setting, Open one, Instant next)
+      throws SQLException {
     var isToSign = setting == Setting.REQUEST_TO_SIGN;
     try (var change =
         connection.prepareStatement(
@@ -873,22 +1148,71 @@ public class RequestLifecycle {
                 : "UPDATE transfers.request SET send_by = ?, warned_at = NULL WHERE id = ?")) {
       // Without that time, which is added whenever it is read.
       change.setObject(1, next.minus(one.suspended()).atOffset(ZoneOffset.UTC));
-      change.setObject(2, request);
+      change.setObject(2, one.id());
       change.executeUpdate();
     }
     if (!isToSign) {
-      Outbox.remove(connection, Outbox.Subject.endingRequest(request));
+      Outbox.remove(connection, Outbox.Subject.endingRequest(one.id()));
     }
-    history.record(
-        connection,
-        HistoryEvent.REQUEST_DEADLINE_CHANGED,
-        actor,
-        request,
-        Detail.changed(
-            Detail.Name.DEADLINE,
-            LocalDate.ofInstant(one.end(), zone),
-            LocalDate.ofInstant(next, zone)));
-    return true;
+  }
+
+  /**
+   * The only place where the end of a link moves. The practice is warned again, about the new day.
+   * With a later one, the usual reminders that had run out come back, as far as they can.
+   * Everything is held.
+   *
+   * @param link as it was found while it was held
+   * @param ends of this link, from the same moment
+   * @param shared for the reminders
+   */
+  private void moveLink(
+      Connection connection,
+      UploadLinks.Link link,
+      LinkEnds ends,
+      Instant next,
+      ReminderPlans.Shared shared)
+      throws SQLException {
+    var request = link.subject();
+    if (next.isAfter(link.until())) {
+      renewReminders(connection, request, ends, shared);
+    }
+    links.moveEnd(connection, link, next);
+    Outbox.remove(connection, Outbox.Subject.endingLink(request));
+    forgetWarning(connection, request);
+  }
+
+  /**
+   * @param ends of the link before it moves
+   */
+  private void renewReminders(
+      Connection connection, UUID request, LinkEnds ends, ReminderPlans.Shared shared)
+      throws SQLException {
+    if (!ReminderRows.hasChosenOrRunOut(connection, request)) {
+      // Nothing was missed, and nothing has to begin again.
+      return;
+    }
+    var plan = plans.of(connection, request, shared);
+    if (plan.isEmpty()) {
+      return;
+    }
+    var startsAgain = ReminderPlans.canStartAgain(connection, request, plan.get(), ends);
+    if (plan.get().missedOn() != null) {
+      // Otherwise a longer link would bring a reminder for a day that is over.
+      dropChosen(connection, request, plan.get());
+    }
+    if (startsAgain) {
+      startRemindersAgain(connection, request);
+    }
+  }
+
+  /** No email has said when its link ends, or what it said isn't so any more. */
+  private static void forgetWarning(Connection connection, UUID request) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET link_warned_for = NULL WHERE id = ?")) {
+      change.setObject(1, request);
+      change.executeUpdate();
+    }
   }
 
   /**
@@ -916,6 +1240,30 @@ public class RequestLifecycle {
       change.setObject(2, request);
       change.executeUpdate();
     }
+  }
+
+  /**
+   * The same for a link, with the end that the email is about, as it is stored with the link. The
+   * History says it, so that the practice can see that it was told.
+   *
+   * @param day on which the time is over, as the email says it
+   */
+  void noteLinkWarned(Connection connection, UUID request, Instant storedEnd, LocalDate day)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET link_warned_at = ?, link_warned_for = ? WHERE id = ?")) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, storedEnd.atOffset(ZoneOffset.UTC));
+      change.setObject(3, request);
+      change.executeUpdate();
+    }
+    history.record(
+        connection,
+        HistoryEvent.LINK_END_WARNED,
+        Actor.JOB,
+        request,
+        Detail.changed(Detail.Name.DEADLINE, null, day));
   }
 
   /**
@@ -1064,28 +1412,58 @@ public class RequestLifecycle {
   }
 
   /**
-   * The only way to make the end of an Upload Link later. It stays the same link, for whoever has
-   * it. The practice, the pack, the Request and the link are held.
+   * The only way for a person to give an Upload Link more time. It stays the same link, for whoever
+   * has it. The practice is warned again before the new end. The practice, the pack, the Request
+   * and the link are held.
    *
    * @param link as it was found while it was held
    * @param ends of this link, from the same moment
    * @param newEnd with everything that was added for a suspension or a hold until now
-   * @throws IllegalArgumentException when the link is over, or would work too long. Then nothing
-   *     was changed
+   * @param zone in which the page showed both days to that person
+   * @throws IllegalArgumentException when the link is over, or would work too long, or no longer
+   *     than before. Then nothing was changed
    */
   void extendLink(
-      Connection connection, Actor actor, UploadLinks.Link link, LinkEnds ends, Instant newEnd)
+      Connection connection,
+      Actor actor,
+      UploadLinks.Link link,
+      LinkEnds ends,
+      Instant newEnd,
+      ZoneId zone)
       throws SQLException {
     if (newEnd.isAfter(ends.longestEnd())) {
       throw new IllegalArgumentException("No link may work that long");
     }
-    links.extend(connection, link, newEnd);
+    if (!newEnd.isAfter(link.until())) {
+      throw new IllegalArgumentException("More time is a later end");
+    }
+    moveLink(connection, link, ends, newEnd, ReminderPlans.Shared.of(connection));
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET link_end_set_at = ? WHERE id = ?")) {
+      change.setObject(1, clock.instant().atOffset(ZoneOffset.UTC));
+      change.setObject(2, link.subject());
+      change.executeUpdate();
+    }
     history.record(
         connection,
         HistoryEvent.LINK_EXTENDED,
         actor,
         link.subject(),
-        Detail.changed(Detail.Name.DEADLINE, ends.lastDay(), ends.times().dayOf(newEnd)));
+        Detail.changed(
+            Detail.Name.DEADLINE,
+            LocalDate.ofInstant(ends.end(), zone),
+            LocalDate.ofInstant(newEnd, zone)));
+  }
+
+  /** A longer link brings back the usual reminders that had run out. It is held already. */
+  void startRemindersAgain(Connection connection, UUID request) throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.request SET reminders_ran_out_at = NULL WHERE id = ?")) {
+      change.setObject(1, request);
+      change.executeUpdate();
+    }
   }
 
   /**
@@ -1134,18 +1512,6 @@ public class RequestLifecycle {
         connection, "SELECT signed_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?", pack);
   }
 
-  /** Whether another Request of the pack is to the same Old Practice, and isn't closed. */
-  private static boolean hasAnother(Connection connection, UUID request) throws SQLException {
-    return isTrue(
-        connection,
-        """
-        SELECT EXISTS (SELECT FROM transfers.request other
-          WHERE (other.pack_id, other.entry_id) = (r.pack_id, r.entry_id) AND other.status <> 'CLOSED')
-        FROM transfers.request r WHERE r.id = ?\
-        """,
-        request);
-  }
-
   private static boolean isTrue(Connection connection, String sql, UUID id) throws SQLException {
     try (var question = connection.prepareStatement(sql)) {
       question.setObject(1, id);
@@ -1169,10 +1535,10 @@ public class RequestLifecycle {
   /**
    * @param sendBy null until the pack was signed
    */
-  private record Held(
-      Status status, OffsetDateTime since, ClosedReason reason, OffsetDateTime sendBy) {}
+  record Held(Status status, OffsetDateTime since, ClosedReason reason, OffsetDateTime sendBy) {}
 
-  private static Held hold(Connection connection, UUID request) throws SQLException {
+  /** Whoever changes one holds its pack before. It stays as it is until the transaction ends. */
+  static Held hold(Connection connection, UUID request) throws SQLException {
     try (var question =
         connection.prepareStatement(
             """

@@ -77,6 +77,7 @@ const STAY = `POST links/${ONE}/active`;
 const LEAVE = `POST links/${ONE}/leave`;
 const REQUEST = `POST links/${ONE}/request`;
 const COPY = `POST links/${ONE}/signed-form`;
+const RELEASED = `POST links/${ONE}/released`;
 
 const pass = (milliseconds: number) => act(() => vi.advanceTimersByTimeAsync(milliseconds));
 const heading = () => screen.getByRole('heading', { level: 1 }).textContent;
@@ -153,6 +154,7 @@ beforeEach(() => {
     [STAY]: () => Response.json(HOUR),
     [LEAVE]: () => new Response(null, { status: 204 }),
     [REQUEST]: () => request(),
+    [RELEASED]: () => Response.json({ released: false, files: [], leftOut: [] }),
   };
   server.mockImplementation(async (request) => {
     // The token never stands in an address.
@@ -201,6 +203,8 @@ describe('a link', () => {
   it.each([
     ['LOCKED', RED_GUM, 'This link is locked', '(02) 5550 1234'],
     ['ENDED', RED_GUM, "This link doesn't work any more", '(02) 5550 1234'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'The time to send these records is over.'],
+    ['EXPIRED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', RED_GUM, 'This request has ended', "Please don't send anything for it."],
     ['STOPPED', RED_GUM, 'This request has ended', 'please phone Red Gum Clinic on (02) 5550 1234'],
     ['STOPPED', null, 'This request is on hold', "It can't be used for now."],
@@ -809,6 +813,29 @@ describe('what was sent', () => {
     );
   });
 
+  it('says what is still missing, as text and never anywhere else', async () => {
+    const message = 'Page 2 for <b>Zoë</b>\nand the blood test';
+    answers[REQUEST] = () => request({ asked: { message, at: '2026-12-26T01:00:00Z' } });
+    await opened();
+    expect(screen.getByRole('heading', { level: 2, name: 'Red Gum Clinic needs more files' }));
+    const shown = screen.getByText((_, element) => element?.textContent === message, {
+      selector: 'bdi',
+    });
+    expect(shown.children).toHaveLength(0);
+    expect(text()).toContain(
+      'Asked on 26 December 2026.Please send only what is asked for here. What you sent before' +
+        " doesn't need to be sent again.",
+    );
+    expect(document.title).not.toContain('Page 2');
+    expect(
+      JSON.stringify([here(), window.history.state, localStorage, sessionStorage]),
+    ).not.toContain('blood');
+    cleanup();
+    answers[REQUEST] = () => request();
+    await opened();
+    expect(text()).not.toContain('more files');
+  });
+
   it('says less when less is known', async () => {
     answers[REQUEST] = () =>
       request({
@@ -1122,6 +1149,7 @@ describe('what was sent', () => {
   describe('leaves nothing on the page', () => {
     it.each([
       ['ENDED', "This link doesn't work any more"],
+      ['EXPIRED', 'This request has ended'],
       ['STOPPED', 'This request has ended'],
       ['ON_HOLD', 'This request is on hold'],
       ['LOCKED', 'This link is locked'],
@@ -1894,4 +1922,76 @@ describe('a day for a reminder', () => {
     expect(text()).toContain(SAID);
     expect(has('See signed form') || text().includes('Copy of the signed form')).toBe(true);
   });
+});
+
+describe('after the practice received what was sent', () => {
+  const yes = (leftOut: string[] = [], files = ['one']) =>
+    Response.json({
+      ...{ released: true, at: '2026-12-24T01:20:00Z', files, leftOut },
+      address: 'records@possum.example',
+    });
+
+  it('says so in a browser that had it open, with nothing about the patient or the files', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes();
+    await visit(`/upload#open=${ONE}`);
+    expect(heading()).toBe('Sent. No USB, no post office.');
+    expect(document.activeElement?.textContent).toBe('Sent. No USB, no post office.');
+    expect(text()).toContain(
+      "Red Gum Clinic has your files now. We're emailing a receipt to your practice's inbox.",
+    );
+    expect(text()).toContain('You can close this page.');
+    expect(text()).not.toMatch(/What you sent|Left out|May we email you|@/);
+    expect(document.title).not.toContain('Sent');
+    // Loaded again, it says the same.
+    expect(here()).toBe(`/upload#open=${ONE}`);
+  });
+
+  it('says the same when the practice has confirmed them and none is kept any more', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes([], []);
+    await visit(`/upload#open=${ONE}`);
+    expect(heading()).toBe('Sent. No USB, no post office.');
+    expect(text()).toContain('Red Gum Clinic has your files now.');
+    expect(screen.queryAllByRole('listitem')).toEqual([]);
+    expect(text()).not.toMatch(/What you sent|Left out|0 files|deleted/);
+  });
+
+  it('also says what is missing, without a name', async () => {
+    answers[RESUME] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = () => yes(['VIRUS', 'PASSWORD', 'OTHER_PERSON']);
+    await visit(`/upload#open=${ONE}`);
+    expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
+      'One file Not accepted: we found a virus',
+      'One file Not accepted: this file has a password',
+      'A file about somebody else Not accepted: this file seems to be for a different patient',
+    ]);
+    expect(text()).toContain('Red Gum Clinic knows that 3 files were left out.');
+  });
+
+  it('asks again only when somebody wants it while the server does not answer', async () => {
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    answers[RELEASED] = unreachable;
+    await visit(`/upload#${TOKEN}`);
+    expect(text()).not.toContain("This link doesn't work any more");
+    answers[RELEASED] = () => yes();
+    await press('Try again');
+    expect(heading()).toBe('Sent. No USB, no post office.');
+  });
+
+  it('says to everybody else that the link has ended', async () => {
+    answers[OPEN] = () => shown({ state: 'ENDED' });
+    await visit(`/upload#${TOKEN}`);
+    expect(heading()).toBe("This link doesn't work any more");
+    expect(bodies(RELEASED).length).toBeGreaterThan(0);
+  });
+
+  it.each(['LOCKED', 'STOPPED', 'ON_HOLD'])(
+    'is not asked about a link that is %s',
+    async (state) => {
+      answers[OPEN] = () => shown({ state });
+      await visit(`/upload#${TOKEN}`);
+      expect(bodies(RELEASED)).toEqual([]);
+    },
+  );
 });

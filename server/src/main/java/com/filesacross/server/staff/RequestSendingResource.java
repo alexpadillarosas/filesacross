@@ -299,7 +299,8 @@ public class RequestSendingResource {
           throw new ProblemException(ProblemCode.ADDRESS_CHANGED);
       case SendingResult.NotConfirmed() ->
           throw new ProblemException(ProblemCode.NAMES_NOT_CONFIRMED);
-      case SendingResult.Missing _ -> throw new ProblemException(ProblemCode.REQUEST_NOT_READY);
+      case SendingResult.Missing _, SendingResult.NotChecked _ ->
+          throw new ProblemException(ProblemCode.REQUEST_NOT_READY);
       case SendingResult.Sent() -> throw new ProblemException(ProblemCode.REQUEST_SENT);
       case SendingResult.Ended() -> throw new ProblemException(ProblemCode.REQUEST_ENDED);
     };

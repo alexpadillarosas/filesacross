@@ -2,9 +2,11 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.history.History;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.UUID;
@@ -16,6 +18,7 @@ import java.util.UUID;
  * @param since when it got its status
  * @param days since then, by the calendar of the practice
  * @param closing what Staff said when they closed it, or null
+ * @param reopening whether it can be opened again, or null unless it is closed
  * @param stop what to know before ending it, or null when it can't be ended here
  * @param told what became of telling the Old Practice that Staff ended it, or null when it isn't
  *     ended like this or nobody had to be told
@@ -26,6 +29,15 @@ import java.util.UUID;
  * @param sending what sending it needs, or null when it can't be sent now
  * @param sent what became of it since it was sent, or null when it never was
  * @param checked what is known of the files while they are checked, or null
+ * @param received what the practice got, while nobody has done anything with it, or null
+ * @param rounds what the practice still has of what it got, in every status, the newest first.
+ *     Whoever opens a Request may also download: already the name of a file can say a lot
+ * @param confirmed who confirmed that all files belong to the right Patient, or null when the
+ *     Request isn't Complete
+ * @param ended what was deleted because its time was over, the last first. Empty once the Request
+ *     is Complete
+ * @param askingForMore what asking for more files needs, or null when nobody can ask in this status
+ * @param askedFiles what was asked for before, the newest first
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -36,6 +48,7 @@ import java.util.UUID;
  *     that is still open, for each of the two reasons. Also before anything was sent
  * @param answers what the Old Practice answered, the newest first
  * @param resume what to know before letting the Old Practice go on, or null when nothing stops it
+ * @param linkTime how long its link works, or null unless it waits for the Old Practice
  * @param lastEmail of the form, or null when it was never emailed or nothing waits for a signature
  * @param history the first part
  * @param notes the first part
@@ -46,6 +59,7 @@ public record OpenedRequest(
     Instant since,
     long days,
     StaffClosing closing,
+    Reopen reopening,
     Stop stop,
     EndNotices.Told told,
     boolean wasBeingChecked,
@@ -53,6 +67,12 @@ public record OpenedRequest(
     Sending sending,
     Sent sent,
     Checked checked,
+    Received received,
+    List<RecordDownloads.Round> rounds,
+    Confirmed confirmed,
+    List<History.EndedFiles> ended,
+    AskingForMore askingForMore,
+    List<AskedFiles> askedFiles,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -60,6 +80,7 @@ public record OpenedRequest(
     SortedMap<RefusedWhy, Integer> perhapsWrong,
     List<GivenAnswer> answers,
     Resume resume,
+    LinkTime linkTime,
     LastEmail lastEmail,
     HistoryPart history,
     NotesPart notes) {
@@ -76,8 +97,64 @@ public record OpenedRequest(
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
    * @param canWithdraw false when only closing it is possible
    * @param telling what the Old Practice will hear
+   * @param reopening whether it can be opened again when Staff close it now
    */
-  public record Stop(int others, int keptDays, boolean canWithdraw, EndNotices.Telling telling) {}
+  public record Stop(
+      int others,
+      int keptDays,
+      boolean canWithdraw,
+      EndNotices.Telling telling,
+      Reopen reopening) {}
+
+  /**
+   * Days are by the calendar of the practice. Either {@code to} or {@code why} is null.
+   *
+   * @param to where it goes back to, or null when it can't be opened
+   * @param day on which its signature is or was too old, or else on which it is deleted. Null when
+   *     there is none, or none yet
+   * @param othersWait whether others of the form still wait for the signature. Once they are
+   *     signed, this one can't be opened any more
+   * @param why it can't be opened, or null
+   * @param other the one that goes to the same Old Practice, or null for every other reason
+   * @param otherReference of that one
+   */
+  public record Reopen(
+      Status to,
+      LocalDate day,
+      boolean othersWait,
+      NotReopened why,
+      UUID other,
+      String otherReference) {
+
+    static Reopen of(Reopening rule, SigningPack pack, UUID request, ZoneId zone) {
+      return switch (rule) {
+        case Reopening.Possible(var to, var until) ->
+            new Reopen(
+                to,
+                dayOf(until, zone),
+                to == Status.WAITING_FOR_SIGNATURE
+                    && pack.requests().stream()
+                        .anyMatch(other ->
+                            !other.id().equals(request)
+                                && other.status() == Status.WAITING_FOR_SIGNATURE),
+                null,
+                null,
+                null);
+        case Reopening.Refused(var why, var until, var other) ->
+            new Reopen(
+                null,
+                dayOf(until, zone),
+                false,
+                why,
+                other == null ? null : other.id(),
+                other == null ? null : other.reference());
+      };
+    }
+
+    private static LocalDate dayOf(Instant moment, ZoneId zone) {
+      return moment == null ? null : LocalDate.ofInstant(moment, zone);
+    }
+  }
 
   /**
    * @param version goes up with each "Send", each "Undo" and when it wasn't sent after all, so that
@@ -112,6 +189,41 @@ public record OpenedRequest(
   public record Checked(Instant sentAt, int questions, EndNotices.Told told) {}
 
   /**
+   * @param files how many
+   * @param leftOut how many the Old Practice left out, for each reason. Empty when nothing is
+   *     missing. Null is a reason that only a later release knows
+   */
+  public record Received(Instant at, int files, SortedMap<RefusedWhy, Integer> leftOut) {}
+
+  /**
+   * @param by the name as it is now, also of somebody who left, or null without one
+   */
+  public record Confirmed(Instant at, String by) {}
+
+  /**
+   * @param newest the last that the practice got, or null when it got nothing here. It is sent
+   *     back, so that nobody asks who hasn't seen what came
+   * @param address the confirmed one of the Old Practice, or null when it has none that can be used
+   * @param confirmedOn the day of that, or null when it isn't known
+   * @param missing why nobody can ask now, what to do first at the beginning. Empty when they can
+   */
+  public record AskingForMore(
+      UUID newest, String address, LocalDate confirmedOn, List<NotSent> missing) {}
+
+  /**
+   * @param by the name as it is now, or null without one
+   * @param isOpen whether nothing has come for it yet. Only the newest can be open
+   */
+  public record AskedFiles(UUID id, String by, Instant at, String message, boolean isOpen) {
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked " + id;
+    }
+  }
+
+  /**
    * @param reasons how many files for each one, of all that were sent. Never a name
    * @param told what became of the email about it
    */
@@ -134,6 +246,25 @@ public record OpenedRequest(
    * @param link what that link is good for. With one that ended, going on would help nobody
    */
   public record Resume(Instant until, LinkState link) {}
+
+  /**
+   * @param until when its time is or was over, with what was added until now
+   * @param untilDay the same by the calendar of the practice, as an email names it
+   * @param moves how often that moved, so that an older page is noticed
+   * @param extendedTo the last day when somebody gives it more time now, by the same calendar, or
+   *     null when nobody can
+   * @param isLast whether nobody can give it more time once more after that
+   * @param isOnHold whether its end still moves, because nobody can use it at the moment
+   * @param why nobody can give it more time, or null
+   */
+  public record LinkTime(
+      Instant until,
+      LocalDate untilDay,
+      int moves,
+      LocalDate extendedTo,
+      boolean isLast,
+      boolean isOnHold,
+      NoExtension why) {}
 
   /**
    * @param address that it went to

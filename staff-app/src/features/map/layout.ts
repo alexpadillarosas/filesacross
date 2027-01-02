@@ -1,4 +1,4 @@
-import type { OpenRequest } from '../../api/openRequests';
+import { keyOf, type OpenRequest } from '../../api/openRequests';
 
 /**
  * Where a boat is: at the own practice before it is sent, at the Old Practice, between them, or back
@@ -40,6 +40,7 @@ export interface MapBoat {
 }
 
 export interface MapIsland {
+  /** Of {@link keyOf}. */
   id: string;
   name: string;
   /** The suburb, and the state too, but only when another island needs them to be told apart. */
@@ -85,13 +86,13 @@ type OldPractice = OpenRequest['oldPractice'];
 
 /** Each Old Practice once, by name. */
 export function oldPracticesOf(requests: OpenRequest[]): OldPractice[] {
-  const byId = new Map(requests.map(({ oldPractice }) => [oldPractice.id, oldPractice]));
-  return [...byId.values()].sort(
+  const byKey = new Map(requests.map(({ oldPractice }) => [keyOf(oldPractice), oldPractice]));
+  return [...byKey.values()].sort(
     (one, other) =>
       one.name.localeCompare(other.name, 'en-AU') ||
       one.suburb.localeCompare(other.suburb, 'en-AU') ||
-      one.state.localeCompare(other.state) ||
-      one.id.localeCompare(other.id),
+      (one.state ?? '').localeCompare(other.state ?? '') ||
+      keyOf(one).localeCompare(keyOf(other)),
   );
 }
 
@@ -134,14 +135,17 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
   const sameName = countOf(all.map(({ name }) => plain(name)));
   const nameAndSuburb = ({ name, suburb }: OldPractice) => `${plain(name)}\n${plain(suburb)}`;
   const sameSuburb = countOf(all.map(nameAndSuburb));
+  /** One that a patient typed has no state. */
+  const suburbAndState = ({ suburb, state }: OldPractice) =>
+    state ? `${suburb}, ${state}` : suburb;
   const whereOf = (one: OldPractice) => {
     if (sameName(plain(one.name)) < 2) {
       return undefined;
     }
-    return sameSuburb(nameAndSuburb(one)) < 2 ? one.suburb : `${one.suburb}, ${one.state}`;
+    return sameSuburb(nameAndSuburb(one)) < 2 ? one.suburb : suburbAndState(one);
   };
 
-  const everything = (one: OldPractice) => `${nameAndSuburb(one)}\n${one.state}`;
+  const everything = (one: OldPractice) => `${nameAndSuburb(one)}\n${one.state ?? ''}`;
   /** Nothing tells these apart. */
   const sameEverything = countOf(all.map(everything));
 
@@ -160,7 +164,7 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
   const label = (boat: MapBoat) =>
     isOwn(boat)
       ? `\n${plain(boat.name)}\n${plain(boat.oldPractice)}`
-      : `${boat.request.oldPractice.id}\n${plain(boat.name)}`;
+      : `${keyOf(boat.request.oldPractice)}\n${plain(boat.name)}`;
   const sameLabel = countOf(boats.map(label));
   const labelled = boats.map((boat) =>
     !areNamesHidden &&
@@ -168,11 +172,12 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
       ? { ...boat, reference: boat.request.reference }
       : boat,
   );
-  const toEach = countOf(requests.map(({ oldPractice }) => oldPractice.id));
+  const toEach = countOf(requests.map(({ oldPractice }) => keyOf(oldPractice)));
   const at = (place: Place, island?: string) =>
     labelled.filter(
       (boat) =>
-        boat.place === place && (island === undefined || boat.request.oldPractice.id === island),
+        boat.place === place &&
+        (island === undefined || keyOf(boat.request.oldPractice) === island),
     );
 
   return {
@@ -180,15 +185,16 @@ export function layOut(requests: OpenRequest[], slots: Slots, areNamesHidden: bo
     arrived: at('arrived'),
     islands: all.map((one, index) => {
       const where = whereOf(one);
+      const key = keyOf(one);
       return {
-        id: one.id,
+        id: key,
         name: one.name,
         ...(where && { where }),
-        fullName: where ? `${one.name}, ${one.suburb}, ${one.state}` : one.name,
-        count: toEach(one.id),
-        slot: slots.get(one.id) ?? index,
-        there: at('there', one.id),
-        between: at('between', one.id),
+        fullName: where ? `${one.name}, ${suburbAndState(one)}` : one.name,
+        count: toEach(key),
+        slot: slots.get(key) ?? index,
+        there: at('there', key),
+        between: at('between', key),
       };
     }),
   };
@@ -200,7 +206,7 @@ export function boatsTo(
   requests: OpenRequest[],
   areNamesHidden: boolean,
 ): MapBoat[] {
-  const own = requests.filter(({ oldPractice: { id } }) => id === oldPractice);
+  const own = requests.filter((request) => keyOf(request.oldPractice) === oldPractice);
   const { before, arrived, islands } = layOut(own, new Map(), areNamesHidden);
   const boats = [
     ...before,
