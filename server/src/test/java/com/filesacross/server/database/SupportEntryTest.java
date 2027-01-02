@@ -420,13 +420,15 @@ class SupportEntryTest {
         var entry = UUID.randomUUID();
         write(
             connection,
-            WRITE.formatted(
-                entry,
-                "SUPPORT_REQUEST_OPENED",
-                "PERSON",
-                "'" + superAdmin + "'",
-                both.one().request(),
-                "'{\"PRACTICE\": \"" + both.one().id() + "\"}'"));
+            WRITE
+                .replace("'{}'", "'{\"PRACTICE\": \"%s\"}'".formatted(both.one().id()))
+                .formatted(
+                    entry,
+                    "SUPPORT_REQUEST_OPENED",
+                    "PERSON",
+                    "'" + superAdmin + "'",
+                    both.one().request(),
+                    "NULL"));
         for (var function : everyFunction(connection)) {
           var given = PracticeTables.rows(connection, callOf(function, entry)).toString();
           assertThat(given).as("What %s gives", function).isNotEqualTo("[]");
