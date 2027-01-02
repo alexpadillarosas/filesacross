@@ -124,9 +124,7 @@ class RequestSearchTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion,"
-            + " transfers.call_again, transfers.patient_call,"
-            + " transfers.files_asked, transfers.request,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.files_asked, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email, transfers.typed_recipient,"
