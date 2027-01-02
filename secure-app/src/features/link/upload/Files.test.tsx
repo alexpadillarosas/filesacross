@@ -2152,6 +2152,23 @@ describe('a file that somebody must look at', () => {
     expect(names()).not.toContain('Change: scan.pdf');
   });
 
+  /** The focus goes to the file with the answer. What was typed by then stays. */
+  it('takes no name away that is typed while the answer is on its way', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    fillIn('Priya Invented', 'Full record');
+    await held.comes(list());
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Your name' }).value).toBe(
+      'Priya Invented',
+    );
+    await pass(5000);
+    await press('Send records');
+    expect(text()).not.toContain('Type your name.');
+  });
+
   it('can be asked about again until it is sent', async () => {
     await somebodyChose('mine.pdf', 'scan.pdf');
     await press("I've opened it: scan.pdf");

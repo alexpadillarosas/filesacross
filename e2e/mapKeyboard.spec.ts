@@ -216,10 +216,11 @@ test('a whole Request from the Map, with only the keyboard', async ({ browser },
 
   await test.step('it is the right patient, beside the Map, and every copy goes', async () => {
     await page.goto(`${STAFF}/map`);
-    await tabTo(page, boat);
+    await tabTo(page, boat.getByRole('link'));
     await keyboard.press('Enter');
+    await expect(panel.locator('h2').first()).toBeFocused();
     const yes = panel.getByRole('button', { name: /^Yes, it is / });
-    await tabTo(page, yes, 'back');
+    await tabTo(page, yes);
     await keyboard.press('Enter');
     await expect(panel.getByRole('heading', { name: /^Confirm this file is / })).toBeFocused();
     await keyboard.press('Escape');
