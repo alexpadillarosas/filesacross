@@ -298,7 +298,7 @@ final class RequestRows {
         SELECT coalesce(sum(%s), 0) FROM transfers.delivery v
         WHERE v.request_id = r.id AND v.released_at IS NOT NULL) ELSE 0 END\
       """
-          .formatted(ReleasedFiles.countBlocked("v.id", FilesAsked.LAST_ASKED_AT));
+          .formatted(ReleasedFiles.countBlocked("v.id", "NULL::timestamptz"));
 
   /**
    * SQL: the reasons of the files that seemed to be about somebody else, of the Delivery that the
