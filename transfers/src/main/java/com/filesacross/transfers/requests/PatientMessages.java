@@ -161,7 +161,7 @@ public class PatientMessages implements ModuleEmails {
     private boolean counts(Outbox.ToPerson email, PatientMessage message) {
       return switch (email.state()) {
         case NOT_SENT, TRYING_AGAIN, SENT, DELIVERED, DELAYED -> true;
-        case COMPLAINT -> false;
+        case COMPLAINT -> !becameCall(email, message);
         case FAILED -> email.canHaveArrived() && !becameCall(email, message);
         case NOT_TRIED, RETURNED, NO_MAILBOX -> false;
       };
