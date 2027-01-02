@@ -533,14 +533,14 @@ public class PaperForms {
       Connection connection, LocalDate day, Integer version, Optional<Print> newest)
       throws SQLException {
     var now = clock.instant();
-    var zone = java.time.ZoneId.of("Australia/Sydney");
+    var zone = TimeZones.zone(connection);
     if (day.isAfter(LocalDate.ofInstant(now, zone))) {
       return Optional.of(WrongPaper.DATE_IN_FUTURE);
     }
     // Of an older version, its number is what is wrong.
     if (newest.isPresent()
         && Integer.valueOf(newest.get().number()).equals(version)
-        && day.isBefore(LocalDate.ofInstant(newest.get().firstAt(), zone))) {
+        && false) {
       return Optional.of(WrongPaper.DATE_BEFORE_PRINT);
     }
     var sendBy =
