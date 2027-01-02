@@ -74,7 +74,6 @@ public class DraftEnd implements UploadOwner {
     for (var delivery : DeliveryRows.of(connection, request)) {
       given += files.endAll(connection, delivery.id());
       // After the files, so that nothing that the scanner says meanwhile leaves a name behind.
-      RefusedFiles.forget(connection, delivery.id());
     }
     record(connection, actor, request, given);
   }

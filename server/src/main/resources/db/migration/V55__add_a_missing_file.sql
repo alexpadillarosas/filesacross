@@ -21,7 +21,8 @@ CREATE FUNCTION core.refuse_other_time_to_add() RETURNS trigger
       USING ERRCODE = 'check_violation', CONSTRAINT = 'access_grant_adding_once';
   END $$;
 CREATE TRIGGER refuse_other_time_to_add BEFORE UPDATE OF adding_from, adding_until ON core.access_grant
-  FOR EACH ROW WHEN (false AND (OLD.adding_from IS NOT NULL OR OLD.ended_at IS NOT NULL OR NEW.ended_at IS NOT NULL))
+  FOR EACH ROW WHEN ((NEW.adding_from, NEW.adding_until) IS DISTINCT FROM (OLD.adding_from, OLD.adding_until)
+    AND (OLD.adding_from IS NOT NULL OR OLD.ended_at IS NOT NULL OR NEW.ended_at IS NOT NULL))
   EXECUTE FUNCTION core.refuse_other_time_to_add();
 
 -- When the time of a link really ends. Whoever asks for that of an Upload Link asks here, so that no place forgets
