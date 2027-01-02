@@ -467,6 +467,7 @@ class NeedsYouTest {
     var which = all.opened();
     ways.ranOut(which);
     assertThat(reasonsOf(which)).contains("RAN_OUT");
+    all.openAgain(which);
     ways.receive(which, "record.pdf");
     ways.askForMore(which);
     assertThat(reasonsOf(which)).isEmpty();

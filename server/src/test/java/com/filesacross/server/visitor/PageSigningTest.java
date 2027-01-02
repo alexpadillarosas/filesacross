@@ -5,6 +5,7 @@ import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.nullValue;
@@ -1031,6 +1032,26 @@ class PageSigningTest {
         SET session_replication_role = DEFAULT\
         """);
     assertThat(emailsAfterSigning()).isEmpty();
+  }
+
+  /** Even the administrator of the database can't make a code or a confirmation count once more. */
+  @Test
+  void theDatabaseNeverUndoesWhatWasUsed() {
+    visitor.confirm(emails);
+    visitor.sign().then().statusCode(204);
+    for (var change :
+        List.of(
+            "page_code SET ended_at = NULL",
+            "page_confirmation SET used_at = NULL, signed_fingerprint = NULL",
+            "page_confirmation SET signed_fingerprint = 'another'")) {
+      assertThatThrownBy(() -> helper.asAdministrator("UPDATE core." + change))
+          .as(change)
+          .hasStackTraceContaining("What was used or is over stays so");
+    }
+    assertThatThrownBy(() ->
+            helper.asAdministrator(
+                "UPDATE core.page_code SET ends_at = ends_at + interval '1 minute'"))
+        .hasStackTraceContaining("refuse_later_end");
   }
 
   // LEFT

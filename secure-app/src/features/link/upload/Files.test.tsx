@@ -2215,6 +2215,29 @@ describe('a file that somebody must look at', () => {
     expect(text()).not.toContain('Type your name.');
   });
 
+  /** With the keyboard, Space presses what has the focus. */
+  it('keeps the answer when somebody chooses what is sent before it has arrived', async () => {
+    await somebodyChose('mine.pdf', 'scan.pdf');
+    await press("I've opened it: scan.pdf");
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your name' }), {
+      target: { value: 'Priya Invented' },
+    });
+    const held = late('confirm');
+    await press(yes('scan.pdf'));
+    await settle(held.isAsked);
+    const full = screen.getByRole<HTMLInputElement>('radio', { name: /^Full record/ });
+    full.focus();
+    files.forEach((one) => (one.state = one.state === 'QUESTION' ? 'CONFIRMED' : one.state));
+    await held.comes(list());
+    fireEvent.click(focused() ?? document.body);
+    await pass(0);
+    expect(bodies('ask-again')).toEqual([]);
+    expect(full.checked).toBe(true);
+    expect(text()).toContain("Confirmed: this file is Zoë Nguyễn's");
+    await press('Send records');
+    await says(SENT);
+  });
+
   it('can be asked about again until it is sent', async () => {
     await somebodyChose('mine.pdf', 'scan.pdf');
     await press("I've opened it: scan.pdf");

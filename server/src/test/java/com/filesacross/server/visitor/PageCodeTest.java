@@ -549,6 +549,25 @@ class PageCodeTest {
     another().code(emails);
   }
 
+  /** What stands after a plus sign leads to the same person, so it brings no more codes. */
+  @Test
+  void aPlusSignMakesNoOtherAddressForTheLimit() {
+    var typed =
+        List.of("zoe@patient.example", "zoe+one@patient.example", "zoe+two@patient.example");
+    for (var email : typed) {
+      another().with("email", email).ask().then().statusCode(200);
+    }
+    emails.sendDue();
+    // Each goes where it was typed.
+    assertThat(SentEmails.all()).extracting(Email::to).containsExactlyInAnyOrderElementsOf(typed);
+    another().with("email", "zoe+three@patient.example").ask().then().statusCode(200);
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(3);
+    another().with("email", "zoes@patient.example").ask().then().statusCode(200);
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(4);
+  }
+
   @Test
   void anAddressGetsTenCodesADay() {
     for (var count = 0; count < 10; count++) {
