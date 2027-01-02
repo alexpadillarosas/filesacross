@@ -485,8 +485,7 @@ public class PatientMessages implements ModuleEmails {
     var message = messageOf(email.template());
     var status = RequestRows.statusOf(connection, email.subject());
     var reason = RequestRows.closedReasonOf(connection, email.subject());
-    if (!PatientNews.canBeTrue(message, status, reason)
-        || !isNewest(connection, email, status, reason)) {
+    if (!isNewest(connection, email, status, reason)) {
       return Validity.NO;
     }
     var request = Outbox.stateOf(connection, Subject.request(email.subject())).orElse(null);
