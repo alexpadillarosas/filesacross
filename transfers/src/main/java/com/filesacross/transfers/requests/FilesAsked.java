@@ -35,7 +35,7 @@ final class FilesAsked {
       (NOT EXISTS (SELECT FROM transfers.delivery d WHERE d.request_id = a.request_id
         AND d.released_at IS NOT NULL AND d.round > a.after_round)
       AND NOT EXISTS (SELECT FROM transfers.request r
-        WHERE r.id = a.request_id AND r.status = 'COMPLETE'))\
+        WHERE r.id = a.request_id AND r.status = 'INVENTED'))\
       """;
 
   /** SQL: when somebody asked for the last time for the Request "r", or nothing. */
