@@ -44,8 +44,16 @@ public sealed interface Caller {
    *
    * @param page or null for an address that nobody has
    * @param practice as it is at this moment, or null as above
+   * @param isConfirmed whether they gave the right code for the email address on the one form that
+   *     is asked about. It is false for everything else on the page
    */
-  record PageVisitor(UUID page, PracticeState practice) implements Caller {}
+  record PageVisitor(UUID page, PracticeState practice, boolean isConfirmed) implements Caller {
+
+    /** As long as nothing was confirmed. */
+    public PageVisitor(UUID page, PracticeState practice) {
+      this(page, practice, false);
+    }
+  }
 
   /**
    * The Super Admin, who acts in one practice to help with its settings and accounts. This is no

@@ -98,6 +98,9 @@ public class ReleaseWork {
   /** Then something must be wrong, and the Super Admin hears of it. */
   static final Duration TOO_LONG = Duration.ofHours(1);
 
+  /** The same for received files whose time is over. */
+  static final Duration END_TOO_LATE = Duration.ofHours(24);
+
   /** After this, no question is begun. What is open goes on in the next round. */
   static final Duration LONGEST_ROUND = Duration.ofMinutes(10);
 
@@ -283,6 +286,29 @@ public class ReleaseWork {
           });
     } catch (RuntimeException e) {
       LOG.errorf("Looking for releases that take too long failed: %s", ErrorSummary.of(e));
+    }
+    try {
+      run(
+          PracticeScope.PLATFORM,
+          connection -> {
+            alertLateEnds(connection);
+            return null;
+          });
+    } catch (RuntimeException e) {
+      LOG.errorf("Looking for files that are over failed: %s", ErrorSummary.of(e));
+    }
+  }
+
+  /** {@link UnconfirmedRecords} only knows one practice, and can itself be what fails. */
+  private void alertLateEnds(Connection connection) throws SQLException {
+    try (var question = connection.prepareStatement("SELECT transfers.count_late_ends(?)")) {
+      question.setObject(1, clock.instant().minus(END_TOO_LATE).atOffset(ZoneOffset.UTC));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        if (answer.getLong(1) > 0) {
+          alerts.send(connection, LateAlert.Kind.END_LATE, answer.getLong(1));
+        }
+      }
     }
   }
 

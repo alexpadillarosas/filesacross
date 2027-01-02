@@ -1,4 +1,4 @@
-import { HEIGHT, WIDTH, type Strokes } from '../../shared/strokes';
+import { HEIGHT, WIDTH, type Strokes } from './strokes';
 
 const MOST_STROKES = 200;
 const MOST_POINTS = 5000;

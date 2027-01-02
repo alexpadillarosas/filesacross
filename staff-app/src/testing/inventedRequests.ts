@@ -41,7 +41,8 @@ export const HARBOUR = {
   ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
   ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
 };
-const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const reopening = { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false };
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY', reopening };
 const sending = {
   ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
   ...{ urgent: false, others: [] },
@@ -83,6 +84,7 @@ const base = {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    ended: [],
     refusedToo: [],
     oldPractice: HARBOUR,
     stop,
@@ -113,7 +115,11 @@ export const SITUATIONS = {
     ...{ status: 'WAITING_FOR_SIGNATURE', canCheckPatient: true, signedForm: undefined },
     lastEmail,
   },
-  fromWebsite: { status: 'NEW_FROM_WEBSITE', canCheckPatient: true },
+  fromWebsite: {
+    ...{ status: 'NEW_FROM_WEBSITE', stop: undefined },
+    oldPractice: { id: 'typed', name: 'Old Wharf Clinic', suburb: 'Geelong' },
+    signedForm: { ...signedForm, device: 'PUBLIC_PAGE' },
+  },
   toSend: { status: 'READY_TO_SEND', canCheckPatient: true, patientCheck, sending },
   notChecked: {
     ...{ status: 'READY_TO_SEND', canCheckPatient: true },
@@ -175,6 +181,15 @@ export const SITUATIONS = {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
     ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
   },
+  reopenable: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'EMAILED' },
+    reopening,
+  },
+  signatureTooOld: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
+    reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
+  },
   complete: {
     ...{ status: 'COMPLETE', patientCheck, sent, stop: undefined },
     confirmed: { at: AT, by: 'Robin Reception' },
@@ -230,7 +245,7 @@ export const requestIn = (situation: Situation, more: object = {}) => ({
 
 /** What the Map says about it. A finished one isn't there. */
 export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
-  const { id, reference, patient, status, oldPractice } = shown;
+  const { id, pack, reference, patient, status, oldPractice } = shown;
   const {
     sending: now,
     sent: gone,
@@ -243,7 +258,8 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     onHold: resume?.link === 'ON_HOLD',
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
-      ...{ suburb: oldPractice.suburb, state: oldPractice.state },
+      suburb: oldPractice.suburb,
+      ...('state' in oldPractice ? { state: oldPractice.state } : { typedIn: pack }),
     },
     ...more,
   };

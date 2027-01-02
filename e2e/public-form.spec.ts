@@ -204,7 +204,7 @@ for (const mode of MODES) {
       for (const one of [...Object.values(typed), old, '23 April 1961']) {
         await expect(page.getByText(one).first()).toBeVisible();
       }
-      await expect(page.getByText("You can't finish this form yet.")).toBeVisible();
+      await expect(button(page, 'Next')).toBeEnabled();
       await expectUsableWhenNarrow(page);
       await expectNothingKept(page);
       await button(page, 'Correct: Contact details').press('Enter');

@@ -502,6 +502,7 @@ class EmailWorkerTest {
           ADDRESS_REPLACED,
           CHECK_DELAYED_FOR_PRACTICE,
           RECORD_ARRIVED,
+          PAGE_CODE,
           DELIVERY_RECEIPT_COPY,
           FILES_DELETED_SOON ->
           columns.put("about_id", "gen_random_uuid()");
@@ -519,6 +520,7 @@ class EmailWorkerTest {
           CHECK_DELAYED,
           SENDING_RECEIPT,
           SENDING_RECEIPT_INCOMPLETE,
+          PAGE_FORM_SIGNED,
           DELIVERY_RECEIPT -> {
         columns.put("about_id", "gen_random_uuid()");
         columns.put("sender_name", "'Invented Practice'");

@@ -64,6 +64,7 @@ class OpenRequestsTest {
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email,"
@@ -305,7 +306,7 @@ class OpenRequestsTest {
             "locked",
             "onHold");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
-        .containsOnlyKeys("id", "name", "suburb", "state");
+        .containsOnlyKeys("id", "name", "suburb", "state", "typedIn");
     assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");
@@ -636,6 +637,11 @@ class OpenRequestsTest {
     // The places of one practice are no more than half of all, so the ninth is of a third one.
     var third = practices.add(remember("Invented Practice Three"), remember("98999999903"));
     var asking = practices.sessionOf(practices.person(third, "STAFF"));
+    // The first answer that a test reads takes longer, and the eight would wait for that too.
+    getIn(asking, path(both.one(), "open"))
+        .then()
+        .statusCode(404)
+        .body("code", equalTo("not-found"));
     var answers =
         helper.whileAllWait(
             "LOCK TABLE transfers.signing_pack IN ACCESS EXCLUSIVE MODE",

@@ -43,6 +43,8 @@ final class PracticeTables {
    *   <li>page_search_count: how often somebody searched from public pages, by keyed hashes of the
    *       browser and of the network, which is counted over all pages. Nobody reaches it through an
    *       endpoint, also not the helping Super Admin
+   *   <li>page_try: how often codes were asked for and typed on public pages, as above, and by
+   *       keyed hashes of the address and of the page
    * </ul>
    */
   static final Set<String> SHARED =
@@ -61,7 +63,8 @@ final class PracticeTables {
           "transfers.renewed_mark",
           "core.scan_alert",
           "core.file_alert",
-          "core.page_search_count");
+          "core.page_search_count",
+          "core.page_try");
 
   /**
    * Tables with a practice_id where no practice may ever have a row. Each needs a CHECK that says
@@ -154,6 +157,7 @@ final class PracticeTables {
    *       CHECK_DELAYED_FOR_PRACTICE, FILES_GONE, SENDING_RECEIPT, SENDING_RECEIPT_INCOMPLETE,
    *       RECORD_ARRIVED, DELIVERY_RECEIPT, DELIVERY_RECEIPT_COPY, FILES_DELETED_SOON: about the
    *       Records that somebody sent for a Request
+   *   <li>PAGE_CODE, PAGE_FORM_SIGNED: to somebody who fills in the form on the public page
    * </ul>
    */
   static final Set<String> EMAILS_CLOSED_WHILE_HELPING =
@@ -187,6 +191,8 @@ final class PracticeTables {
           "SENDING_RECEIPT",
           "SENDING_RECEIPT_INCOMPLETE",
           "RECORD_ARRIVED",
+          "PAGE_CODE",
+          "PAGE_FORM_SIGNED",
           "DELIVERY_RECEIPT",
           "DELIVERY_RECEIPT_COPY",
           "FILES_DELETED_SOON");
@@ -203,6 +209,7 @@ final class PracticeTables {
    *   <li>refused_file: as those, with the names and why each wasn't accepted
    *   <li>link_visit, remembered_browser, link_try: what other businesses did with a Request
    *   <li>page_visit: who has the public page open at this moment
+   *   <li>page_code, page_confirmation: who confirms an address there
    *   <li>passkey, passkey_challenge, practice_help: of the Super Admin, not of the practice
    *   <li>practice_stop: helping a practice never ends what stopped it
    *   <li>outside_entry: which Requests ended
@@ -216,6 +223,8 @@ final class PracticeTables {
           "core.remembered_browser",
           "core.link_try",
           "core.page_visit",
+          "core.page_code",
+          "core.page_confirmation",
           "core.passkey",
           "core.passkey_challenge",
           "core.practice_help",
@@ -246,7 +255,8 @@ final class PracticeTables {
           "transfers.signed_recipient",
           "transfers.signer",
           "transfers.signer_check",
-          "transfers.signing_pack");
+          "transfers.signing_pack",
+          "transfers.typed_recipient");
 
   /** The practices themselves: their ID is the practice. */
   static final String PRACTICE = "core.practice";
@@ -305,6 +315,8 @@ final class PracticeTables {
    *       one
    *   <li>address_change.second_by_platform, address_change.platform_by,
    *       address_change.reversed_by: the Super Admin, as above
+   *   <li>page_code, page_confirmation: the visit can go first, a form is only named by the page,
+   *       the code goes before what it confirmed, and the SigningPack comes later
    * </ul>
    */
   static final Set<String> WITHOUT_LINK =
@@ -367,7 +379,13 @@ final class PracticeTables {
           "transfers.delivery.press",
           "transfers.file_confirmation.file_id",
           "transfers.request_note.press",
-          "transfers.request_note_deletion.press");
+          "transfers.request_note_deletion.press",
+          "core.page_code.visit_id",
+          "core.page_code.form_id",
+          "core.page_confirmation.visit_id",
+          "core.page_confirmation.form_id",
+          "core.page_confirmation.pack_id",
+          "core.page_confirmation.code_id");
 
   private static final String NOBODY = "'00000000-0000-0000-0000-000000000000'::uuid";
 

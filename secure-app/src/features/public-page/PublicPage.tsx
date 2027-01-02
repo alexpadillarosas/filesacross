@@ -11,6 +11,7 @@ import { OldPracticesStep } from './OldPracticesStep';
 import { Opening } from './Opening';
 import { ContactStep, HelperStep, PersonStep, WhomStep } from './Steps';
 import { useForm, type Form } from './useForm';
+import { AddressStep, CodeStep, ConfirmStep, Signed, SignStep } from './SigningSteps';
 import { createPageVisit } from './visit';
 import { WholeForm } from './WholeForm';
 
@@ -86,7 +87,11 @@ function Place({ page, isStillOpen }: ShownProps) {
   const form = useForm(page.page, isStillOpen);
   return (
     <>
-      <StepOfForm form={form} page={page} isStillOpen={isStillOpen} />
+      {form.state.signed ? (
+        <Signed page={page} as={form.state.signed} />
+      ) : (
+        <StepOfForm form={form} page={page} isStillOpen={isStillOpen} />
+      )}
       <ClearQuestion form={form} />
     </>
   );
@@ -109,6 +114,14 @@ function StepOfForm({ form, page, isStillOpen }: ShownProps & { form: Form }) {
       return <HelperStep form={form} />;
     case 'whole':
       return ready && <WholeForm form={form} page={page} says={ready} />;
+    case 'address':
+      return <AddressStep form={form} page={page} />;
+    case 'code':
+      return <CodeStep form={form} page={page} />;
+    case 'confirm':
+      return ready && <ConfirmStep form={form} says={ready} />;
+    case 'sign':
+      return ready && <SignStep form={form} page={page} says={ready} />;
   }
 }
 

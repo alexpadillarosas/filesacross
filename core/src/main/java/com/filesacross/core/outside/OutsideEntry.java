@@ -64,6 +64,11 @@ public record OutsideEntry(
      */
     REQUEST_EXPIRED,
     /**
+     * A Request. The practice opened it again, to the step before it was sent. So whatever had been
+     * sent for it stays dead. It can end again later, so its entries count in their order.
+     */
+    REQUEST_REOPENED,
+    /**
      * Files that were received together. Somebody confirmed that they belong to the right person,
      * so every copy was deleted, and none may come back.
      */

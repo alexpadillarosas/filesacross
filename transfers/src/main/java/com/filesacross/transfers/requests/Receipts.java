@@ -25,6 +25,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
@@ -152,7 +153,7 @@ public class Receipts implements ModuleEmails {
       NewFile file,
       boolean isComplete)
       throws SQLException {
-    if (!keep(connection, request, delivery, "SENDING", file)) {
+    if (!keep(connection, request, delivery, "SENDING", file, clock.instant())) {
       return false;
     }
     var practice = Identities.standing(connection).lastChecked().identity();
@@ -172,26 +173,27 @@ public class Receipts implements ModuleEmails {
    * Of each kind, a Delivery has one.
    *
    * @param kind as the database names it
+   * @param at when that happened of which it is the receipt
    * @return as {@link #give}
    */
-  boolean keep(Connection connection, UUID request, UUID delivery, String kind, NewFile file)
+  boolean keep(
+      Connection connection, UUID request, UUID delivery, String kind, NewFile file, Instant at)
       throws SQLException {
     if (!files.keep(connection, file)) {
       return false;
     }
-    var now = clock.instant();
     try (var change =
         connection.prepareStatement(
             """
             INSERT INTO transfers.receipt (id, request_id, delivery_id, kind, file_id, made_at)
             VALUES (?, ?, ?, ?, ?, ?)\
             """)) {
-      change.setObject(1, Ids.next(now));
+      change.setObject(1, Ids.next(at));
       change.setObject(2, request);
       change.setObject(3, delivery);
       change.setString(4, kind);
       change.setObject(5, file.id());
-      change.setObject(6, now.atOffset(ZoneOffset.UTC));
+      change.setObject(6, at.atOffset(ZoneOffset.UTC));
       change.executeUpdate();
     }
     return true;

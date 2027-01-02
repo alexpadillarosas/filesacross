@@ -341,7 +341,7 @@ public class ReleasedFiles {
   /**
    * From the end of the transaction on, nobody of the practice gets these any more. {@link
    * RemovalWork} then deletes every copy, and goes on until there is none. That can't be undone,
-   * and the database forgets their names at the same moment.
+   * and the trigger "check_incoming_file" empties their names at the same moment.
    *
    * @param files what {@link #holdAll} said in this transaction
    */

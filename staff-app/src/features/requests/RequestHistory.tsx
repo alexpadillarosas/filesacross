@@ -107,6 +107,9 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
           : t('history.closed', { reason });
       }
       const names = { from: nameOf(from), to: nameOf(to) };
+      if (from === 'CLOSED' && names.to) {
+        return t('history.reopened', { to: names.to });
+      }
       const answer = `answer.kind.${entry.answer ?? ''}`;
       if (names.from && names.to && i18n.exists(answer)) {
         return t('history.answered', { ...names, answer: t(answer as 'answer.kind.NEEDS_HELP') });
@@ -239,13 +242,24 @@ function useSentence({ patient, oldPractice }: OpenedRequest) {
         ? t('history.laterFileDownloaded', { number: file, round })
         : t('history.fileDownloaded', { number: file });
     }
-    if (event === 'RIGHT_PATIENT_CONFIRMED' && files) {
-      return t('history.rightPatient', { count: files, patient });
+    if (event === 'RECEIVED_FILES_CONFIRMED' && files) {
+      const all = t('history.rightPatient', { count: files, patient });
+      return entry.blocked ? `${all} ${t('history.blockedToo', { count: entry.blocked })}` : all;
     }
     if (event === 'UNCONFIRMED_FILES_DELETED' && files) {
-      return round && round > 1
-        ? t('history.laterUnconfirmedDeleted', { count: files, round })
-        : t('history.unconfirmedDeleted', { count: files });
+      const isBlocked = entry.blocked === files;
+      const all =
+        round && round > 1
+          ? t(isBlocked ? 'history.laterBlockedDeleted' : 'history.laterUnconfirmedDeleted', {
+              count: files,
+              round,
+            })
+          : t(isBlocked ? 'history.blockedDeleted' : 'history.unconfirmedDeleted', {
+              count: files,
+            });
+      return entry.blocked && !isBlocked
+        ? `${all} ${t('files.blockedOfThem', { count: entry.blocked })}`
+        : all;
     }
     const receipt = `history.receiptNotDelivered.${entry.receipt ?? ''}`;
     if (event === 'RECEIPT_NOT_DELIVERED' && i18n.exists(receipt)) {

@@ -293,7 +293,7 @@ public class FormResource {
       String typedName,
       Boolean ticked) {
 
-    private GivenSignature signature() {
+    GivenSignature signature() {
       var isDrawn = ProblemException.unlessPresent(method) == SigningMethod.DRAWN;
       try {
         return new GivenSignature(

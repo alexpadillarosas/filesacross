@@ -54,6 +54,7 @@ import com.filesacross.transfers.requests.Requests;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.SentForms;
 import com.filesacross.transfers.requests.Status;
+import com.filesacross.transfers.requests.StatusRefusedException;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.enterprise.inject.Any;
@@ -857,6 +858,8 @@ class SendRequestTest {
             Map.of(
                 "status",
                 "READY_TO_SEND",
+                "since",
+                helper.sinceOf(first),
                 "telling",
                 "NOBODY",
                 "pressedBy",
@@ -1451,7 +1454,15 @@ class SendRequestTest {
     return postIn(
         session,
         path(request, "withdraw"),
-        Map.of("pressedBy", staff.email(), "status", shown, "telling", telling));
+        Map.of(
+            "pressedBy",
+            staff.email(),
+            "status",
+            shown,
+            "since",
+            helper.sinceOf(request),
+            "telling",
+            telling));
   }
 
   private static final String NOTICES = "core.email WHERE template = 'REQUEST_ENDED'";
@@ -1931,10 +1942,25 @@ class SendRequestTest {
         .doesNotContainPattern("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}\\p{Co}]");
   }
 
-  /** The status table allows it, and what was closed names nobody again. */
-  @ParameterizedTest
-  @CsvSource({"NEW_FROM_WEBSITE, 1", "CLOSED, 0"})
-  void whatBecomesReadyIsNamedByItsForm(String from, String named) {
+  @Test
+  void whatBecomesReadyIsNamedByItsForm() {
+    nobodyIsNamedAndItIs(Status.NEW_FROM_WEBSITE, "NULL");
+    move(first, Status.READY_TO_SEND);
+    assertThat(count(NAMED.formatted(both.one().directoryEntry()))).isEqualTo("1");
+  }
+
+  /** Opening a closed one again adds no Old Practice to a form that somebody has signed. */
+  @Test
+  void whatWasClosedNamesNobodyAgain() {
+    nobodyIsNamedAndItIs(Status.CLOSED, "'CLOSED_BY_STAFF'");
+    assertThatThrownBy(() -> move(first, Status.READY_TO_SEND))
+        .isInstanceOf(StatusRefusedException.class);
+    assertThat(count(NAMED.formatted(both.one().directoryEntry()))).isEqualTo("0");
+  }
+
+  private static final String NAMED = "transfers.signed_recipient WHERE entry_id = '%s'";
+
+  private void nobodyIsNamedAndItIs(Status status, String reason) {
     helper.asAdministrator(
         """
         DELETE FROM transfers.signed_recipient;
@@ -1942,13 +1968,7 @@ class SendRequestTest {
         UPDATE transfers.request SET status = '%s', closed_reason = %s WHERE id = '%s';
         SET session_replication_role = origin\
         """
-            .formatted(from, from.equals("CLOSED") ? "'CLOSED_BY_STAFF'" : "NULL", first));
-    move(first, Status.READY_TO_SEND);
-    assertThat(
-            count(
-                "transfers.signed_recipient WHERE entry_id = '%s'"
-                    .formatted(both.one().directoryEntry())))
-        .isEqualTo(named);
+            .formatted(status, reason, first));
   }
 
   // RETURNED and SPAM

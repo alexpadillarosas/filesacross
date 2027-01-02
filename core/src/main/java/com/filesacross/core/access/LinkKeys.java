@@ -119,9 +119,63 @@ public final class LinkKeys {
    * @return with each key that this server has, the one for new ones first
    */
   public List<byte[]> hashesOfAddress(String address) {
+    return withAll("address " + address);
+  }
+
+  /**
+   * The hash of a code for the form on a public page, as above.
+   *
+   * @return nothing when this server doesn't have that key any more
+   */
+  public Optional<byte[]> hashOfPageCode(UUID code, String digits, int version) {
+    return Optional.ofNullable(keys.get(version))
+        .map(key -> sign(key, "page code " + code + " " + digits));
+  }
+
+  /** The version of the key for new codes. */
+  public int versionForPageCodes() {
+    return current;
+  }
+
+  /**
+   * Stands for an address that gets such codes. It is another hash than the one above, so nobody
+   * can tell from both that it is the same address.
+   *
+   * @param address in the one way in which it is always written
+   * @return with each key that this server has, the one for new ones first
+   */
+  public List<byte[]> hashesOfPageAddress(String address) {
+    return withAll("page address " + address);
+  }
+
+  /**
+   * Stands for a browser that asks for such codes or types them, by its visit of the page. With
+   * each key, as above, so that another key ends no count. So do the next three.
+   */
+  public List<byte[]> hashesOfPageVisit(UUID visit) {
+    return withAll("page visit " + visit);
+  }
+
+  /** The same for the network that it is in. */
+  public List<byte[]> hashesOfPageNetwork(InetAddress address) {
+    return withAll("page network " + Networks.of(address));
+  }
+
+  /** The same for the wide network around it. Nothing for IPv4, which has none. */
+  public Optional<List<byte[]>> hashesOfPageWideNetwork(InetAddress address) {
+    return Networks.wide(address).map(network -> withAll("page wide network " + network));
+  }
+
+  /** The same for the page, because the counts belong to no practice. */
+  public List<byte[]> hashesOfPage(UUID page) {
+    return withAll("page " + page);
+  }
+
+  /** The newest key first. */
+  private List<byte[]> withAll(String text) {
     return keys.entrySet().stream()
         .sorted(Map.Entry.<Integer, String>comparingByKey().reversed())
-        .map(one -> sign(one.getValue(), "address " + address))
+        .map(one -> sign(one.getValue(), text))
         .toList();
   }
 

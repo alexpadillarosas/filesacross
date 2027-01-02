@@ -7,6 +7,7 @@ import { groupPhone } from '../../shared/phone';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
 import { useMomentText } from '../../shared/useMomentText';
+import { ifTooLate, useWhenItCloses } from './round';
 import type { Reload } from './WhoSigned';
 
 interface LinkLockProps {
@@ -38,6 +39,11 @@ export function LinkLock(props: LinkLockProps) {
   const lockedAt = request.sent?.lockedAt ?? undefined;
   const isLocked = lockedAt !== undefined && lockedAt !== unlocked;
   const isDone = unlocked !== undefined && !isLocked;
+
+  useWhenItCloses(request, () => {
+    setUnlocked(undefined);
+    setRefusal(ifTooLate);
+  });
 
   async function unlock(shown: string) {
     setBusy(true);

@@ -4,6 +4,7 @@ import { isolated } from '../../shared/isolated';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
+import { useEndedText } from './useEndedText';
 import { useRefusedText } from './useRefusedText';
 
 type Told = NonNullable<OpenedRequest['notAccepted']>['told'];
@@ -27,10 +28,14 @@ export function FilesPart(props: {
   const { t } = useTranslation();
   const momentText = useMomentText();
   const refusedText = useRefusedText();
+  const endedText = useEndedText();
   const received = isRecordShown ? undefined : request.received;
   const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
   const { confirmed, status, since } = request;
   const isNotCollected = status === 'NOT_COLLECTED';
+  const [last] = request.ended;
+  // The page shows them where the files are, as long as there are any.
+  const ended = isRecordShown || isNotCollected ? [] : request.ended;
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
   if (
@@ -41,6 +46,7 @@ export function FilesPart(props: {
     !takenBack &&
     !confirmed &&
     !isNotCollected &&
+    ended.length === 0 &&
     perhapsWrong.length === 0
   ) {
     return null;
@@ -75,13 +81,25 @@ export function FilesPart(props: {
       )}
       {isNotCollected && (
         <p>
-          {t('files.notCollected', {
-            moment: momentText(since),
-            practice: isolated(oldPractice.name),
-            phone: groupPhone(oldPractice.phone),
-          })}
+          {t(
+            last && last.blocked === last.files
+              ? 'files.notCollectedBlocked'
+              : 'files.notCollected',
+            {
+              moment: momentText(since),
+              practice: isolated(oldPractice.name),
+              phone: groupPhone(oldPractice.phone),
+            },
+          )}
+          {last &&
+            last.blocked > 0 &&
+            last.blocked < last.files &&
+            ` ${t('files.blockedOfThem', { count: last.blocked })}`}
         </p>
       )}
+      {ended.map((one) => (
+        <p key={one.round}>{endedText(one)}</p>
+      ))}
       {takenBack && (
         <p>
           {t(`files.takenBack.${takenBack}`)}

@@ -409,7 +409,7 @@ class GateTest {
           entry(Action.EMAIL_SENDING_RECEIPT, WORKER),
           entry(Action.DOWNLOAD_RECORD, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_RECORD_ARRIVED, WORKER),
-          entry(Action.CONFIRM_RIGHT_PATIENT, PERSON_OF_PRACTICE),
+          entry(Action.CONFIRM_FILES, PERSON_OF_PRACTICE),
           entry(Action.END_UNCONFIRMED_RECORDS, WORKER),
           entry(Action.EMAIL_ABOUT_RECORDS, WORKER),
           entry(Action.SEE_RELEASE, ANYONE),
@@ -423,6 +423,7 @@ class GateTest {
           entry(Action.EMAIL_LINK_CODE, WORKER),
           entry(Action.WITHDRAW_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.CLOSE_REQUEST, PERSON_OF_PRACTICE),
+          entry(Action.REOPEN_REQUEST, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_REQUEST_ENDS_SOON, WORKER),
           entry(Action.EMAIL_LINK_ENDS_SOON, WORKER),
           entry(Action.EMAIL_REQUEST_ANSWERED, WORKER),
@@ -450,7 +451,12 @@ class GateTest {
           entry(Action.ADD_PUBLIC_PAGE_ADDRESS, SUPER_ADMIN),
           // As above: only whoever has the page open.
           entry(Action.SEARCH_FROM_PUBLIC_PAGE, LINK_HOLDER),
-          entry(Action.CHECK_PUBLIC_FORM, LINK_HOLDER));
+          entry(Action.CHECK_PUBLIC_FORM, LINK_HOLDER),
+          entry(Action.ASK_FOR_PAGE_CODE, LINK_HOLDER),
+          entry(Action.ENTER_PAGE_CODE, LINK_HOLDER),
+          entry(Action.SIGN_ON_PUBLIC_PAGE, LINK_HOLDER),
+          entry(Action.SEND_PAGE_CODE, WORKER),
+          entry(Action.SEND_PAGE_FORM_SIGNED, WORKER));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {
     return new PracticeState(UUID.randomUUID(), suspended, ALL_CHECKS, true, Set.of(switchedOn));
@@ -758,13 +764,17 @@ class GateTest {
             Action.CHANGE_REQUEST,
             Action.WITHDRAW_REQUEST,
             Action.CLOSE_REQUEST,
+            Action.REOPEN_REQUEST,
             Action.CHECK_PRIVATE_PERSON,
             Action.CHECK_SIGNER,
             Action.ADD_NOTE)) {
       assertThat(gate.decide(unchecked, action)).isEqualTo(ALLOWED);
       assertThat(gate.decide(suspended, action)).isEqualTo(PRACTICE_SUSPENDED);
       assertThat(gate.decide(switchedOff, action))
-          .isEqualTo(action == Action.PREPARE_REQUEST ? PRODUCT_OFF : ALLOWED);
+          .isEqualTo(
+              action == Action.PREPARE_REQUEST || action == Action.REOPEN_REQUEST
+                  ? PRODUCT_OFF
+                  : ALLOWED);
     }
     var admin =
         new Caller.Person(UUID.randomUUID(), Role.PRACTICE_ADMIN, practice(true, TRANSFERS));
@@ -816,6 +826,14 @@ class GateTest {
               case ANYONE, PAGE_VISITOR -> ALLOWED;
               default -> NOT_ALLOWED;
             });
+    // The right code for the address opens one thing more.
+    var confirmed = new Caller.PageVisitor(UUID.randomUUID(), practice(false, TRANSFERS), true);
+    assertThat(gate.decide(confirmed, action))
+        .isEqualTo(
+            switch (action.who()) {
+              case ANYONE, PAGE_VISITOR, CONFIRMED_PAGE_VISITOR -> ALLOWED;
+              default -> NOT_ALLOWED;
+            });
   }
 
   /** G-21: whatever the reason, and also for an address that nobody has, it is the same answer. */
@@ -827,9 +845,19 @@ class GateTest {
             .toList()) {
       for (var action :
           List.of(
-              Action.USE_PUBLIC_PAGE, Action.SEARCH_FROM_PUBLIC_PAGE, Action.CHECK_PUBLIC_FORM)) {
-        assertThat(gate.decide(new Caller.PageVisitor(UUID.randomUUID(), practice), action))
-            .isEqualTo(Decision.NOT_POSSIBLE_NOW);
+              Action.USE_PUBLIC_PAGE,
+              Action.SEARCH_FROM_PUBLIC_PAGE,
+              Action.CHECK_PUBLIC_FORM,
+              Action.ASK_FOR_PAGE_CODE,
+              Action.ENTER_PAGE_CODE,
+              Action.SIGN_ON_PUBLIC_PAGE)) {
+        for (var isConfirmed : List.of(true, false)) {
+          var visitor = new Caller.PageVisitor(UUID.randomUUID(), practice, isConfirmed);
+          // Whoever confirmed nothing can't sign anywhere, and that says nothing about the page.
+          var isNeverAllowed = action == Action.SIGN_ON_PUBLIC_PAGE && !isConfirmed;
+          assertThat(gate.decide(visitor, action))
+              .isEqualTo(isNeverAllowed ? NOT_ALLOWED : Decision.NOT_POSSIBLE_NOW);
+        }
       }
     }
     // One check of all three is enough, also when it doesn't count any more.

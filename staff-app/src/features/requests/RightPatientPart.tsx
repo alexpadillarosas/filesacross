@@ -18,6 +18,8 @@ interface RightPatientPartProps {
   email: string;
   /** With at least one file. */
   request: OpenedRequest;
+  /** Whether this page knows that its last download failed or hasn't begun. */
+  isMissing: (file: string) => boolean;
   reload: Reload;
   /** The server knows something newer than this page. */
   onChanged: () => void;
@@ -28,10 +30,8 @@ interface RightPatientPartProps {
 
 /** What the question is about. Whoever answers has read about these files and no others. */
 interface Asked extends ShownFiles {
-  /** That somebody can have opened. */
+  /** That can be downloaded. */
   count: number;
-  /** That nobody could. They are deleted too. */
-  blocked: number;
 }
 
 interface Said {
@@ -49,7 +49,8 @@ const CAN_REPEAT = 'temporarily-unavailable';
  * again first, and nothing is chosen in advance. There is no button until every file was downloaded.
  */
 export function RightPatientPart(props: RightPatientPartProps) {
-  const { practice, email, request, reload, onChanged, onConfirmed, onSessionChanged } = props;
+  const { practice, email, request, isMissing, reload, onChanged, onConfirmed, onSessionChanged } =
+    props;
   const { t } = useTranslation();
   const [asked, setAsked] = useState<Asked>();
   const [isSending, setSending] = useState(false);
@@ -66,7 +67,8 @@ export function RightPatientPart(props: RightPatientPartProps) {
   const all = request.rounds.flatMap(({ files }) => files);
   const ids = all.map(({ id }) => id);
   const files = all.filter(({ blocked }) => !blocked);
-  const missing = files.filter(({ firstDownloadedAt }) => !firstDownloadedAt);
+  const blocked = all.filter((file) => file.blocked).map(({ id }) => id);
+  const missing = files.filter(({ id, firstDownloadedAt }) => !firstDownloadedAt || isMissing(id));
   const [newest] = request.rounds;
   // It says nothing until the page shows what it is about, and the question waits for that.
   const isOpen = said !== undefined && said.why !== CAN_REPEAT && !said.then;
@@ -81,10 +83,16 @@ export function RightPatientPart(props: RightPatientPartProps) {
     }
   }
 
-  async function confirm({ newest, files }: Asked) {
+  if (asked && !isBusy && missing.length > 0) {
+    // Somebody downloads one again, or the browser says only now that it couldn't save one.
+    setAsked(undefined);
+  }
+
+  async function confirm({ newest, files, blocked }: Asked) {
     setSending(true);
     setSaid(undefined);
-    const answer = await confirmRightPatient(practice, request.id, email, { newest, files }).catch(
+    const shown = { newest, files, blocked };
+    const answer = await confirmRightPatient(practice, request.id, email, shown).catch(
       () => 'no-answer' as const,
     );
     setSending(false);
@@ -110,6 +118,9 @@ export function RightPatientPart(props: RightPatientPartProps) {
   }
   const patient = isolated(request.patient);
   const count = files.length;
+  const names = { count, patient };
+  // A question about "all" would be about the blocked ones too, which nobody can open.
+  const isRest = blocked.length > 0;
   const isOver = said?.why === 'files-not-downloaded' && missing.length === 0;
   const problem =
     !said || isBusy || isOver
@@ -135,14 +146,16 @@ export function RightPatientPart(props: RightPatientPartProps) {
   }
   return (
     <div ref={place} className="grid w-full grid-cols-1 gap-3">
-      <h2 className="text-lg font-bold">{t('right.title', { count, patient })}</h2>
+      <h2 className="text-lg font-bold">
+        {t(isRest ? 'right.titleOfRest' : 'right.title', names)}
+      </h2>
       <Problem takesFocus text={problem} />
       {problem && isOpen && <TextButton label={t('right.again')} onClick={onChanged} />}
       <p>{t('right.help', { count })}</p>
       <p>{t('right.someoneElses', { count })}</p>
       {missing.length > 0 && (
         <div className="rounded-xl bg-needbg px-4 py-3 text-need">
-          <p>{t('right.missing')}</p>
+          <p>{t(isRest ? 'right.missingOfRest' : 'right.missing')}</p>
           <ul className="list-disc pl-5">
             {missing.map(({ id, name }) => (
               <li key={id}>
@@ -153,13 +166,13 @@ export function RightPatientPart(props: RightPatientPartProps) {
         </div>
       )}
       <p aria-live="polite" className="sr-only">
-        {missing.length === 0 && t('right.ready')}
+        {missing.length === 0 && t(isRest ? 'right.readyOfRest' : 'right.ready')}
       </p>
       {missing.length === 0 && (
         <MainButton
-          label={t('right.yes', { count, patient })}
+          label={t(isRest ? 'right.yesOfRest' : 'right.yes', names)}
           onClick={() => {
-            setAsked({ newest: newest.id, files: ids, count, blocked: ids.length - count });
+            setAsked({ newest: newest.id, files: ids, blocked, count });
             setSaid(undefined);
             setBack(false);
           }}
@@ -181,7 +194,9 @@ interface QuestionProps {
 /** What somebody says with it, and that it can't be undone. */
 function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps) {
   const { t } = useTranslation();
-  const { count, blocked } = asked;
+  const { count } = asked;
+  const blocked = asked.blocked.length;
+  const names = { count, patient };
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const here = useRef<HTMLDivElement>(null);
@@ -212,9 +227,10 @@ function Question({ asked, patient, problem, busy, onYes, onNo }: QuestionProps)
       className="grid w-full grid-cols-1 gap-3 rounded-xl border border-line px-4 py-3"
     >
       <h2 ref={title} id={id} tabIndex={-1} className="text-lg font-bold">
-        {t('right.questionTitle', { count, patient })}
+        {t(blocked > 0 ? 'right.questionTitleOfRest' : 'right.questionTitle', names)}
       </h2>
-      <p>{t('right.says', { count, patient })}</p>
+      <p>{t(blocked > 0 ? 'right.saysOfRest' : 'right.says', names)}</p>
+      <p>{t('right.downloadAgain', { count })}</p>
       <p className="font-semibold">{t('right.deletes', { count })}</p>
       {blocked > 0 && <p>{t('right.deletesBlocked', { count: blocked })}</p>}
       <p>{t('right.stays')}</p>

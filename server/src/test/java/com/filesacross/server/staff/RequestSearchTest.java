@@ -123,7 +123,7 @@ class RequestSearchTest {
             + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
-            + " transfers.form_email,"
+            + " transfers.form_email, transfers.typed_recipient,"
             + " transfers.patient_check");
     number = 0;
     harbour = oldPractice("Harbour Medical", "Nowra");

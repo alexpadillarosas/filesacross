@@ -21,6 +21,7 @@ import { useMomentText } from '../../shared/useMomentText';
 import { Incomplete } from './Incomplete';
 import { RightPatientPart } from './RightPatientPart';
 import { useDownloads } from './useDownloads';
+import { useEndedText } from './useEndedText';
 import type { Reload } from './WhoSigned';
 
 interface RecordPartProps {
@@ -49,12 +50,13 @@ export function RecordPart(props: RecordPartProps) {
   const { onConfirmed, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const sentText = useSentText(request);
+  const endedText = useEndedText();
   const downloads = useDownloads({
     ...{ practice, request: request.id, email, onStarted, onSessionChanged },
     onDone: onChanged,
   });
   const { allDone, isAllRunning, stateOf } = downloads;
-  const { rounds } = request;
+  const { rounds, ended } = request;
   const files = rounds.flatMap((round) => round.files).filter(({ blocked }) => !blocked);
   const ids = files.map(({ id }) => id);
   const isOneRunning = ids.some((id) => isPending(stateOf(id)));
@@ -86,6 +88,20 @@ export function RecordPart(props: RecordPartProps) {
   }
   const patient = isolated(request.patient);
   const isOnce = rounds.length === 1;
+  /** What was deleted stands where it was, or somebody looks for it. */
+  const all = [
+    ...rounds.map((round) => ({ place: round.round, round, gone: undefined })),
+    ...ended.map((gone) => ({ place: gone.round, round: undefined, gone })),
+  ].sort((one, other) => other.place - one.place);
+  const endText = ({ files, deletedOn }: ReceivedRound) => {
+    const kind = files.every(({ blocked }) => blocked)
+      ? 'right.endOfBlocked'
+      : request.status === 'RECEIVED'
+        ? 'right.end'
+        : // Nobody can confirm them now.
+          'right.endAnyway';
+    return t(kind, { count: files.length, day: longDate(deletedOn, i18n.language) });
+  };
   return (
     <>
       {news}
@@ -127,31 +143,33 @@ export function RecordPart(props: RecordPartProps) {
           )}
           {allDone?.isStoreDown && <p>{t('record.storeDown')}</p>}
         </div>
-        {rounds.map((round) => (
-          <Fragment key={round.round}>
-            {!isOnce && <p>{sentText(round)}</p>}
-            <p>
-              {t(round.files.every(({ blocked }) => blocked) ? 'right.endOfBlocked' : 'right.end', {
-                count: round.files.length,
-                day: longDate(round.deletedOn, i18n.language),
-              })}
+        {all.map(({ place, round, gone }) =>
+          gone ? (
+            <p key={`ended-${place}`} className={NEED}>
+              {endedText(gone)}
             </p>
-            <Incomplete leftOut={round.leftOut} />
-            <ul className="grid w-full gap-3">
-              {round.files.map((file) => (
-                <li
-                  key={file.id}
-                  className="grid grid-cols-1 gap-2 rounded-xl border border-line px-4 py-3"
-                >
-                  <OneFile {...{ file, round: round.round, request, downloads }} />
-                </li>
-              ))}
-            </ul>
-          </Fragment>
-        ))}
+          ) : (
+            <Fragment key={place}>
+              {!isOnce && <p>{sentText(round)}</p>}
+              <p>{endText(round)}</p>
+              <Incomplete leftOut={round.leftOut} />
+              <ul className="grid w-full gap-3">
+                {round.files.map((file) => (
+                  <li
+                    key={file.id}
+                    className="grid grid-cols-1 gap-2 rounded-xl border border-line px-4 py-3"
+                  >
+                    <OneFile {...{ file, round: round.round, request, downloads }} />
+                  </li>
+                ))}
+              </ul>
+            </Fragment>
+          ),
+        )}
         {request.status === 'RECEIVED' && (
           <RightPatientPart
             {...{ practice, email, request, reload, onChanged, onSessionChanged }}
+            isMissing={downloads.isMissing}
             onConfirmed={() => {
               setConfirmed(true);
               onConfirmed();

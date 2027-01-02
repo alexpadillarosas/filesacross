@@ -16,12 +16,13 @@ interface WholeFormProps {
 }
 
 /**
- * What the form means, what was typed, and then every word of it, as the server made it. This is as
- * far as it goes: nobody can sign it here yet.
+ * What the form means, what was typed, and then every word of it, as the server made it. After it
+ * the email address is confirmed, and then the form can be signed.
  */
 export function WholeForm({ form, page, says }: WholeFormProps) {
   const { t } = useTranslation();
-  const { typed } = form.state;
+  const { typed, signing } = form.state;
+  const { changed } = signing;
   const whom = typed.whom ?? 'me';
   const { name: practice, phone } = page;
   const { name } = says;
@@ -32,7 +33,16 @@ export function WholeForm({ form, page, says }: WholeFormProps) {
   const isUnclear = (place: number) =>
     typed.practices[place]?.state !== undefined && says.takenAs[place] === 'TYPED';
   return (
-    <StepPage form={form} title={t('form.whole.title')}>
+    <StepPage
+      form={form}
+      title={t('form.whole.title')}
+      news={changed && t('form.whole.changed')}
+      onNext={() => {
+        form.next();
+      }}
+    >
+      {changed && <Texts title={t('form.whole.new')} texts={changed.added} />}
+      {changed && <Texts title={t('form.whole.gone')} texts={changed.gone} />}
       <Part title={t('form.whole.facts')}>
         <ul className="grid list-disc gap-2 pl-6">
           <li>{t(`form.whole.learn.${whom}`, { name, practice })}</li>
@@ -115,7 +125,6 @@ export function WholeForm({ form, page, says }: WholeFormProps) {
           <WordsOfForm says={says} />
         </div>
       </Part>
-      <p className="font-semibold">{t('form.whole.notYet')}</p>
     </StepPage>
   );
 }
@@ -148,6 +157,18 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
+
+/** What changed in the form, when something did. */
+const Texts = ({ title, texts }: { title: string; texts: readonly string[] }) =>
+  texts.length > 0 && (
+    <Part title={title}>
+      <ul className="grid list-disc gap-2 pl-6">
+        {texts.map((text, place) => (
+          <li key={place}>{text}</li>
+        ))}
+      </ul>
+    </Part>
+  );
 
 /** What belongs to one step, with the way back to it. */
 function Group(props: { form: Form; step: Step; title: string; children: ReactNode }) {

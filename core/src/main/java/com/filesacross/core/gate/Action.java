@@ -220,9 +220,17 @@ public enum Action implements Gate.Rule {
    * one, it needs no practice that was checked, because it only ends something.
    */
   WITHDRAW_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For a reason of the practice. */
+  /** For a reason of the practice. It can be opened again later. */
   CLOSE_REQUEST(Who.PERSON_OF_PRACTICE, Work.OPEN),
-  /** For the first time. Asked when somebody presses, and again when it really leaves (FR-1). */
+  /**
+   * One that had closed. It sends nothing, so it needs no practice that was checked. But it is work
+   * that goes on from the beginning, so it stops with what is new.
+   */
+  REOPEN_REQUEST(Who.PERSON_OF_PRACTICE, Work.NEW),
+  /**
+   * For the first time, or after it was opened again. Asked when somebody presses, and again when
+   * it really leaves (FR-1).
+   */
   SEND_REQUEST(Who.PERSON_OF_PRACTICE, Work.SENDING),
   /** One that was sent before. Asked twice, as above. */
   SEND_REQUEST_AGAIN(Who.PERSON_OF_PRACTICE, Work.SENDING_AGAIN),
@@ -367,11 +375,20 @@ public enum Action implements Gate.Rule {
   DOWNLOAD_RECORD(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /** That files are here. It waits for the end of a suspension until it is too old. */
   EMAIL_RECORD_ARRIVED(Who.WORKER, Work.OPEN),
+  /** By email, to confirm the address that stands on that form. */
+  ASK_FOR_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  ENTER_PAGE_CODE(Who.PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** That form. Everything that it makes waits for the practice, and nothing is sent. */
+  SIGN_ON_PUBLIC_PAGE(Who.CONFIRMED_PAGE_VISITOR, Work.NEW_FROM_VISITORS),
+  /** Without a page that can be used, nobody can type it any more, so it ends. */
+  SEND_PAGE_CODE(Who.WORKER, Work.NEW_FROM_VISITORS),
+  /** That the practice has the form. It waits for the end of a suspension. */
+  SEND_PAGE_FORM_SIGNED(Who.WORKER, Work.OPEN),
   /**
    * That all received files belong to the right person. Then every copy is deleted for good. As
    * with downloading, never the Super Admin, in no mode.
    */
-  CONFIRM_RIGHT_PATIENT(Who.PERSON_OF_PRACTICE, Work.OPEN),
+  CONFIRM_FILES(Who.PERSON_OF_PRACTICE, Work.OPEN),
   /**
    * Received files that nobody confirmed in time, and the warnings before. Not while the practice
    * is suspended, because then nobody of it can do anything about it, and the time stands still.
@@ -414,6 +431,8 @@ public enum Action implements Gate.Rule {
     CONFIRMED_LINK_HOLDER,
     /** A visitor with the public page of a practice open, and nothing else. */
     PAGE_VISITOR,
+    /** That one, after the right code for the address on the form that it is about. */
+    CONFIRMED_PAGE_VISITOR,
     SERVER_COMMAND,
     /** What the server does by itself for a practice. */
     WORKER

@@ -1,9 +1,9 @@
 import { useRef, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TextButton } from '../../shared/Buttons';
-import { Drawing } from '../../shared/Drawing';
-import { HEIGHT, WIDTH, type Strokes } from '../../shared/strokes';
-import { canDraw, inField, penDown, penMoved } from './drawing';
+import { TextButton } from './Buttons';
+import { Drawing } from './Drawing';
+import { HEIGHT, WIDTH, type Strokes } from './strokes';
+import { canDraw, inField, penDown, penMoved } from './penStrokes';
 
 interface SignaturePadProps {
   /** Of the explanation. */

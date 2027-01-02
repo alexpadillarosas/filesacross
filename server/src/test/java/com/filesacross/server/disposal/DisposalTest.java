@@ -163,6 +163,7 @@ class DisposalTest {
     var staff = practices.person(both.one(), "STAFF");
     var body = new HashMap<String, String>(why);
     body.put("status", "WAITING_FOR_SIGNATURE");
+    body.put("since", helper.sinceOf(request));
     body.put("telling", "NOBODY");
     body.put("pressedBy", staff.email());
     postIn(
@@ -473,7 +474,7 @@ class DisposalTest {
             RequestEvent.FILE_DOWNLOADED,
             RequestEvent.ARRIVAL_EMAIL_NOT_DELIVERED,
             RequestEvent.SENT_FILE_REMOVED,
-            RequestEvent.RIGHT_PATIENT_CONFIRMED,
+            RequestEvent.RECEIVED_FILES_CONFIRMED,
             RequestEvent.UNCONFIRMED_FILES_DELETED,
             RequestEvent.DELETION_WARNING_NOT_DELIVERED);
     assertThat(

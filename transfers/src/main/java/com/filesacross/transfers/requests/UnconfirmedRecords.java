@@ -39,8 +39,10 @@ import org.jboss.logging.Logger;
  * which asks everything again under the locks.
  *
  * <p>Each Delivery has its own time. However late this job is, nothing is deleted less than a day
- * after the last warning was written. While a practice is suspended, nothing happens here, and
- * afterwards the end is later by that time and a new warning comes first: see {@link RecordEnd}.
+ * after the last warning was written, and not before it has left. For one that can't leave, they
+ * wait for 7 days at most, and then the log says that they went without it. While a practice is
+ * suspended, nothing happens here, and afterwards the end is later by that time and a new warning
+ * comes first: see {@link RecordEnd}.
  *
  * <p>It only gives the files up. {@link com.filesacross.core.files.RemovalWork} deletes them.
  */
@@ -121,8 +123,8 @@ public class UnconfirmedRecords implements TimedWork {
       return List.of();
     }
     var now = clock.instant();
-    var first = warnedUntil(connection, now, Setting.UNCONFIRMED_WARNING);
-    var last = warnedUntil(connection, now, Setting.UNCONFIRMED_LAST_WARNING);
+    var first = firstWarnedUntil(connection, now);
+    var last = RecordEnd.lastWarnedUntil(connection, now);
     try (var question =
         connection.prepareStatement(
             """
@@ -141,10 +143,10 @@ public class UnconfirmedRecords implements TimedWork {
     }
   }
 
-  /** The practice is told of everything that ends until this moment. */
-  private static Instant warnedUntil(Connection connection, Instant now, Setting setting)
-      throws SQLException {
-    return TimeZones.after(connection, now, SettingValues.period(connection, setting));
+  /** As {@link RecordEnd#lastWarnedUntil}, for the first one. */
+  private static Instant firstWarnedUntil(Connection connection, Instant at) throws SQLException {
+    return TimeZones.after(
+        connection, at, SettingValues.period(connection, Setting.UNCONFIRMED_WARNING));
   }
 
   private enum Due {
@@ -159,19 +161,20 @@ public class UnconfirmedRecords implements TimedWork {
     return found.isPresent() && dueOf(connection, found.get()) != Due.NOTHING;
   }
 
-  private Due dueOf(Connection connection, RecordEnd one) throws SQLException {
-    var now = clock.instant();
-    if (!now.isBefore(one.deletion(now))) {
+  private static Due dueOf(Connection connection, RecordEnd one) throws SQLException {
+    if (one.isOver()) {
       return Due.END;
     }
-    if (!one.hasReader() || one.isLastWarned() || now.isBefore(one.releasedAt().plus(NOT_WARNED))) {
+    if (!one.hasReader()
+        || one.isLastWarned()
+        || one.now().isBefore(one.releasedAt().plus(NOT_WARNED))) {
       return Due.NOTHING;
     }
-    if (!one.end().isAfter(warnedUntil(connection, now, Setting.UNCONFIRMED_LAST_WARNING))) {
+    if (!one.end().isAfter(RecordEnd.lastWarnedUntil(connection, one.now()))) {
       return Due.LAST_WARNING;
     }
     return !one.end().equals(one.firstWarnedFor())
-            && !one.end().isAfter(warnedUntil(connection, now, Setting.UNCONFIRMED_WARNING))
+            && !one.end().isAfter(firstWarnedUntil(connection, one.now()))
         ? Due.FIRST_WARNING
         : Due.NOTHING;
   }
@@ -217,12 +220,21 @@ public class UnconfirmedRecords implements TimedWork {
     ReleasedFiles.remove(connection, mine, clock.instant());
     warnings.removeWaiting(connection, one.delivery());
     log.add(connection, OutsideEntry.Kind.FILES_NOT_COLLECTED, one.delivery());
+    if (one.hasReader() && !one.isWarned()) {
+      LOG.errorf(
+          "The files of the delivery %s are deleted without a last warning having left, because no email did for too long",
+          one.delivery());
+      history.record(
+          connection, HistoryEvent.DELETION_WARNING_NOT_DELIVERED, Actor.JOB, one.request());
+    }
     history.record(
         connection,
         HistoryEvent.UNCONFIRMED_FILES_DELETED,
         Actor.JOB,
         one.request(),
         Detail.of(Detail.Name.FILES, mine.size()),
+        // Those that nobody could confirm, because of a virus that was found late.
+        Detail.of(Detail.Name.NUMBER, mine.stream().filter(ReleasedFiles.Held::isBlocked).count()),
         Detail.of(Detail.Name.ROUND, one.round()));
     if (status == Status.RECEIVED && mine.size() == held.size()) {
       // Its link ended with the release. With the story of the missing file (4.13) it can go on

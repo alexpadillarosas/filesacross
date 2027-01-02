@@ -67,16 +67,17 @@ public class ArrivalNotices implements ModuleEmails {
             Field.REFERENCE,
             RequestRows.referenceOf(connection, one.request()),
             Field.DATE,
-            Letter.date(one.day(connection, clock.instant()))),
+            Letter.date(one.day(connection))),
         RequestEmails.WORDS);
   }
 
-  /** It can have waited for the end of a suspension, and then the files stay longer. */
+  /**
+   * It can have waited for the end of a suspension, and then the files stay longer. One that an
+   * earlier release wrote names no day.
+   */
   @Override
   public Optional<Letter> wordsNow(Connection connection, Sent email) throws SQLException {
-    var found =
-        RecordEnd.of(connection, email.subject(), clock.instant())
-            .filter(one -> !one.end().equals(one.stored()));
+    var found = RecordEnd.of(connection, email.subject(), clock.instant());
     return found.isEmpty() ? Optional.empty() : Optional.of(letter(connection, found.get()));
   }
 

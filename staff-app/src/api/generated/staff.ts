@@ -1332,6 +1332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/staff/practices/{practice}/requests/{request}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen Request */
+        post: operations["reopenRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/staff/practices/{practice}/requests/{request}/resume": {
         parameters: {
             query?: never;
@@ -2265,8 +2282,20 @@ export interface components {
             page: string;
             appointment?: string;
         };
+        AskedOldPractice: {
+            id: components["schemas"]["UUID"];
+            name: string;
+            suburb: string;
+            state?: components["schemas"]["AustralianState"];
+            phone?: string;
+            listing?: string;
+            emailState: components["schemas"]["OldPracticeEmail"];
+            email?: string;
+            sameAs?: components["schemas"]["UUID"];
+            rejected?: boolean;
+        };
         /** @enum {string} */
-        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER";
+        Audience: "PEOPLE_OF_A_PRACTICE" | "ACCOUNT_HOLDER" | "SUPER_ADMIN" | "REPLY_INBOX" | "OUTSIDER" | "SIGNER" | "PAGE_VISITOR";
         /** @enum {string} */
         AustralianState: "NSW" | "VIC" | "QLD" | "SA" | "WA" | "TAS" | "ACT" | "NT";
         /** @enum {string} */
@@ -2530,6 +2559,15 @@ export interface components {
             count: number;
             signedUntil: components["schemas"]["Instant"];
         };
+        EndedRound: {
+            at: components["schemas"]["Instant"];
+            /** Format: int32 */
+            round: number;
+            /** Format: int32 */
+            files: number;
+            /** Format: int32 */
+            blocked: number;
+        };
         /** @enum {string} */
         EntryDecision: "DIFFERENT" | "SAME" | "REJECTED";
         EntryDecisionProblem: {
@@ -2568,11 +2606,11 @@ export interface components {
             id: components["schemas"]["UUID"];
             pack: components["schemas"]["UUID"];
             reference: string;
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
         FileDownload: {
             address: string;
             firstDownloadedAt: components["schemas"]["Instant"];
@@ -2725,7 +2763,7 @@ export interface components {
         ListedOldPractice: {
             name: string;
             suburb: string;
-            state: components["schemas"]["AustralianState"];
+            state?: components["schemas"]["AustralianState"];
         };
         ListedRequest: {
             id: components["schemas"]["UUID"];
@@ -2878,6 +2916,8 @@ export interface components {
             told: components["schemas"]["Told"];
         };
         /** @enum {string} */
+        NotReopened: "WITHDRAWN" | "NOT_SIGNED" | "NOT_SENT_IN_TIME" | "NOT_OUR_PATIENT" | "UNKNOWN" | "NOT_ON_FORM" | "SIGNATURE_TOO_OLD" | "NEWER_REQUEST";
+        /** @enum {string} */
         NotSent: "SIGNATURE_TOO_OLD" | "NEW_SIGNATURE" | "PATIENT_CHECK" | "SIGNER_CHECK" | "ADDRESS" | "SECOND_PERSON" | "POSSIBLE_DUPLICATE" | "ADDRESS_STOPPED" | "CHANGE_PROPOSED" | "MERGED" | "TWICE_IN_FORM" | "REJECTED" | "ADDRESS_CHANGED" | "PRACTICE_SUSPENDED" | "PRACTICE_NOT_CHECKED" | "PRODUCT_OFF" | "SENDER_LEFT" | "OUR_FAULT";
         NoteProblem: {
             type: string;
@@ -2990,7 +3030,8 @@ export interface components {
             id: components["schemas"]["UUID"];
             name: string;
             suburb: string;
-            state: components["schemas"]["AustralianState"];
+            state?: components["schemas"]["AustralianState"];
+            typedIn?: components["schemas"]["UUID"];
         };
         OpenRequests: {
             requests: components["schemas"]["RequestOnMap"][];
@@ -3028,6 +3069,7 @@ export interface components {
             closedReason?: components["schemas"]["ClosedReason"];
             closedChoice?: components["schemas"]["CloseChoice"];
             closedNote?: string;
+            reopening?: components["schemas"]["Reopening"];
             stop?: components["schemas"]["RequestStop"];
             told?: components["schemas"]["Told"];
             filesDeleted: boolean;
@@ -3038,6 +3080,7 @@ export interface components {
             received?: components["schemas"]["ReceivedFiles"];
             rounds: components["schemas"]["ReceivedRound"][];
             confirmed?: components["schemas"]["ConfirmedFiles"];
+            ended: components["schemas"]["EndedRound"][];
             notAccepted?: components["schemas"]["NotAcceptedFiles"];
             deleted?: components["schemas"]["DeletedFiles"];
             takenBack?: components["schemas"]["ReturnedWhy"];
@@ -3049,7 +3092,7 @@ export interface components {
             since: components["schemas"]["Instant"];
             /** Format: int64 */
             days: number;
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
             namedAs?: components["schemas"]["ListedOldPractice"];
             staying?: components["schemas"]["OldPractice"];
             twice?: components["schemas"]["Twice"];
@@ -3354,7 +3397,8 @@ export interface components {
             reference: string;
             status?: components["schemas"]["Status"];
             closedReason?: components["schemas"]["ClosedReason"];
-            oldPractice: components["schemas"]["OldPractice"];
+            oldPractice: components["schemas"]["AskedOldPractice"];
+            closing?: components["schemas"]["RequestToClose"];
         };
         Problem: {
             type: string;
@@ -3433,6 +3477,21 @@ export interface components {
         };
         /** @enum {string} */
         RefusedWhy: "VIRUS" | "PASSWORD" | "NOT_SCANNABLE" | "NOT_ACCEPTED" | "WRONG_KIND" | "DAMAGED" | "TOO_MUCH" | "OTHER_PERSON" | "SEVERAL_PEOPLE" | "NOT_THEIRS";
+        Reopening: {
+            to?: components["schemas"]["Status"];
+            day?: components["schemas"]["LocalDate"];
+            othersWait: boolean;
+            why?: components["schemas"]["NotReopened"];
+            other?: components["schemas"]["UUID"];
+            otherReference?: string;
+        };
+        ReopeningProblem: {
+            type: string;
+            /** Format: int32 */
+            status: number;
+            code: string;
+            why?: components["schemas"]["NotReopened"];
+        };
         ReplyInbox: {
             id: components["schemas"]["UUID"];
             address: string;
@@ -3443,6 +3502,7 @@ export interface components {
         };
         RequestClosing: {
             status: components["schemas"]["Status"];
+            since: components["schemas"]["Instant"];
             telling: components["schemas"]["Telling"];
             pressedBy: string;
             choice?: components["schemas"]["CloseChoice"];
@@ -3467,7 +3527,7 @@ export interface components {
             appointment?: string;
         };
         /** @enum {string} */
-        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RIGHT_PATIENT_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED";
+        RequestEvent: "SIGNING_PACK_PREPARED" | "SIGNING_PACK_CHANGED" | "REQUEST_STATUS_CHANGED" | "REQUEST_DEADLINE_CHANGED" | "SIGNING_CODE_SHOWN" | "SIGNING_OPENED" | "SIGNING_RETURNED" | "SIGNING_ENDED" | "SIGNING_FINISHED" | "SIGNED_FORM_OPENED" | "SIGNED_FORM_CHANGED" | "SIGNER_CHECKED" | "SIGNER_CHECK_CORRECTED" | "PRIVATE_PERSON_CHECKED" | "PRIVATE_PERSON_CHECK_CHANGED" | "PRIVATE_PERSON_CHECK_WITHDRAWN" | "PRIVATE_PERSON_CHECK_ENDED" | "PRIVATE_PERSON_NOT_BELIEVED" | "SENDING_STARTED" | "SENDING_UNDONE" | "SENDING_STOPPED" | "SENT_EMAIL_CAME_BACK" | "SENT_EMAIL_MARKED_AS_SPAM" | "SENT_EMAIL_NEVER_LEFT" | "ENDED_EMAIL_NOT_DELIVERED" | "ADDRESS_ON_HOLD" | "ADDRESS_HOLD_ENDED" | "ADDRESS_REPLACED" | "RECIPIENT_MERGED" | "LINK_OPENED" | "BROWSER_REMEMBERED" | "LINK_OPENED_WITHOUT_CODE" | "LINK_WRONG_CODES" | "LINK_LOCKED" | "LINK_UNLOCKED" | "LINK_CODE_NEVER_LEFT" | "LINK_CODE_CAME_BACK" | "LINK_CODE_MARKED_AS_SPAM" | "SIGNED_FORM_COPY_SAVED" | "SIGNED_FORM_NOT_READABLE" | "NOTE_DELETED" | "RECORDS_SENT" | "UNSENT_FILES_DELETED" | "REMINDER_MADE" | "REMINDER_NEVER_LEFT" | "REMINDER_UNCLEAR" | "REMINDERS_RAN_OUT" | "ANSWER_TIME_OVER" | "FILES_REFUSED" | "FILES_LEFT_OUT" | "FILES_TAKEN_BACK" | "FILES_RETURNED" | "CHECK_DELAYED" | "REMINDERS_PAUSED" | "PAUSE_ENDED" | "REMINDER_CHOSEN" | "LINK_EXTENDED" | "SIGNING_LINK_EMAILED" | "SIGNING_LINK_RETURNED" | "FILES_CONFIRMED" | "FILE_NOT_THEIRS" | "SENT_FILE_REMOVED" | "LINK_END_WARNED" | "FILES_RECEIVED" | "RECEIPT_NOT_DELIVERED" | "FILE_DOWNLOADED" | "ARRIVAL_EMAIL_NOT_DELIVERED" | "RECEIVED_FILES_CONFIRMED" | "UNCONFIRMED_FILES_DELETED" | "DELETION_WARNING_NOT_DELIVERED";
         RequestHistoryEntry: {
             id: components["schemas"]["UUID"];
             event?: components["schemas"]["RequestEvent"];
@@ -3509,6 +3569,8 @@ export interface components {
             /** Format: int32 */
             round?: number;
             receipt?: components["schemas"]["ReceiptKind"];
+            /** Format: int32 */
+            blocked?: number;
         };
         RequestLimitProblem: {
             type: string;
@@ -3586,6 +3648,10 @@ export interface components {
             linkWorks: boolean;
             goOn?: boolean;
         };
+        RequestReopening: {
+            pressedBy: string;
+            since: components["schemas"]["Instant"];
+        };
         RequestResume: {
             until?: components["schemas"]["Instant"];
             link: components["schemas"]["LinkState"];
@@ -3616,6 +3682,11 @@ export interface components {
             keptDays: number;
             canWithdraw: boolean;
             telling: components["schemas"]["Telling"];
+            reopening: components["schemas"]["Reopening"];
+        };
+        RequestToClose: {
+            since: components["schemas"]["Instant"];
+            reopening: components["schemas"]["Reopening"];
         };
         RequestToResume: {
             pressedBy: string;
@@ -3631,6 +3702,7 @@ export interface components {
         };
         RequestWithdrawal: {
             status: components["schemas"]["Status"];
+            since: components["schemas"]["Instant"];
             telling: components["schemas"]["Telling"];
             pressedBy: string;
         };
@@ -3663,6 +3735,7 @@ export interface components {
             pressedBy: string;
             newest: components["schemas"]["UUID"];
             files: string[];
+            blocked: string[];
             confirmed: boolean;
         };
         /** @enum {string} */
@@ -3731,7 +3804,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -3759,7 +3832,7 @@ export interface components {
             highest: number;
         };
         /** @enum {string} */
-        SettingGroup: "SIGNING_IN" | "ACCOUNTS" | "EMAILED_CODES" | "SIGNING" | "REQUESTS" | "SENDING" | "LINKS" | "OLD_PRACTICES" | "UPLOADS";
+        SettingGroup: "SIGNING_IN" | "ACCOUNTS" | "EMAILED_CODES" | "SIGNING" | "REQUESTS" | "SENDING" | "LINKS" | "OLD_PRACTICES" | "UPLOADS" | "PUBLIC_PAGES";
         SettingHistory: {
             changes: components["schemas"]["SettingChange"][];
             more: boolean;
@@ -3874,7 +3947,7 @@ export interface components {
             seen: string;
         };
         /** @enum {string} */
-        SigningDevice: "TABLET" | "PHONE" | "EMAIL";
+        SigningDevice: "TABLET" | "PHONE" | "EMAIL" | "PUBLIC_PAGE";
         /** @enum {string} */
         SigningMethod: "DRAWN" | "TYPED";
         SigningPack: {
@@ -3961,9 +4034,9 @@ export interface components {
         /** @enum {string} */
         TeamRole: "PRACTICE_ADMIN" | "STAFF";
         /** @enum {string} */
-        Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER";
+        Telling: "NOBODY" | "EMAIL" | "PHONE" | "PHONE_UNSURE" | "PHONE_EARLIER" | "PHONE_NOT_TOLD";
         /** @enum {string} */
-        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "DELIVERY_RECEIPT" | "DELIVERY_RECEIPT_COPY" | "FILES_DELETED_SOON";
+        Template: "INVITATION" | "REPLY_INBOX_CODE" | "PRACTICE_CHANGED" | "PRACTICE_STILL_SUSPENDED" | "FILE_CHANGED" | "SCANS_LATE" | "REQUEST_ENDS_SOON" | "LINK_ENDS_SOON" | "REQUEST_ANSWERED" | "REQUEST" | "REQUEST_REMINDER" | "REQUEST_ENDED" | "FILES_NEED_ANSWER" | "FILES_NOT_ACCEPTED" | "FILES_DELETED" | "FILES_GONE" | "CHECK_DELAYED" | "SENDING_RECEIPT" | "SENDING_RECEIPT_INCOMPLETE" | "CHECK_DELAYED_FOR_PRACTICE" | "UPLOAD_CODE" | "CHANGE_WAITS" | "CHANGE_WAITS_FOR_SUPER_ADMIN" | "ADDRESS_REPLACED" | "SIGN_IN_RESET" | "COLLEAGUE_RESET" | "SUPER_ADMIN_RESET" | "PASSWORD_CHANGED" | "PASSKEY_ADDED" | "PASSKEY_REMOVED" | "PASSKEYS_COMPLETE" | "PASSKEY_COPIED" | "FORM_TO_SIGN" | "RECORD_ARRIVED" | "PAGE_CODE" | "PAGE_FORM_SIGNED" | "DELIVERY_RECEIPT" | "DELIVERY_RECEIPT_COPY" | "FILES_DELETED_SOON";
         ThisComputer: {
             remembered: boolean;
             possible: boolean;
@@ -9480,7 +9553,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
+            /** @description request-changed, when what it is now means something else than what the page showed, or somebody opened it again since, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10257,6 +10330,85 @@ export interface operations {
             };
         };
     };
+    reopenRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                practice: components["schemas"]["UUID"];
+                request: components["schemas"]["UUID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestReopening"];
+            };
+        };
+        responses: {
+            /** @description It is open again, now or since a moment ago */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description bad-request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-signed-in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-allowed, practice-suspended, or product-off when the practice gets no new requests */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description not-found, also for something of another practice, and for the Super Admin */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description request-changed when it isn't the end that the page showed, or it ended again since. cannot-reopen with the reason. Nothing was changed by this */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ReopeningProblem"];
+                };
+            };
+            /** @description database-unavailable, or temporarily-unavailable when it takes too long. Then nothing was changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     resumeRequest: {
         parameters: {
             query?: never;
@@ -10352,7 +10504,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Nobody can download the files any more, and every copy is deleted. Also when the same was confirmed before */
+            /** @description Nobody can start a new download, and every copy is deleted. Also when this was confirmed before */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -10395,7 +10547,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed, or request-changed when there is nothing to confirm any more. Nothing was deleted */
+            /** @description files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10878,7 +11030,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description request-changed, when what it is now means something else than what the page showed, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
+            /** @description request-changed, when what it is now means something else than what the page showed, or somebody opened it again since, request-ended, when it ended in another way or for another reason, or request-received, when the Record has arrived. Nothing was changed */
             409: {
                 headers: {
                     [name: string]: unknown;

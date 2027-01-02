@@ -524,7 +524,7 @@ class PracticeTablesTest {
           'SIGNING_LINK_EMAILED', 'SIGNING_LINK_RETURNED',
           'FILES_CONFIRMED', 'FILE_NOT_THEIRS', 'SENT_FILE_REMOVED', 'FILES_RECEIVED',
           'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
-          'RIGHT_PATIENT_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
+          'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
           'DELETION_WARNING_NOT_DELIVERED']) type\
         """
             .formatted(own));
@@ -839,6 +839,7 @@ class PracticeTablesTest {
             // Only how many files it is about.
             "core.tell_file_alerts(text,uuid,timestamp with time zone) -> bigint",
             // Only how many wait too long, as above.
+            "transfers.count_late_ends(timestamp with time zone) -> bigint",
             "transfers.count_late_releases(timestamp with time zone)"
                 + " -> TABLE(found_kind text, found_count bigint)",
             // A number without any name. The program tells nobody.
@@ -935,6 +936,7 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
+            "core.refuse_use_undone()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
             "transfers.check_address_change()",
@@ -991,7 +993,7 @@ class PracticeTablesTest {
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
             "core.access_grant SELECT id practice_id token_hash",
-            "core.email SELECT due_at id message_id practice_id practice_identity_id report state"
+            "core.email SELECT about_id due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
             "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"
                 + " id next_check next_try original_gone_at passed_at practice_id removing_since"
@@ -1022,7 +1024,7 @@ class PracticeTablesTest {
                 + " old_mark platform_by practice_id proposed_at remind_at reminded_at restored_mark"
                 + " reversed_at second_by_platform state",
             "transfers.delivery SELECT answered_at copy_next_at copy_until copying_since delay_told_at"
-                + " id practice_id question_told_at released_at request_id round sent_at state"
+                + " id last_warned_at practice_id question_told_at released_at request_id round sent_at state"
                 + " trying trying_since",
             "transfers.directory_addition SELECT added_at added_by entry_id practice_id",
             "transfers.directory_address SELECT address entry_id mark problem",
@@ -1225,6 +1227,7 @@ class PracticeTablesTest {
             "DELETE FROM transfers.signed_recipient WHERE practice_id",
             "DELETE FROM core.stored_file WHERE practice_id",
             "DELETE FROM transfers.form_email WHERE practice_id",
+            "DELETE FROM transfers.typed_recipient WHERE practice_id",
             "DELETE FROM transfers.signing_pack WHERE practice_id",
             "DELETE FROM transfers.directory_addition WHERE practice_id",
             "DELETE FROM transfers.directory_call WHERE practice_id",
@@ -1908,6 +1911,64 @@ class PracticeTablesTest {
                         first_downloaded_at IS NULL) FROM core.incoming_file ORDER BY 1\
                       """))
               .containsExactly("1 2 t", "2 1 t", "3 - t", "4 1 t", "5 2 t");
+          try (var connection = database.getConnection()) {
+            assertThat(PracticeTables.problems(connection)).isEmpty();
+          }
+        });
+  }
+
+  /**
+   * What was released before Story 4.8 was never counted, so its time begins with the migration.
+   * Nothing else moves.
+   */
+  @Test
+  void whatWasReleasedBeforeGetsItsWholeTime() throws SQLException {
+    withOldDatabase(
+        "49",
+        (database, owner) -> {
+          var strongest = new Transactions(database);
+          execute(
+              strongest,
+              PracticeScope.NONE,
+              """
+              SET LOCAL session_replication_role = replica;
+              INSERT INTO core.practice (id, name, given_name, abn, form_id, created_at)
+              VALUES ('%1$s', 'A', 'A', '47999999901', gen_random_uuid(), now()),
+                ('%2$s', 'B', 'B', '98999999903', gen_random_uuid(), now());
+              INSERT INTO core.incoming_file (id, purpose, subject_id, stored_name, name, size,
+                modified, part_size, state, started_at, finished_at, etag, delete_at, compared,
+                passed_at, next_try, number, practice_id)
+              SELECT format('00000000-0000-0000-0000-00000000000%%s', n)::uuid, 'RECORD',
+                gen_random_uuid(), gen_random_uuid(), 'a.pdf', 1, 1, 1, state,
+                now() - interval '50 days', now() - interval '50 days', 'tag',
+                now() - interval '20 days', 'MATCHED',
+                CASE state WHEN 'PASSED' THEN now() - interval '40 days' END,
+                CASE state WHEN 'PASSED' THEN now() END, CASE state WHEN 'PASSED' THEN 1 END,
+                practice::uuid
+              FROM (VALUES (1, 'PASSED', '%1$s'), (2, 'CLEARED', '%1$s'), (3, 'PASSED', '%2$s'))
+                AS t (n, state, practice)\
+              """
+                  .formatted(both.one().id(), both.other().id()));
+
+          Migrations.until("latest", owner);
+
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      """
+                      SELECT concat_ws(' ', right(id::text, 1),
+                        delete_at BETWEEN now() + interval '29 days' AND now() + interval '30 days',
+                        delete_at < now()) FROM core.incoming_file ORDER BY 1\
+                      """))
+              .containsExactly("1 t f", "2 f t", "3 t f");
+          // The migration took it away for a moment.
+          assertThat(
+                  rowsAs(
+                      strongest,
+                      PracticeScope.NONE,
+                      "SELECT relforcerowsecurity::text FROM pg_class WHERE oid = 'core.incoming_file'::regclass"))
+              .containsExactly("true");
           try (var connection = database.getConnection()) {
             assertThat(PracticeTables.problems(connection)).isEmpty();
           }

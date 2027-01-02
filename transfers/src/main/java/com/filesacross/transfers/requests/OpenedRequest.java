@@ -2,9 +2,11 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.history.History;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.UUID;
@@ -16,6 +18,7 @@ import java.util.UUID;
  * @param since when it got its status
  * @param days since then, by the calendar of the practice
  * @param closing what Staff said when they closed it, or null
+ * @param reopening whether it can be opened again, or null unless it is closed
  * @param stop what to know before ending it, or null when it can't be ended here
  * @param told what became of telling the Old Practice that Staff ended it, or null when it isn't
  *     ended like this or nobody had to be told
@@ -31,6 +34,8 @@ import java.util.UUID;
  *     Whoever opens a Request may also download: already the name of a file can say a lot
  * @param confirmed who confirmed that all files belong to the right Patient, or null when the
  *     Request isn't Complete
+ * @param ended what was deleted because its time was over, the last first. Empty once the Request
+ *     is Complete
  * @param notAccepted what to know when none of them was accepted, until it sends others, or null
  * @param deleted what to know when they were deleted for another reason, until then, or null
  * @param takenBack {@link ReturnedWhy#NOT_THEIRS} or {@link ReturnedWhy#CANCELLED}, when that is
@@ -52,6 +57,7 @@ public record OpenedRequest(
     Instant since,
     long days,
     StaffClosing closing,
+    Reopen reopening,
     Stop stop,
     EndNotices.Told told,
     boolean wasBeingChecked,
@@ -62,6 +68,7 @@ public record OpenedRequest(
     Received received,
     List<RecordDownloads.Round> rounds,
     Confirmed confirmed,
+    List<History.EndedFiles> ended,
     NotAccepted notAccepted,
     Deleted deleted,
     ReturnedWhy takenBack,
@@ -86,8 +93,64 @@ public record OpenedRequest(
    * @param keptDays how long it stays when it ends unsigned. Afterwards it is deleted
    * @param canWithdraw false when only closing it is possible
    * @param telling what the Old Practice will hear
+   * @param reopening whether it can be opened again when Staff close it now
    */
-  public record Stop(int others, int keptDays, boolean canWithdraw, EndNotices.Telling telling) {}
+  public record Stop(
+      int others,
+      int keptDays,
+      boolean canWithdraw,
+      EndNotices.Telling telling,
+      Reopen reopening) {}
+
+  /**
+   * Days are by the calendar of the practice. Either {@code to} or {@code why} is null.
+   *
+   * @param to where it goes back to, or null when it can't be opened
+   * @param day on which its signature is or was too old, or else on which it is deleted. Null when
+   *     there is none, or none yet
+   * @param othersWait whether others of the form still wait for the signature. Once they are
+   *     signed, this one can't be opened any more
+   * @param why it can't be opened, or null
+   * @param other the one that goes to the same Old Practice, or null for every other reason
+   * @param otherReference of that one
+   */
+  public record Reopen(
+      Status to,
+      LocalDate day,
+      boolean othersWait,
+      NotReopened why,
+      UUID other,
+      String otherReference) {
+
+    static Reopen of(Reopening rule, SigningPack pack, UUID request, ZoneId zone) {
+      return switch (rule) {
+        case Reopening.Possible(var to, var until) ->
+            new Reopen(
+                to,
+                dayOf(until, zone),
+                to == Status.WAITING_FOR_SIGNATURE
+                    && pack.requests().stream()
+                        .anyMatch(other ->
+                            !other.id().equals(request)
+                                && other.status() == Status.WAITING_FOR_SIGNATURE),
+                null,
+                null,
+                null);
+        case Reopening.Refused(var why, var until, var other) ->
+            new Reopen(
+                null,
+                dayOf(until, zone),
+                false,
+                why,
+                other == null ? null : other.id(),
+                other == null ? null : other.reference());
+      };
+    }
+
+    private static LocalDate dayOf(Instant moment, ZoneId zone) {
+      return moment == null ? null : LocalDate.ofInstant(moment, zone);
+    }
+  }
 
   /**
    * @param version goes up with each "Send", each "Undo" and when it wasn't sent after all, so that

@@ -136,6 +136,17 @@ class RightsTest {
         "UPDATE core.reference_try SET made_at = now()",
         "UPDATE core.page_search_count SET key_hash = ''",
         "UPDATE core.page_search_count SET counted = 'NETWORK'",
+        "UPDATE core.page_try SET made_at = now()",
+        "UPDATE core.page_code SET code_hash = ''",
+        "UPDATE core.page_code SET address_hash = ''",
+        "UPDATE core.page_code SET visit_id = gen_random_uuid()",
+        "UPDATE core.page_code SET form_id = gen_random_uuid()",
+        "UPDATE core.page_confirmation SET address_hash = ''",
+        "UPDATE core.page_confirmation SET pack_id = gen_random_uuid()",
+        "UPDATE core.page_confirmation SET confirmed_at = now()",
+        "UPDATE core.page_confirmation SET code_hash = ''",
+        "UPDATE transfers.typed_recipient SET name = 'Another'",
+        "DELETE FROM transfers.typed_recipient",
         "UPDATE core.reference_try SET reference = 'AAA-AAA'",
         "UPDATE core.link_visit SET started_at = now()",
         "UPDATE core.remembered_browser SET made_at = now()",
@@ -397,7 +408,10 @@ class RightsTest {
             "core.link_visit DELETE INSERT SELECT",
             "core.network_try DELETE INSERT SELECT",
             "core.outside_entry DELETE INSERT SELECT",
+            "core.page_code DELETE INSERT SELECT",
+            "core.page_confirmation DELETE INSERT SELECT",
             "core.page_search_count DELETE INSERT SELECT",
+            "core.page_try DELETE INSERT SELECT",
             "core.page_visit DELETE INSERT SELECT",
             "core.passkey DELETE INSERT SELECT",
             "core.passkey_challenge DELETE INSERT SELECT",
@@ -450,7 +464,8 @@ class RightsTest {
             "transfers.signer INSERT SELECT",
             "transfers.signer_check INSERT SELECT",
             "transfers.signing_pack INSERT SELECT",
-            "transfers.stopped_mailbox SELECT");
+            "transfers.stopped_mailbox SELECT",
+            "transfers.typed_recipient INSERT SELECT");
     // Where the whole table has no such right.
     assertThat(helper.asAdministrator(ADDED_COLUMNS))
         .containsExactly(
@@ -471,6 +486,8 @@ class RightsTest {
             "core.invitation email expires_at invited_by sent_at state times_sent",
             "core.job done_at due_at",
             "core.link_visit ends_at",
+            "core.page_code ended_at ends_at",
+            "core.page_confirmation signed_fingerprint used_at",
             "core.page_search_count searches started_at",
             "core.page_visit ends_at token_hash",
             "core.passkey counter first_used_at last_used_at",
@@ -501,7 +518,7 @@ class RightsTest {
             "transfers.address_change ended_at new_mark platform_at platform_by reminded_at"
                 + " restored_mark reversed_at reversed_by second_at second_by second_by_platform state",
             "transfers.delivery answered_at copy_next_at copy_run copy_tries copy_until copying_since"
-                + " delay_told_at given_up kind left_out press presses question_told_at refused_whys"
+                + " delay_told_at first_warned_for given_up kind last_warned_at last_warned_for left_out press presses question_told_at refused_whys"
                 + " released_at returned_at returned_why sender_name sent_at state trying trying_since",
             "transfers.directory_address address confirmed_on problem",
             "transfers.directory_call decided_by decided_by_platform ended_at state",
@@ -1003,6 +1020,17 @@ class RightsTest {
         "INSERT INTO core.page_search_count VALUES ('NETWORK', '192.0.2.1', now(), 1)",
         "INSERT INTO core.page_search_count VALUES ('NAME', sha256('a'), now(), 1)",
         "INSERT INTO core.page_search_count VALUES ('BROWSER', sha256('a'), now(), 0)",
+        // Nor of whoever confirms an address, and a typed code has none.
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', 'zoe@patient.example',"
+            + " sha256('a'), sha256('a'), NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, 'plain', sha256('a'),"
+            + " NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'ASK', NULL, sha256('a'),"
+            + " sha256('a'), '2001:db8:1::', sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'CODE', sha256('a'), sha256('a'),"
+            + " sha256('a'), NULL, sha256('a'), now())",
+        "INSERT INTO core.page_try VALUES (gen_random_uuid(), 'OTHER', NULL, sha256('a'),"
+            + " sha256('a'), NULL, sha256('a'), now())",
         // Whatever else somebody typed there, such as a name, is never stored.
         "INSERT INTO core.reference_try VALUES (gen_random_uuid(), 'ASK', 'invented', sha256('a'),"
             + " sha256('a'), now(), now())",

@@ -189,10 +189,7 @@ public class RemovalWork {
       if (file.isReleased() && !isReceived(practice, file)) {
         return true;
       }
-      store.cancel(file.storedName(), file.uploadId());
-      if (!file.isReleased()) {
-        records.remove(file.storedName());
-      }
+      removeCopies(file);
     } catch (TemporarilyUnavailableException e) {
       if (Duration.between(file.since(), asked).compareTo(TOO_LONG) >= 0) {
         LOG.errorf(
@@ -205,6 +202,22 @@ public class RemovalWork {
         connection ->
             file.isReleased() ? noteGone(connection, file, asked) : note(connection, file, asked));
     return true;
+  }
+
+  /**
+   * The copy of a file that the practice has stays. Otherwise both go, and a store that doesn't
+   * work never keeps what is in the other one.
+   *
+   * @throws TemporarilyUnavailableException when one of them doesn't work. Then it isn't over
+   */
+  private void removeCopies(Removing file) {
+    try {
+      if (!file.isReleased()) {
+        records.remove(file.storedName());
+      }
+    } finally {
+      store.cancel(file.storedName(), file.uploadId());
+    }
   }
 
   /**

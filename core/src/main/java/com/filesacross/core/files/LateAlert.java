@@ -102,7 +102,15 @@ public class LateAlert {
             + " FilesAcross copies them there again from the files that the Old Practices sent, and"
             + " keeps those until the copies are there. This must never happen, so please look at"
             + " the log of the server. Don't wait: the store deletes what an Old Practice sent 14 days"
-            + " after it arrived.");
+            + " after it arrived."),
+    END_LATE(
+        "1 file that a New Practice received should have been deleted more than a day ago, because"
+            + " nobody confirmed it in time. It is still there, and the practice can still download"
+            + " it. FilesAcross tries again by itself. The log of the server says why it failed.",
+        "%d files that New Practices received should have been deleted more than a day ago, because"
+            + " nobody confirmed them in time. They are still there, and the practices can still"
+            + " download them. FilesAcross tries again by itself. The log of the server says why it"
+            + " failed.");
 
     private final String one;
     private final String many;

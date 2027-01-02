@@ -576,6 +576,8 @@ class AccessTest {
     return callWith(endpoint, SignInHelper.COOKIE + "=" + token);
   }
 
+  private static int calls;
+
   private static Response callWith(Endpoints.Endpoint endpoint, String cookie) {
     return callWith(endpoint, endpoint.anyPath(), cookie);
   }
@@ -584,6 +586,8 @@ class AccessTest {
     var host = hostOf(endpoint.path());
     return on(host)
         .header("Origin", "http://" + host)
+        // So many calls from one address in one minute are refused, also to the tests after it.
+        .header("X-Forwarded-For", "198.19.%d.%d".formatted(calls / 250 % 250, calls++ % 250))
         .header("Cookie", cookie)
         .contentType("application/json")
         .request(endpoint.method(), path);

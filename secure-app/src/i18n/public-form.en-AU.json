@@ -153,7 +153,51 @@
       "unclear": "You chose {{old}} from the list, but the form has only its name and suburb. {{practice}} finds out which practice you mean.",
       "correct": "Correct",
       "text": "The form",
-      "notYet": "You can't finish this form yet."
+      "changed": "The form has changed since you read it, so it isn't signed yet. Please read it again.",
+      "new": "What is new in the form",
+      "gone": "What is no longer in the form"
+    },
+    "address": {
+      "title": "Your email address",
+      "question": "Is this right?",
+      "why": "We send a 6-digit code to this address. With the code, you can sign the form.",
+      "correct": "Correct",
+      "send": "Send me a code",
+      "confirmed": "You have confirmed this address.",
+      "again": "Please confirm your email address once more. You need a new code for that. The form isn't signed yet.",
+      "limit": "We can't send a code at the moment. Please try again later, or phone the practice on {{phone}}.",
+      "too-busy_one": "No code was sent, because there's too much traffic from your network at the moment. Please wait {{count}} minute, and then try again.",
+      "too-busy_other": "No code was sent, because there's too much traffic from your network at the moment. Please wait {{count}} minutes, and then try again."
+    },
+    "code": {
+      "title": "Type the code from the email",
+      "keep": "Keep this page open. Open your email, then come back here.",
+      "arrives": "If the address is right, a code arrives within a few minutes. Look in the spam folder too.",
+      "life_one": "The code works for {{count}} minute.",
+      "life_other": "The code works for {{count}} minutes.",
+      "most_one": "One address can get {{count}} code an hour.",
+      "most_other": "One address can get {{count}} codes an hour.",
+      "none": "No code? Phone the practice on {{phone}}.",
+      "enter": "Confirm my address",
+      "another": "Send another code",
+      "asked": "If the address is right, another code is on its way. An earlier one still works too, until its time is over.",
+      "wrong": "That code isn't right, or it has expired.",
+      "blocked": "Too many wrong codes. Try again in an hour, or phone the practice on {{phone}}.",
+      "blockedFor_one": "Too many wrong codes. Try again in {{count}} minute, or phone the practice on {{phone}}.",
+      "blockedFor_other": "Too many wrong codes. Try again in {{count}} minutes, or phone the practice on {{phone}}."
+    },
+    "sign": {
+      "otherName": "This isn't the name on the form. Please type your full name as it is there. If that one is wrong, go back to the form and correct it.",
+      "unsure": "We don't know whether it arrived. Press Sign again. It can't be sent twice.",
+      "too-many-tries": "We tried to save it too many times. Please phone the practice on {{phone}}. They can see whether the form is signed.",
+      "too-busy_one": "We couldn't send it, because there's too much traffic from your network at the moment. Please wait {{count}} minute, and then press Sign again. It can't be sent twice.",
+      "too-busy_other": "We couldn't send it, because there's too much traffic from your network at the moment. Please wait {{count}} minutes, and then press Sign again. It can't be sent twice."
+    },
+    "signed": {
+      "title": "Thank you. {{practice}} will check your details.",
+      "text": "Nothing has been sent to your old practice yet. We also send this to your email address. If it doesn't arrive, you don't need to do anything. You can close this page.",
+      "beforeTitle": "{{practice}} already has your form, as you signed it first.",
+      "before": "Your later changes are not in it. Please phone them on {{phone}}."
     },
     "wrong": {
       "missing": {

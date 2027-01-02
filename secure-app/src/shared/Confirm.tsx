@@ -1,22 +1,26 @@
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { SignerForm } from '../../api/forms';
-import { Page } from '../../layout/Page';
-import { MainButton, TextButton } from '../../shared/Buttons';
-import { Lines } from '../../shared/Lines';
+import type { SignerForm } from '../api/forms';
+import { Page } from '../layout/Page';
+import { MainButton, TextButton } from './Buttons';
+import { Lines } from './Lines';
 
 interface ConfirmProps {
-  says: SignerForm;
+  says: Pick<SignerForm, 'question' | 'yes' | 'name' | 'born' | 'who'>;
   /** Whether it isn't the Patient who signs. */
   isForSomeoneElse: boolean;
   status: string | undefined;
   onYes: () => void;
   onNo: () => void;
-  onBack: () => void;
+  /** Left out where "no" leads to the same place. */
+  onBack?: () => void;
+  /** What stands below. */
+  children?: ReactNode;
 }
 
 /** Whose form it is, in large text. Nobody comes to the signature without a yes. */
 export function Confirm(props: ConfirmProps) {
-  const { says, isForSomeoneElse, status, onYes, onNo, onBack } = props;
+  const { says, isForSomeoneElse, status, onYes, onNo, onBack, children } = props;
   const { t } = useTranslation();
   return (
     <Page title={says.question} status={status}>
@@ -29,7 +33,8 @@ export function Confirm(props: ConfirmProps) {
       </p>
       <MainButton label={says.yes} onClick={onYes} />
       <TextButton label={t('confirm.no')} onClick={onNo} />
-      <TextButton label={t('confirm.back')} onClick={onBack} />
+      {onBack && <TextButton label={t('confirm.back')} onClick={onBack} />}
+      {children}
     </Page>
   );
 }

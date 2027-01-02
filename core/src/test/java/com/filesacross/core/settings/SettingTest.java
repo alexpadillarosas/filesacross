@@ -1,6 +1,7 @@
 package com.filesacross.core.settings;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.Arrays;
 import java.util.List;
@@ -62,6 +63,7 @@ class SettingTest {
     assertRange(Setting.UNSIGNED_REQUEST_KEPT, 30, 7, 90);
     assertRange(Setting.TIME_TO_UNDO, 10, 5, 60);
     assertRange(Setting.SENDINGS_PER_DAY, 20, 5, 100);
+    assertRange(Setting.SENT_PER_DAY, 3, 1, 10);
     assertRange(Setting.UPLOAD_LINK, 60, 14, 180);
     assertRange(Setting.OPEN_LIST_REFRESH, 15, 5, 60);
     assertRange(Setting.NOTES_PER_DAY, 50, 5, 500);
@@ -191,6 +193,23 @@ class SettingTest {
         .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_NETWORK.lowest());
     assertThat(Setting.PAGE_SEARCHES_PER_NETWORK.highest())
         .isLessThanOrEqualTo(Setting.PAGE_SEARCHES_PER_WIDE_NETWORK.lowest());
+    assertRange(Setting.PAGE_CODE, 10, 5, 30);
+    assertRange(Setting.PAGE_CODES_PER_BROWSER, 5, 3, 10);
+    assertRange(Setting.PAGE_CODES_PER_NETWORK, 30, 10, 200);
+    assertRange(Setting.PAGE_CODES_PER_WIDE_NETWORK, 90, 30, 200);
+    assertRange(Setting.PAGE_CODES_PER_PAGE, 60, 20, 300);
+    assertRange(Setting.PAGE_CODES_OF_ALL, 300, 100, 3000);
+    assertRange(Setting.PAGE_CODES_PER_ADDRESS, 3, 1, 5);
+    assertRange(Setting.PAGE_CODES_PER_ADDRESS_PER_DAY, 10, 3, 20);
+    assertRange(Setting.WRONG_PAGE_CODES, 5, 3, 5);
+    assertRange(Setting.WRONG_PAGE_CODES_BY_NETWORK, 20, 10, 50);
+    assertRange(Setting.WRONG_PAGE_CODES_BY_WIDE_NETWORK, 60, 20, 150);
+    assertRange(Setting.PAGE_CODE_BLOCK, 60, 30, 240);
+    assertThat(Setting.values())
+        .filteredOn(one -> one.name().contains("PAGE_CODE"))
+        .hasSize(12)
+        .allMatch(one -> one.changedBy() == Setting.ChangedBy.SUPER_ADMIN)
+        .allMatch(one -> one.behaviour() == Setting.Behaviour.LIVE);
   }
 
   private static void assertRange(Setting setting, int start, int lowest, int highest) {
@@ -294,7 +313,8 @@ class SettingTest {
             Setting.PHONE_IDLE,
             Setting.SIGNING_LONGEST,
             Setting.LINK_IDLE,
-            Setting.REMEMBERED_BROWSER);
+            Setting.REMEMBERED_BROWSER,
+            Setting.PAGE_CODE);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.GIVEN_DEADLINE)
         .containsExactlyInAnyOrder(
@@ -332,5 +352,24 @@ class SettingTest {
   @Test
   void everyKeyIsDifferent() {
     assertThat(Arrays.stream(Setting.values()).map(Setting::key)).doesNotHaveDuplicates();
+  }
+
+  /** As the product requirements say it (Story 4.8). */
+  @Test
+  void theTimesOfReceivedFilesThatNobodyConfirms() {
+    assertThat(
+            List.of(
+                Setting.UNCONFIRMED_RECORD,
+                Setting.UNCONFIRMED_WARNING,
+                Setting.UNCONFIRMED_LAST_WARNING))
+        .allSatisfy(setting -> {
+          assertThat(setting.type()).isEqualTo(Setting.Type.DAYS);
+          assertThat(setting.changedBy()).isEqualTo(Setting.ChangedBy.PRACTICE_ADMIN);
+        })
+        .extracting(Setting::startingValue, Setting::lowest, Setting::highest, Setting::behaviour)
+        .containsExactly(
+            tuple(30, 7, 60, Setting.Behaviour.FIXED_AT_START),
+            tuple(7, 1, 14, Setting.Behaviour.LIVE),
+            tuple(1, 1, 14, Setting.Behaviour.LIVE));
   }
 }

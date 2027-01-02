@@ -6005,6 +6005,13 @@ describe('a Request', () => {
     reference,
     status,
     oldPractice,
+    // As the server says it of those that a corrected form can take the place of.
+    ...(status === 'READY_TO_SEND' && {
+      closing: {
+        since: '2026-12-22T13:30:00Z',
+        reopening: { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false },
+      },
+    }),
   });
   const SAVED = {
     id: PACK,
@@ -6754,7 +6761,9 @@ describe('a Request', () => {
       expect(has('Close 222-222, Hill Clinic')).toBe(true);
       expect(asked.some(({ what }) => what.endsWith('/close'))).toBe(false);
       await press(CLOSE);
-      expect(document.activeElement?.textContent).toContain("You can't undo this.");
+      expect(document.activeElement?.textContent).toContain(
+        'You can open it again before 20 June 2027, without a new signature.',
+      );
       await press('Keep it open');
       expect(document.activeElement?.textContent).toBe(CLOSE);
       expect(times(end('7KQ-4TX'))).toBe(0);
@@ -6762,7 +6771,10 @@ describe('a Request', () => {
       answers[end('7KQ-4TX')] = nothing;
       await press('Close this old Request');
       expect(bodies(end('7KQ-4TX'))).toEqual([
-        { status: 'READY_TO_SEND', telling: 'NOBODY', pressedBy: EMAIL, choice: 'WRONG_DETAILS' },
+        {
+          ...{ status: 'READY_TO_SEND', since: '2026-12-22T13:30:00Z', telling: 'NOBODY' },
+          ...{ pressedBy: EMAIL, choice: 'WRONG_DETAILS' },
+        },
       ]);
       expect(document.activeElement?.textContent).toBe('7KQ-4TX is closed.');
       expect(has(CLOSE)).toBe(false);
@@ -6931,6 +6943,7 @@ describe('the Requests', () => {
     filesDeleted: false,
     perhapsWrong: [],
     rounds: [],
+    ended: [],
     refusedToo: [],
     oldPractice: {
       ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
@@ -6947,6 +6960,7 @@ describe('the Requests', () => {
   /** What the question about its end says. */
   const stoppable = (others: number, keptDays = 30, more: object = {}) => ({
     ...{ others, keptDays, canWithdraw: true, telling: 'EMAIL' },
+    reopening: { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false },
     ...more,
   });
   const SIGNED_FORM = {
@@ -7570,13 +7584,14 @@ describe('the Requests', () => {
     expect(Object.keys(words.signing.stage).toSorted()).toEqual(
       known('Stage')?.filter((one) => one !== 'NOT_OPEN'),
     );
-    // No code is for a form that is emailed.
-    const withCode = known('SigningDevice')?.filter((one) => one !== 'EMAIL');
+    // No code of the practice is for a form that is emailed, or on the public page.
+    const withCode = known('SigningDevice')?.filter(
+      (one) => one !== 'EMAIL' && one !== 'PUBLIC_PAGE',
+    );
     expect(Object.keys(words.signing.show).toSorted()).toEqual(withCode);
     expect(Object.keys(words.signing.scan).toSorted()).toEqual(withCode);
-    expect(Object.keys(words.signing.device).filter((one) => one !== 'OTHER')).toEqual(
-      known('SigningDevice')?.toReversed(),
-    );
+    const devices = Object.keys(words.signing.device).filter((one) => one !== 'OTHER');
+    expect(devices.toSorted()).toEqual(known('SigningDevice'));
     expect(Object.keys(words.request.status).toSorted()).toEqual(known('Status'));
     expect(Object.keys(words.request.closed).toSorted()).toEqual(known('ClosedReason'));
     expect(Object.keys(words.stop.choice).toSorted()).toEqual(known('CloseChoice'));
@@ -8817,7 +8832,10 @@ describe('the Requests', () => {
     ])('change nothing when it %s meanwhile', async (_, code, then, words, shown) => {
       await withdraw(problem(409, code), then);
       expect(bodies(WITHDRAW)).toEqual([
-        { status: 'WAITING_FOR_SIGNATURE', telling: 'NOBODY', pressedBy: EMAIL },
+        {
+          ...{ status: 'WAITING_FOR_SIGNATURE', since: ONE.since },
+          ...{ telling: 'NOBODY', pressedBy: EMAIL },
+        },
       ]);
       expect(reason()).toContain('Nothing was changed');
       expect(reason()).toContain(words);
@@ -8846,7 +8864,7 @@ describe('the Requests', () => {
       answers[CLOSE] = nothing;
       await press('Close this Request');
       expect(bodies(CLOSE).at(-1)).toEqual({
-        ...{ status: 'READY_TO_SEND', telling: 'NOBODY', pressedBy: EMAIL },
+        ...{ status: 'READY_TO_SEND', since: ONE.since, telling: 'NOBODY', pressedBy: EMAIL },
         ...{ choice: 'OTHER', note: 'Moved to an island' },
       });
     });
@@ -8933,14 +8951,18 @@ describe('the Requests', () => {
           ...{ status: 'CLOSED', closedReason: 'WITHDRAWN', told: 'WAITING', sentOthers: OTHERS },
         });
         await press(NOW);
-        expect(bodies(WITHDRAW)).toEqual([{ status, telling: 'EMAIL', pressedBy: EMAIL }]);
+        expect(bodies(WITHDRAW)).toEqual([
+          { status, since: ONE.since, telling: 'EMAIL', pressedBy: EMAIL },
+        ]);
         expect(document.activeElement?.textContent).toBe(said.doneSent.withdraw);
         expect(text()).toContain(fill(said.told.WAITING));
         expect(screen.getByRole('link', { name: /^222-333/ })).toBeTruthy();
       },
     );
 
-    const NO_EMAIL = ['PHONE', 'PHONE_UNSURE', 'PHONE_EARLIER', 'NOBODY'] as const;
+    const NO_EMAIL = [
+      ...(['PHONE', 'PHONE_UNSURE', 'PHONE_EARLIER', 'PHONE_NOT_TOLD', 'NOBODY'] as const),
+    ];
     it.each(NO_EMAIL)('says that no email leaves: %s', async (telling) => {
       answers[OPEN] = sentOne({ stop: stoppable(0, 30, { telling }) });
       await open('/requests/one');

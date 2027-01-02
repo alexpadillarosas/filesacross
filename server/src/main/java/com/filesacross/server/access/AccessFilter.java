@@ -36,6 +36,7 @@ public class AccessFilter {
           Action.CHANGE_REQUEST,
           Action.WITHDRAW_REQUEST,
           Action.CLOSE_REQUEST,
+          Action.REOPEN_REQUEST,
           Action.CHECK_PRIVATE_PERSON,
           Action.CHECK_SIGNER,
           Action.SEE_WHO_OPENED_REQUEST,
@@ -51,7 +52,7 @@ public class AccessFilter {
           Action.PAUSE_REMINDERS,
           Action.EXTEND_LINK,
           Action.DOWNLOAD_RECORD,
-          Action.CONFIRM_RIGHT_PATIENT);
+          Action.CONFIRM_FILES);
 
   /**
    * The header with which one tab says that the Super Admin acts in a practice. It holds the ID of

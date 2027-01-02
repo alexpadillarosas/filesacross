@@ -12,7 +12,7 @@ import { Page } from '../../layout/Page';
 import { MainButton, TextButton } from '../../shared/Buttons';
 import { Notice } from '../../shared/Notice';
 import { TextField } from '../../shared/TextField';
-import { CodeForm } from './CodeForm';
+import { CodeForm } from '../../shared/CodeForm';
 import { createReference, type ReferenceProblem, type ReferenceView } from './referenceStore';
 import { timeOf } from './time';
 

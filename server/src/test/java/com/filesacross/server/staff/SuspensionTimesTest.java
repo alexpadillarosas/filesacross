@@ -399,7 +399,15 @@ class SuspensionTimesTest {
     postIn(
             session,
             path(both.one(), "requests/" + requestOf(both.one()) + "/withdraw"),
-            Map.of("status", "READY_TO_SEND", "telling", "NOBODY", "pressedBy", staff.email()))
+            Map.of(
+                "status",
+                "READY_TO_SEND",
+                "since",
+                helper.sinceOf(requestOf(both.one())),
+                "telling",
+                "NOBODY",
+                "pressedBy",
+                staff.email()))
         .then()
         .statusCode(204);
     assertThat(one("SELECT count(*) FROM transfers.request WHERE send_by IS NOT NULL"))
@@ -1059,6 +1067,8 @@ class SuspensionTimesTest {
                       Map.of(
                           "status",
                           "WAITING_FOR_SIGNATURE",
+                          "since",
+                          helper.sinceOf(requestOf(practice)),
                           "telling",
                           "NOBODY",
                           "pressedBy",

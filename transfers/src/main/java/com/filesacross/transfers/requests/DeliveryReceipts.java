@@ -33,6 +33,22 @@ import java.util.UUID;
 @ApplicationScoped
 public class DeliveryReceipts implements ModuleEmails {
 
+  /**
+   * @param confirmed the files that somebody confirmed
+   * @param blocked those with a virus that was found late. Nobody confirmed them, and they are
+   *     deleted too
+   */
+  record Count(int confirmed, int blocked) {
+
+    private String blockedText() {
+      return switch (blocked) {
+        case 0 -> "";
+        case 1 -> RequestEmails.WORDS.line("blocked-files.one");
+        default -> RequestEmails.WORDS.line("blocked-files.many").formatted(blocked);
+      };
+    }
+  }
+
   private final Receipts receipts;
   private final Outbox outbox;
 
@@ -44,9 +60,9 @@ public class DeliveryReceipts implements ModuleEmails {
   /**
    * From what is so at this moment.
    *
-   * @param count how many files were confirmed
+   * @param count of the files
    */
-  Receipts.Written write(Connection connection, UUID request, int count, Instant at)
+  Receipts.Written write(Connection connection, UUID request, Count count, Instant at)
       throws SQLException {
     var values = values(connection, request, count, at);
     values.put(
@@ -58,10 +74,11 @@ public class DeliveryReceipts implements ModuleEmails {
   }
 
   private static Map<Field, String> values(
-      Connection connection, UUID request, int count, Instant at) throws SQLException {
+      Connection connection, UUID request, Count count, Instant at) throws SQLException {
     var values = new EnumMap<Field, String>(Field.class);
     values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
-    values.put(Field.NUMBER_OF_FILES, Integer.toString(count));
+    values.put(Field.NUMBER_OF_FILES, Integer.toString(count.confirmed()));
+    values.put(Field.BLOCKED_FILES, count.blockedText());
     values.put(Field.CONFIRMED_AT, Letter.moment(at, TimeZones.zone(connection)));
     return values;
   }
@@ -90,10 +107,10 @@ public class DeliveryReceipts implements ModuleEmails {
       UUID delivery,
       Receipts.Written receipt,
       NewFile file,
-      int count,
+      Count count,
       Instant at)
       throws SQLException {
-    if (!receipts.keep(connection, request, delivery, "DELIVERY", file)) {
+    if (!receipts.keep(connection, request, delivery, "DELIVERY", file, at)) {
       throw new TemporarilyUnavailableException("A receipt was stored too long ago");
     }
     var practice = Identities.standing(connection).lastChecked().identity();
@@ -107,17 +124,16 @@ public class DeliveryReceipts implements ModuleEmails {
             new EmailSender.Sender(RequestEmails.senderOf(practice.name()), practice.replyInbox()),
             null),
         end);
-    if (Identities.inboxForNotices(connection).isPresent()) {
-      outbox.addWithoutAddress(
-          connection,
-          Subject.confirmedFilesForPractice(delivery),
-          Wordings.letter(
-              connection,
-              Template.DELIVERY_RECEIPT_COPY,
-              values(connection, request, count, at),
-              RequestEmails.WORDS),
-          end);
-    }
+    // Details that were checked always have a Reply Inbox, so there is one to send it to.
+    outbox.addWithoutAddress(
+        connection,
+        Subject.confirmedFilesForPractice(delivery),
+        Wordings.letter(
+            connection,
+            Template.DELIVERY_RECEIPT_COPY,
+            values(connection, request, count, at),
+            RequestEmails.WORDS),
+        end);
   }
 
   /** The newest Delivery of a Request that was there when its files were confirmed. */
@@ -138,6 +154,11 @@ public class DeliveryReceipts implements ModuleEmails {
   @Override
   public Letter.Words words() {
     return RequestEmails.WORDS;
+  }
+
+  @Override
+  public String wordsOf(Field field) {
+    return field == Field.BLOCKED_FILES ? new Count(3, 2).blockedText() : "";
   }
 
   @Override

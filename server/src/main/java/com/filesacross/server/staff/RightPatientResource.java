@@ -33,7 +33,10 @@ import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 @Extension(name = "x-smallrye-profile-staff", value = "")
 public class RightPatientResource {
 
-  /** More than a Request can ever have, so that a list without an end is never read. */
+  /**
+   * More than a Request can ever have. The list was read by then: what ends a longer one is the
+   * limit for the body of a request.
+   */
   private static final int MOST_FILES = 10_000;
 
   private final RightPatient rightPatient;
@@ -51,12 +54,13 @@ public class RightPatientResource {
    *     to somebody else
    * @param newest the newest of the times that files came, by its ID
    * @param files every file that the page showed, by its ID, also a blocked one
+   * @param blocked those of them that it showed as blocked
    * @param confirmed always true: that somebody opened and checked every file, and that all of them
    *     are deleted for good
    */
-  @Schema(requiredProperties = {"pressedBy", "newest", "files", "confirmed"})
+  @Schema(requiredProperties = {"pressedBy", "newest", "files", "blocked", "confirmed"})
   public record RightPatientRequest(
-      String pressedBy, UUID newest, List<UUID> files, Boolean confirmed) {}
+      String pressedBy, UUID newest, List<UUID> files, List<UUID> blocked, Boolean confirmed) {}
 
   /**
    * Why nothing was confirmed and nothing is deleted.
@@ -72,11 +76,11 @@ public class RightPatientResource {
   @POST
   @Consumes(MediaType.APPLICATION_JSON)
   @Produces(MediaType.APPLICATION_JSON)
-  @Access(action = Action.CONFIRM_RIGHT_PATIENT, signIn = SignIn.PERSON_OF_PRACTICE)
+  @Access(action = Action.CONFIRM_FILES, signIn = SignIn.PERSON_OF_PRACTICE)
   @APIResponse(
       responseCode = "204",
       description =
-          "Nobody can download the files any more, and every copy is deleted. Also when the same was confirmed before")
+          "Nobody can start a new download, and every copy is deleted. Also when this was confirmed before")
   @APIResponse(
       responseCode = "400",
       description = "bad-request",
@@ -109,7 +113,7 @@ public class RightPatientResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed, or request-changed when there is nothing to confirm any more. Nothing was deleted",
+          "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -135,12 +139,15 @@ public class RightPatientResource {
     }
     var newest = ProblemException.unlessPresent(asked.newest());
     var files = ProblemException.unlessPresent(asked.files());
+    var blocked = ProblemException.unlessPresent(asked.blocked());
     if (!ProblemException.unlessPresent(asked.confirmed())
         || files.size() > MOST_FILES
-        || files.stream().anyMatch(Objects::isNull)) {
+        || blocked.size() > files.size()
+        || files.stream().anyMatch(Objects::isNull)
+        || blocked.stream().anyMatch(Objects::isNull)) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);
     }
-    var shown = new RightPatient.Shown(newest, new HashSet<>(files));
+    var shown = new RightPatient.Shown(newest, new HashSet<>(files), new HashSet<>(blocked));
     return switch (rightPatient.confirm(caller.scope(), caller.signedIn(), request, shown)) {
       case RightPatientResult.Done() -> Response.noContent().build();
       case RightPatientResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
