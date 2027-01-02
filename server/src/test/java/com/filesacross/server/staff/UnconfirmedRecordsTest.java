@@ -250,7 +250,7 @@ class UnconfirmedRecordsTest {
 
   @Test
   void theEndIsGivenByTheCalendarAtTheRelease() {
-    clock.stopAt(moment("2027-03-20T12:00"));
+    clock.stopAt(moment("2027-03-20T12:00").minusMillis(1));
     helper.asAdministrator(
         "SET LOCAL session_replication_role = replica; UPDATE core.access_grant SET expires_at = '2027-06-01'; UPDATE core.link_visit SET ends_at = '2027-06-01'");
     var later = all.receive(1);
@@ -488,6 +488,26 @@ class UnconfirmedRecordsTest {
             assertThat(email.text())
                 .contains(
                     "We delete these files on 23 January 2027, or as soon as somebody has confirmed them."));
+  }
+
+  /** Words from before this release have no day. Nobody misses it: the standard ones are sent. */
+  @Test
+  void chosenWordsWithoutTheDayAreNotSent() {
+    helper.asAdministrator(
+        """
+        INSERT INTO core.email_wording (template, version, subject, body, made_by, made_at)
+        VALUES ('RECORD_ARRIVED', 1, 'Invented words for {REFERENCE}',
+          'Invented words. Check every file before you add it to a record.', gen_random_uuid(), now())\
+        """);
+    all.receive(1);
+    emails.sendDue();
+    assertThat(ReceivedFiles.sent())
+        .filteredOn(email -> email.to().equals(INBOX))
+        .singleElement()
+        .satisfies(email ->
+            assertThat(email.subject() + email.text())
+                .contains("We delete these files on 23 January 2027")
+                .doesNotContain("Invented words"));
   }
 
   @Test

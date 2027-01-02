@@ -206,8 +206,9 @@ CREATE FUNCTION transfers.count_late_ends(ended_before timestamptz) RETURNS bigi
               WHERE s.practice_id = f.practice_id AND s.kind = 'SUSPENDED' AND s.ended_at > d.released_at),
             interval '0') AS ends_at
           FROM core.incoming_file f JOIN transfers.delivery d ON d.id = f.subject_id
-            JOIN core.practice p ON p.id = f.practice_id
-          WHERE f.state = 'PASSED' AND f.delete_at <= ended_before AND p.status <> 'SUSPENDED') one
+          WHERE f.state = 'PASSED' AND f.delete_at <= ended_before AND NOT EXISTS (
+            SELECT FROM core.practice_stop s
+            WHERE s.practice_id = f.practice_id AND s.kind = 'SUSPENDED' AND s.ended_at IS NULL)) one
         WHERE greatest(ends_at, last_warned_at + interval '24 hours') <= ended_before
           AND (ends_at <= ended_before - interval '7 days' OR NOT EXISTS (SELECT FROM core.email e
             WHERE e.about_id = one.id AND e.template = 'FILES_DELETED_SOON' AND e.state = 'WAITING')) $$;

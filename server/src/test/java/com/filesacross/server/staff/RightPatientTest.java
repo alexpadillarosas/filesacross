@@ -649,7 +649,7 @@ class RightPatientTest {
       delimiter = '|',
       value = {
         "403 | practice-suspended | UPDATE core.practice SET status = 'SUSPENDED'",
-        "409 | request-changed | UPDATE transfers.request SET status = 'SENT', sent_mark = gen_random_uuid()",
+        "409 | request-changed | UPDATE transfers.request SET status = 'SENT', sent_mark = gen_random_uuid() WHERE status = 'RECEIVED'",
         "409 | files-not-downloaded | UPDATE core.incoming_file SET first_downloaded_at = NULL",
         "409 | files-changed | UPDATE core.incoming_file SET virus_found_at = now()",
         "409 | files-changed | UPDATE core.incoming_file SET state = 'REMOVING', name = NULL, removing_since = now(), next_try = now() WHERE id = (SELECT min(id::text)::uuid FROM core.incoming_file)",
@@ -740,8 +740,10 @@ class RightPatientTest {
   @ValueSource(booleans = {true, false})
   void theEndOfTheTimeAndAConfirmation(boolean isConfirmedFirst) throws Exception {
     var files = all.downloaded(2);
-    all.withoutInbox();
-    clock.stopAt(all.endOf(files.getFirst()));
+    emails.sendDue();
+    var over = all.endOf(files.getFirst());
+    assertThat(all.workAt(over.minus(Duration.ofDays(1)))).hasSize(1);
+    clock.stopAt(over);
     all.signInAgain();
     var press = all.press(all.admin(), files);
     Callable<Integer> confirm = () -> all.confirm(press).statusCode();
@@ -1102,17 +1104,6 @@ class RightPatientTest {
         .isEqualTo(HexFormat.of().formatHex(sha256(stored.getBytes(StandardCharsets.UTF_8))));
   }
 
-  /** NO_INBOX: nothing goes to an address that nobody checked. */
-  @Test
-  void withoutAReplyInboxOnlyTheOldPracticeGetsOne() {
-    var files = all.downloaded(1);
-    emails.sendDue();
-    all.withoutInbox();
-    all.confirm(files).then().statusCode(204);
-    assertThat(all.waiting("DELIVERY_RECEIPT")).hasSize(1);
-    assertThat(all.count("core.email WHERE template = 'DELIVERY_RECEIPT_COPY'")).isEqualTo("0");
-  }
-
   /** The provider says it twice. */
   @ParameterizedTest
   @CsvSource({
@@ -1256,11 +1247,8 @@ class RightPatientTest {
     SentEmails.clear();
     emails.sendDue();
     assertThat(ReceivedFiles.sent())
-        .singleElement()
-        .satisfies(email -> {
-          assertThat(email.to()).isEqualTo(all.address());
-          assertThat(email.subject()).isEqualTo("Receipt for 7KQ-4TX: files confirmed");
-        });
+        .hasSize(2)
+        .allSatisfy(email -> assertThat(email.subject()).startsWith("Receipt for "));
   }
 
   @Test

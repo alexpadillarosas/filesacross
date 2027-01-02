@@ -118,9 +118,13 @@ public class DeletionWarnings implements ModuleEmails {
         .isPresent();
   }
 
-  /** Whether the first warning is the one that counts now. */
+  /**
+   * Whether the first warning is the one that counts now. Also after a last one, when the time of
+   * that was made shorter since then: the first one can come after it.
+   */
   private static boolean isFirst(RecordEnd one) {
-    return one.end().equals(one.firstWarnedFor()) && !one.end().equals(one.lastWarnedFor());
+    return one.end().equals(one.firstWarnedFor())
+        && (!one.end().equals(one.lastWarnedFor()) || !one.isWarnedInTime());
   }
 
   /**
