@@ -224,7 +224,7 @@ class CheckWorkTest {
       work.runDue();
       clock.forward(Duration.ofMinutes(10));
     }
-    assertThat(said.get().split(" ")).hasSize(12).endsWith("1984-03-09");
+    assertThat(said.get().split(" ")).hasSize(13).endsWith("1984-03-09");
     assertThat(said.get().split(" ")[7]).isEqualTo("0");
     assertThat(files.whyOf(file)).isEqualTo("OTHER_PERSON");
   }
@@ -567,8 +567,7 @@ class CheckWorkTest {
         .singleElement()
         .asString()
         .contains(
-            "3 files that Old Practices uploaded wait for our own check of their contents, which"
-                + " gives no answer.")
+            "3 uploaded files wait for our own check of their contents, which gives no answer.")
         .doesNotContain("Invented record");
   }
 

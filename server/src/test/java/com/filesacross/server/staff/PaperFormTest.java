@@ -98,7 +98,7 @@ class PaperFormTest extends PaperCase {
   @Test
   void aPracticeThatNobodyCheckedPrintsNothing() {
     var by = desk(prepared(patient(), harbour), harbour);
-    helper.asAdministrator("UPDATE core.practice SET first_checked_at = NULL");
+    helper.asAdministrator("DELETE FROM core.practice_check");
     assertRefused(by.press("/print"), 403, "practice-not-checked");
     assertThat(one("SELECT count(*) FROM transfers.paper_print")).isEqualTo("0");
     by.post("/files/add", SignedPapers.file("scan.pdf", 5)).then().statusCode(200);
@@ -743,6 +743,7 @@ class PaperFormTest extends PaperCase {
             papers.typed(file, version));
     var stranger = practices.person(both.other(), "STAFF");
     var ofStranger = practices.sessionOf(stranger);
+    practices.checkCompletely(both.other(), "0255501198");
     var before = historyOf(by);
     presses.forEach((what, body) -> {
       var path = base() + "/requests/" + by.request() + "/paper-form" + what;
@@ -781,7 +782,8 @@ class PaperFormTest extends PaperCase {
               path + what,
               what.isEmpty() ? null : Map.of("pressedBy", SignInHelper.EMAIL))
           .then()
-          .statusCode(403);
+          .statusCode(404)
+          .body("code", equalTo("not-found"));
     }
   }
 }

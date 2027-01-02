@@ -4,8 +4,11 @@ import static com.filesacross.server.testing.KnownSecrets.remember;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.filesacross.core.email.EmailWorker;
 import com.filesacross.server.testing.DoubleEntries;
 import com.filesacross.server.testing.OpenedRequests;
+import com.filesacross.server.testing.OpenedRequests.Asked;
+import com.filesacross.server.testing.OpenedRequests.Opened;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.SignedPapers;
@@ -44,6 +47,7 @@ abstract class PaperCase {
   @Inject OpenedRequests requests;
   @Inject SignedPapers papers;
   @Inject TestPapers store;
+  @Inject EmailWorker emails;
 
   Both both;
   Practice practice;
@@ -208,6 +212,13 @@ abstract class PaperCase {
             false,
             "version",
             page.getInt("sending.version")));
+  }
+
+  /** It leaves, and the Old Practice opens it with the code of its email. */
+  Opened openedThere(Desk of, UUID entry) {
+    emails.sendDue();
+    assertDone(send(of));
+    return requests.openSent(new Asked(entry, null, null, null, null), of.request());
   }
 
   Response end(Desk of, String how) {

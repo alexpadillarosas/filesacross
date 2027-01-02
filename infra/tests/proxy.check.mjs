@@ -31,7 +31,7 @@ const PROXY = `filesacross-proxy-check-${process.pid}`;
 const SERVER = `${PROXY}-server`;
 /** Answers only after so many seconds, which is longer than the proxy waits for all but a scan. */
 const THINKER = `${PROXY}-thinker`;
-const LATE = 160;
+const LATE = 45;
 
 /** @type {{ services: { caddy: { image: string } } }} */
 const compose = parse(readFileSync('infra/tests/compose.yaml', 'utf8'));
@@ -186,7 +186,7 @@ before(async () => {
   // "read" reads what was sent before it answers, as the real server does.
   writeFileSync(
     join(folder, 'Server'),
-    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond /api/staff/long "${'long '.repeat(400)}"\n\trespond /api/staff/read "{http.request.body}"\n\theader FilesAcross-Version 1.0.0-invented\n\thandle /api/*/late/* {\n\t\treverse_proxy 127.0.0.1:18090\n\t}\n\thandle /api/*/slow/* {\n\t\troot /slow\n\t\trewrite * /scan\n\t\tfile_server\n\t}\n\trespond "host={host}|${heard}"\n}\n`,
+    `{\n\tadmin off\n}\nhttp://:18080 {\n\trespond /api/staff/long "${'long '.repeat(400)}"\n\trespond /api/staff/read "{http.request.body}"\n\theader FilesAcross-Version 1.0.0-invented\n\t@late path_regexp /late/\n\thandle @late {\n\t\treverse_proxy 127.0.0.1:18090\n\t}\n\t@slow path_regexp /slow/\n\thandle @slow {\n\t\troot /slow\n\t\trewrite * /scan\n\t\tfile_server\n\t}\n\trespond "host={host}|${heard}"\n}\n`,
   );
   writeFileSync(
     join(folder, 'late'),
@@ -386,7 +386,7 @@ describe('limits', () => {
     ]);
     assert.deepEqual(scans, [
       ...Array(3).fill([200, 'late', false]),
-      ...Array(2).fill([504, '', true]),
+      ...Array(2).fill([504, '504', true]),
     ]);
   });
 

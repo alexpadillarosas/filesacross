@@ -1350,6 +1350,31 @@ class RightsTest {
     helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
   }
 
+  /** The same from the first form on paper on. The others can still be signed on a screen, once. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "patient_name = 'Other'",
+        "date_of_birth = '1960-01-01'",
+        "previous_name = 'Other'",
+        "patient_email = 'other@patient.example'",
+        "patient_phone = '0491570006'",
+        "someone_else_signs = NOT someone_else_signs",
+        "frozen_at = now() + interval '1 day'",
+        "frozen_at = NULL"
+      })
+  void whatWasSignedOnPaperStays(String change) {
+    practices.add();
+    var update = "UPDATE transfers.signing_pack SET ";
+    helper.asAdministrator(update + "frozen_at = now()");
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+    helper.asAdministrator(update + "appointment_date = '2027-01-04', version = version + 1");
+    helper.asAdministrator(update + "signed_at = now()");
+    assertRefusedBy(
+        "signing_pack_signed", () -> helper.asAdministrator(update + "signed_at = NULL"));
+    assertRefusedBy("signing_pack_signed", () -> helper.asAdministrator(update + change));
+  }
+
   /** One form names an Old Practice once. When its Request is closed, it can be chosen again. */
   @Test
   void anOldPracticeIsInAPackOnlyOnce() {

@@ -7472,6 +7472,17 @@ describe('the Requests', () => {
         ...{ ...change, from: 'READY_TO_SEND', to: 'CLOSED', closedReason: 'CLOSED_BY_STAFF' },
         choice: 'NOT_BELIEVED',
       }),
+      // On paper.
+      ...['FORM_PRINTED', 'PAPER_FORM_CONFIRMED'].flatMap((event) => [
+        entry(`47 ${event}`, { event, version: 2 }),
+        entry(`48 ${event}`, { event }),
+      ]),
+      entry('49', { event: 'PAPER_FORM_ATTACHED' }),
+      entry('50', { event: 'PAPER_FORM_OPENED' }),
+      ...['PHONE', 'EMAIL'].map((device) =>
+        entry(`51 ${device}`, { event: 'SIGNING_ENDED', device, formEnded: 'SIGNED_ON_PAPER' }),
+      ),
+      entry('52', { event: 'SIGNED_FORM_COPY_SAVED', actor: 'VISITOR', name: null }),
     ];
     answers[OPEN] = one({ history });
     await open('/requests/one');
@@ -7546,6 +7557,15 @@ describe('the Requests', () => {
       `The patient signed the form on a device, from a link that was emailed, with a drawn signature.${when}Kim Invented`,
       `The form was sent back, from a link that was emailed. ${words.signing.correction.NAME}${when}Kim Invented`,
       `The Request ended. Closed by your practice: We don't believe that this person is the patient.${when}Kim Invented`,
+      `Version 2 of the form was opened to print it.${when}Kim Invented`,
+      `The form was opened to print it.${when}Kim Invented`,
+      `The scan of version 2 was confirmed as the signed form.${when}Kim Invented`,
+      `The scan was confirmed as the signed form.${when}Kim Invented`,
+      `A scan of the form on paper was attached.${when}Kim Invented`,
+      `The scan of the form on paper was opened.${when}Kim Invented`,
+      `The form was closed on a personal phone, because one of its Requests was signed on paper.${when}Kim Invented`,
+      `The link to the emailed form ended, because one of its Requests was signed on paper.${when}Kim Invented`,
+      `The signed form was given to the old practice.${when}somebody who wasn't signed in`,
     ]);
   });
 

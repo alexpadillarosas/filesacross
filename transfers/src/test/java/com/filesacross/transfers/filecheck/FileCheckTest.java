@@ -1143,6 +1143,22 @@ class FileCheckTest {
     assertThat(check(Kind.PNG, png(0, 5))).isEqualTo(refused(Why.DAMAGED));
   }
 
+  /** The scan of a form on paper has fewer than other pictures, because a page draws it. */
+  @Test
+  void howManyDotsAPictureCanHaveComesWithTheQuestion() throws IOException {
+    var limits = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), 150_000_000);
+    // A3 at 600 dots an inch.
+    assertThat(check(Kind.PNG, png(7016, 9921), limits)).isEqualTo("PASSED");
+    assertThat(check(Kind.PNG, png(15_000, 10_000), limits)).isEqualTo("PASSED");
+    assertThat(check(Kind.PNG, png(15_000, 10_001), limits)).isEqualTo(refused(Why.TOO_MUCH));
+    for (var other : Map.of(Kind.JPG, "jpg", Kind.TIFF, "tiff").entrySet()) {
+      var picture = InventedFiles.image(ZEBEDEE, other.getValue());
+      assertThat(check(other.getKey(), picture, limits)).isEqualTo("PASSED");
+      var few = new Limits(64L << 20, 100, 3, EnumSet.allOf(Kind.class), 1000);
+      assertThat(check(other.getKey(), picture, few)).isEqualTo(refused(Why.TOO_MUCH));
+    }
+  }
+
   @Test
   void aPictureHasNothingBehindItsEnd() throws IOException {
     var png = InventedFiles.image(ZEBEDEE, "png");

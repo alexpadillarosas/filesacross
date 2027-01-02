@@ -488,9 +488,9 @@ class OpenWorkTest {
     helper.asAdministrator(
         """
         SET session_replication_role = replica;
-        UPDATE transfers.signing_pack SET signed_at = '%s';
-        UPDATE transfers.request SET status = 'READY_TO_SEND', sign_by = NULL, send_by = '%s',
-          warned_at = %s;
+        UPDATE transfers.signing_pack SET signed_at = '%1$s', frozen_at = '%1$s';
+        UPDATE transfers.request SET status = 'READY_TO_SEND', sign_by = NULL, send_by = '%2$s',
+          warned_at = %3$s;
         SET session_replication_role = DEFAULT\
         """
             .formatted(

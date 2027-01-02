@@ -175,8 +175,10 @@ class EndpointTest {
 
   /**
    * Staff hear that files came, and get neither a file nor an address of one, before it was checked
-   * (AD-7). The two files that anybody gets are the forms that the patient signed. Whoever adds one
-   * here says why nobody gets an unchecked file with it.
+   * (AD-7). The files that anybody gets are the forms that were signed. A scan of one on paper comes
+   * only once it passed every check, for Staff, and once it was confirmed, for the Old Practice:
+   * PaperScanTest and PaperSentTest show that. Whoever adds one here says why nobody gets an
+   * unchecked file with it.
    */
   @Test
   void noEndpointGivesStaffAnIncomingFile() throws IOException {
@@ -214,6 +216,9 @@ class EndpointTest {
     }
     assertThat(otherThanText)
         .containsExactlyInAnyOrder(
+            "/api/staff/practices/{practice}/requests/{request}/paper-form/look"
+                + " application/octet-stream",
+            "/api/visitor/links/{link}/paper-form application/octet-stream",
             "/api/staff/practices/{practice}/signing-packs/{pack}/signed-form/open"
                 + " application/octet-stream",
             "/api/visitor/links/{link}/signed-form application/pdf");

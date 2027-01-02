@@ -7,6 +7,7 @@ import com.filesacross.core.TemporarilyUnavailableException;
 import com.filesacross.core.files.RemovalWork;
 import com.filesacross.server.aws.RecordHelper;
 import com.filesacross.server.aws.S3RecordStore;
+import com.filesacross.server.aws.S3ScanStore;
 import com.filesacross.server.aws.S3UploadStore;
 import com.filesacross.server.aws.UploadHelper;
 import com.filesacross.server.config.Settings;
@@ -69,6 +70,19 @@ class UploadStoreProducerTest {
     assertThat(producer.recordStore()).isExactlyInstanceOf(store);
   }
 
+  /** And so have the scans of forms on paper. */
+  @ParameterizedTest
+  @CsvSource({
+    "AWS, com.filesacross.server.aws.S3ScanStore",
+    "OFF_IN_PRODUCTION, com.filesacross.server.aws.S3ScanStore",
+    "LOCAL, com.filesacross.server.files.LocalScanStore",
+    "OFF, com.filesacross.server.aws.PaperHelper"
+  })
+  void eachKindHasItsStoreOfTheScans(Uploads kind, Class<?> store) {
+    var producer = new UploadStoreProducer("http://127.0.0.1:1/invented", kind);
+    assertThat(producer.scanStore(null)).isExactlyInstanceOf(store);
+  }
+
   /**
    * A run of a release that was overtaken can delete a copy as long as it takes one question of
    * each open Delivery. Until then the original must still be there, or the practice has nothing.
@@ -125,6 +139,11 @@ class UploadStoreProducerTest {
         .isInstanceOf(TemporarilyUnavailableException.class);
     assertThatThrownBy(() -> records.remove(UUID.randomUUID()))
         .isInstanceOf(TemporarilyUnavailableException.class);
+    var scans = new UploadStoreProducer("", Uploads.OFF).scanStore(null);
+    assertThatThrownBy(() -> scans.sum(UUID.randomUUID(), "abc"))
+        .isInstanceOf(TemporarilyUnavailableException.class);
+    assertThatThrownBy(() -> scans.arrived(UUID.randomUUID(), "abc", 1, () -> {}))
+        .isInstanceOf(TemporarilyUnavailableException.class);
   }
 
   /** That the installed server reaches it is in infra/tests/check-release.sh. */
@@ -134,5 +153,7 @@ class UploadStoreProducerTest {
         .contains("\nListenStream=" + S3UploadStore.SOCKET + "\n");
     assertThat(Files.readString(Path.of("../infra/server/units/filesacross-records.socket")))
         .contains("\nListenStream=" + S3RecordStore.SOCKET + "\n");
+    assertThat(Files.readString(Path.of("../infra/server/units/filesacross-papers.socket")))
+        .contains("\nListenStream=" + S3ScanStore.SOCKET + "\n");
   }
 }

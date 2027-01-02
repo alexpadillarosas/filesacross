@@ -148,9 +148,9 @@ public class EmailWords {
       case MINUTES -> Letter.minutes(20);
       case FILE -> "00000000-0000-7000-8000-000000000000";
       case LATE_FILES ->
-          "3 files that Old Practices uploaded wait for the virus scanner, which gives no result."
-              + " Until they are checked, nobody can open them. FilesAcross asks again by itself,"
-              + " but not without an end.";
+          "3 uploaded files wait for the virus scanner, which gives no result. Until they are"
+              + " checked, nobody can open them. FilesAcross asks again by itself, but not without an"
+              + " end.";
       case REFERENCE -> "7KQ-4TX";
       case DATE -> Letter.date(LocalDate.of(2027, 2, 28));
       case LINK ->

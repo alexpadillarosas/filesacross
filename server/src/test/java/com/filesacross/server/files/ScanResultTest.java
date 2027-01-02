@@ -248,9 +248,9 @@ class ScanResultTest {
     assertThat(alerts()).hasSize(1);
     assertThat(alerts().getFirst())
         .contains(
-            "2 files that Old Practices uploaded wait for the virus scanner, which gives no result."
-                + " Until they are checked, nobody can open them. FilesAcross asks again by itself,"
-                + " but not without an end.")
+            "2 uploaded files wait for the virus scanner, which gives no result. Until they are"
+                + " checked, nobody can open them. FilesAcross asks again by itself, but not without"
+                + " an end.")
         .doesNotContain("Invented record");
     files.add(practice.id(), "SCANNING");
     clock.forward(Duration.ofHours(24).minusSeconds(1));
