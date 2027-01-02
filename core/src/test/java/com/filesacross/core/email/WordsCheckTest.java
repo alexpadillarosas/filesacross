@@ -288,7 +288,7 @@ class WordsCheckTest {
   /** Lines that somebody pasted end elsewhere. Beside the sentence, an address is still one. */
   @Test
   void ourOwnAddressStaysWhereverTheLineEnds() {
-    var rest = "{PRACTICE_NAME}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n";
+    var rest = "{PRACTICE_NAME}\n\n{SO_FAR}\n\n{UPLOAD_LINK}\n\n" + FEE + "\n\n";
     for (var end : List.of("\n", " \n", "\r\n", "  ")) {
       var broken = GENUINE.replace("Go to ", "Go to" + end).replace(" phone", end + "phone");
       assertThat(wrongRequest(REQUEST_SUBJECT, rest + broken)).isEmpty();

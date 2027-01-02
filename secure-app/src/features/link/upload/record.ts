@@ -1,13 +1,13 @@
 import type { Released } from '../../../api/releases';
 import type { RefusedWhy, UploadedFiles } from '../../../api/uploads';
-import type { ShownFile, ShownRefusal, UploadView } from './uploads';
+import type { ShownFile, UploadView } from './uploads';
 
 /**
  * What a page still knows of the record that it sent, once its link has ended. Only this page knows
  * it, until the time of the visit is over or the page is left.
  */
 export interface SentRecord {
-  /** Only the first name. */
+  /** Only the first name. Empty when the practice doesn't know it. */
   patient: string;
   /** Who sent the files, as it was typed. */
   sender: string;
@@ -17,7 +17,7 @@ export interface SentRecord {
     /** Left out when all were sent together. */
     at?: string;
   })[];
-  leftOut: Pick<ShownRefusal, 'key' | 'name' | 'why' | 'inner'>[];
+  leftOut: Missing[];
 }
 
 /** Nothing unless the files were sent, or perhaps were. */
@@ -36,7 +36,11 @@ export function recordOf(
     sender: known.sent?.name ?? name.trim(),
     sentAt: known.sent?.at,
     files: files.map(({ key, id, name, size }) => ({ key, id, name, size })),
-    leftOut: refused.filter((file) => file.leftOut),
+    leftOut: [
+      // With a link for missing files, the last page lists all that are missing.
+      ...(known.adding ? missingIn(known.adding) : []),
+      ...refused.filter((file) => file.leftOut),
+    ],
   };
 }
 

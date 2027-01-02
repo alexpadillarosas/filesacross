@@ -99,7 +99,7 @@ public enum Template {
   FILES_DELETED(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.ARRIVED_BEFORE)),
   /**
    * To the same, when they were deleted after the time of its link, for whichever reason. Nobody
    * can send them again, so only the phone number helps.
@@ -107,7 +107,7 @@ public enum Template {
   FILES_GONE(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.ARRIVED_BEFORE)),
   /** To the same, when the checks take long. */
   CHECK_DELAYED(
       Audience.OUTSIDER,

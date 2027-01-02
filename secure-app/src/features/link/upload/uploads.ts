@@ -335,8 +335,8 @@ interface Hooks {
    * another way is different now, too.
    */
   onReturned: () => void;
-  /** The link is only for adding a missing file now. It says so with each list. */
-  onAdding: () => void;
+  /** The link is only for adding missing files now, so many. It says so with each list. */
+  onAdding: (missing: number) => void;
 }
 
 /**
@@ -344,7 +344,7 @@ interface Hooks {
  * says where each part goes, and everything is asked again after a lost answer. Nothing here is kept
  * in the browser, so whoever comes back chooses the same file again, and only the rest is sent.
  */
-export function createUploads(link: string, hooks: Hooks) {
+export function createUploads(link: string, hooks: Hooks, hasArrived = false) {
   let view: UploadView = {
     known: 'loading',
     files: [],
@@ -358,7 +358,7 @@ export function createUploads(link: string, hooks: Hooks) {
     kind: undefined,
     sending: false,
     justSent: false,
-    hasArrived: false,
+    hasArrived,
     cameBack: false,
     tookBack: 0,
     answering: false,
@@ -1081,7 +1081,7 @@ export function createUploads(link: string, hooks: Hooks) {
       wish = undefined;
     }
     if (known.adding) {
-      hooks.onAdding();
+      hooks.onAdding(known.adding.missing.length);
     }
     if (known.sent && !wasSent) {
       hooks.onSent();
@@ -1090,11 +1090,17 @@ export function createUploads(link: string, hooks: Hooks) {
     }
   }
 
-  /** Whether the practice has more than in the list before. */
+  /**
+   * Whether the practice got something since the list before. The list of what it has can get shorter
+   * at the same time, so the newest of them says it.
+   */
   const isArrival = ({ adding }: UploadedFiles) =>
     adding !== undefined &&
     typeof view.known !== 'string' &&
-    adding.sent.length > (view.known.adding?.sent.length ?? 0);
+    newestIn(adding) > newestIn(view.known.adding);
+
+  const newestIn = (adding: UploadedFiles['adding']) =>
+    Math.max(0, ...(adding?.sent ?? []).map(({ at }) => Date.parse(at)));
 
   const isCancelled = ({ returned }: UploadedFiles) =>
     returned === 'CANCELLED' && !(typeof wish === 'object' && 'cancel' in wish);
@@ -1579,7 +1585,7 @@ export function createUploads(link: string, hooks: Hooks) {
         press = crypto.randomUUID();
         set({ sending: false, justSent: Boolean(answer.data.sent) });
         keep(answer.data);
-        if (!answer.data.sent) {
+        if (!answer.data.sent && !view.hasArrived) {
           // It had arrived before, and then somebody else stopped it.
           set({ problems: [whyBack(answer.data)] });
         }

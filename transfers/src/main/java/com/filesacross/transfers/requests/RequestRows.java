@@ -294,7 +294,7 @@ final class RequestRows {
 
   /**
    * SQL: how many files the practice has for the Request "r" that nobody gets any more, and that
-   * nobody has asked for again since.
+   * nobody has asked for again since. Whoever asks for more has seen the virus on the same page.
    */
   private static final String BLOCKED =
       """
@@ -310,14 +310,35 @@ final class RequestRows {
    */
   private static final String ABOUT_ANOTHER =
       """
-      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN ARRAY(%s) END\
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED')
+        OR r.status = 'RECEIVED' AND %s THEN ARRAY(%s) END\
       """
           .formatted(
+              FilesStage.IS_FOR_ADDING,
               RefusedFiles.reasonsForStaff(
                   """
                   (SELECT v.id FROM transfers.delivery v WHERE v.request_id = r.id
                     ORDER BY v.round DESC LIMIT 1)\
                   """));
+
+  /**
+   * SQL: the number of the last time that something arrived for the Request "r", which says what
+   * was left out then, too: that never changes. Only while its status doesn't change with the next
+   * one.
+   */
+  private static final String NEWEST_ROUND =
+      """
+      CASE WHEN r.status = 'RECEIVED' THEN (SELECT max(v.round) FROM transfers.delivery v
+        WHERE v.request_id = r.id AND v.released_at IS NOT NULL) END\
+      """;
+
+  /** SQL: when the added files were sent that are being checked, or null. */
+  private static final String ADDED_AT =
+      """
+      CASE WHEN %s THEN (SELECT v.sent_at FROM transfers.delivery v
+        WHERE v.request_id = r.id ORDER BY v.round DESC LIMIT 1) END\
+      """
+          .formatted(FilesStage.IS_ADDITION_CHECKED);
 
   private static final String SELECT =
       """
@@ -335,7 +356,7 @@ final class RequestRows {
         (SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
         %s, r.sent_mark, %s, %s, %s, %s,
         again.until, again.reasons, later.until, later.reasons,
-        r.send_by, %s, %s, t.id, t.name, t.suburb
+        r.send_by, %s, %s, t.id, t.name, t.suburb, %s, %s
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
         LEFT JOIN transfers.call_again again
           ON (again.request_id, again.about) = (r.id, 'OLD_PRACTICE')
@@ -359,7 +380,9 @@ final class RequestRows {
               HAS_RECORD,
               ABOUT_ANOTHER,
               IS_TO_BE_DECIDED,
-              BLOCKED);
+              BLOCKED,
+              NEWEST_ROUND,
+              ADDED_AT);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -572,6 +595,8 @@ final class RequestRows {
         var sendBy = momentOf(answer.getObject(37, OffsetDateTime.class));
         var isToBeDecided = answer.getBoolean(38);
         var blocked = answer.getLong(39);
+        var newestRound = answer.getInt(43);
+        var addedAt = momentOf(answer.getObject(44, OffsetDateTime.class));
         var isSent = status == Status.SENT && !isAboutToLeave;
         var perhapsCalls =
             isSent && !since.isAfter(waited)
@@ -651,6 +676,8 @@ final class RequestRows {
                       askedOn,
                       linkEndsOn,
                       isLinkOver,
+                      newestRound,
+                      addedAt,
                       Needs.of(
                           TaskReasons.of(facts, viewer.allowed()),
                           oldPracticeLater,

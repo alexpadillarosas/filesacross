@@ -1043,7 +1043,8 @@ class PageSigningTest {
         List.of(
             "page_code SET ended_at = NULL",
             "page_confirmation SET used_at = NULL, signed_fingerprint = NULL",
-            "page_confirmation SET signed_fingerprint = 'another'")) {
+            // The examples of both practices aren't used, and can come first.
+            "page_confirmation SET signed_fingerprint = 'another' WHERE used_at IS NOT NULL")) {
       assertThatThrownBy(() -> helper.asAdministrator("UPDATE core." + change))
           .as(change)
           .hasStackTraceContaining("What was used or is over stays so");

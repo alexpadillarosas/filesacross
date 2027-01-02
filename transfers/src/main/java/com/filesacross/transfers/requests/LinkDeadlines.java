@@ -233,12 +233,13 @@ public class LinkDeadlines implements TimedWork {
     }
   }
 
+  /** One that never opens again is over at once. Only the time waits for what was sent before. */
   private boolean isAddingOver(Connection connection, UUID request) throws SQLException {
     var link = links.current(connection, request).filter(Link::isForAdding);
     return link.isPresent()
-        && (link.get().isTimeOver()
-            || LinkConditions.of(connection, gate, link.get(), clock.instant()).state().isOver())
-        && FilesStage.of(connection, request) != FilesStage.CHECKING;
+        && (LinkConditions.of(connection, gate, link.get(), clock.instant()).state().isOver()
+            || link.get().isTimeOver()
+                && FilesStage.of(connection, request) != FilesStage.CHECKING);
   }
 
   private List<UUID> withNames(Connection connection) throws SQLException {

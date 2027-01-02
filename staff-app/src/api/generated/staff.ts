@@ -2343,10 +2343,17 @@ export interface components {
         };
         AddingFiles: {
             until?: components["schemas"]["LocalDate"];
+            untilAt?: components["schemas"]["Instant"];
+            stopped?: components["schemas"]["AddingStopped"];
             sentAt?: components["schemas"]["Instant"];
             /** Format: int32 */
             files: number;
+            /** Format: int32 */
+            missing: number;
+            lost: boolean;
         };
+        /** @enum {string} */
+        AddingStopped: "LOCKED" | "ON_HOLD";
         AddressLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -2729,7 +2736,7 @@ export interface components {
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNTIL" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNTIL" | "ARRIVED_BEFORE" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK";
         FileDownload: {
             address: string;
             firstDownloadedAt: components["schemas"]["Instant"];
@@ -2958,7 +2965,7 @@ export interface components {
             newest?: components["schemas"]["UUID"];
             address: string;
             message: string;
-            endsAdditions?: boolean;
+            endsAdditions?: components["schemas"]["Instant"];
         };
         NamedPractice: {
             id: components["schemas"]["UUID"];
@@ -3767,6 +3774,9 @@ export interface components {
             locked: boolean;
             onHold: boolean;
             needsAction: boolean;
+            /** Format: int32 */
+            newestRound?: number;
+            addedAt?: components["schemas"]["Instant"];
         };
         RequestOpening: {
             id: components["schemas"]["UUID"];
@@ -3888,7 +3898,7 @@ export interface components {
             files: string[];
             blocked: string[];
             confirmed: boolean;
-            endsAdditions?: boolean;
+            endsAdditions?: components["schemas"]["Instant"];
         };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "PRACTICE_ADMIN" | "STAFF";

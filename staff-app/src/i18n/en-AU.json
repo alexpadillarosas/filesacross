@@ -1361,7 +1361,8 @@
       "SENT_AT": "When the files were sent, in the time zone of the practice",
       "NUMBER_OF_FILES": "How many files the practice received, or how many were confirmed",
       "BLOCKED_FILES": "A sentence about the files that were blocked because of a virus. Empty when there were none",
-      "UNTIL": "A sentence that says until which day a missing file can still be added. Empty when none can be added any more",
+      "UNTIL": "A sentence that says whether a missing file can still be added, until when and how, or that nothing has to be done",
+      "ARRIVED_BEFORE": "A sentence that the files which arrived before aren't affected, when it is about files that were added later. Otherwise empty",
       "CONFIRMED_AT": "When the files were confirmed, in the time zone of the practice",
       "LINK": "The link. It stands once in the text, on a line of its own",
       "UPLOAD_LINK": "The link for the Old Practice. It stands once in the text, on a line of its own",
@@ -2362,6 +2363,8 @@
     "checked": "Files were sent on {{moment}} and are being checked.",
     "received_one": "{{count}} file received on {{moment}}.",
     "received_other": "{{count}} files received on {{moment}}.",
+    "leftOutBefore_one": "{{count}} file was left out. More files came later.",
+    "leftOutBefore_other": "{{count}} files were left out. More files came later.",
     "incomplete_one": "Incomplete: {{count}} file was left out: {{reasons}}.",
     "incomplete_other": "Incomplete: {{count}} files were left out: {{reasons}}.",
     "question_one": "The Old Practice must answer a question about {{count}} file.",
@@ -2458,11 +2461,34 @@
     }
   },
   "adding": {
-    "until": "{{practice}} can add the missing file until the end of {{day}}.",
+    "day": "the end of {{day}}",
+    "until_one": "{{practice}} can add the missing file until {{until}}.",
+    "until_other": "{{practice}} can add the missing files until {{until}}.",
+    "stopped": {
+      "LOCKED_one": "Nobody can add the missing file until you unlock the link. After that, {{practice}} can do it until {{until}}.",
+      "LOCKED_other": "Nobody can add the missing files until you unlock the link. After that, {{practice}} can do it until {{until}}.",
+      "ON_HOLD_one": "Nobody can add the missing file until the email address of {{practice}} is settled, because the link is on hold. After that, {{practice}} can do it at least until {{until}}.",
+      "ON_HOLD_other": "Nobody can add the missing files until the email address of {{practice}} is settled, because the link is on hold. After that, {{practice}} can do it at least until {{until}}."
+    },
     "sent_one": "{{practice}} sent {{count}} more file on {{moment}}. We're checking it now.",
     "sent_other": "{{practice}} sent {{count}} more files on {{moment}}. We're checking them now.",
-    "ends": "After this, {{practice}} can't add the missing file any more.",
+    "lost": "{{practice}} sent more files, but its link ended before they were checked. We deleted them, so you won't get them.",
+    "notAccepted_one": "A file that {{practice}} added later wasn't accepted: {{reasons}}.",
+    "notAccepted_other": "The files that {{practice}} added later weren't accepted: {{reasons}}.",
+    "deleted": {
+      "NO_ANSWER": "Nobody answered in time what was asked about the files that {{practice}} added later, so those were deleted.",
+      "NOT_CHECKED": "The check of the files that {{practice}} added later wasn't finished in time, so those were deleted."
+    },
+    "takenBack": {
+      "NOT_THEIRS": "{{practice}} removed the files that it added later, because they were someone else's.",
+      "CANCELLED": "{{practice}} stopped sending more files and took them back."
+    },
+    "over_one": "{{practice}} can't add the missing file with this link any more. If you still need it, ask for more files.",
+    "over_other": "{{practice}} can't add the missing files with this link any more. If you still need them, ask for more files.",
+    "ends_one": "After this, {{practice}} can't add the missing file any more.",
+    "ends_other": "After this, {{practice}} can't add the missing files any more.",
     "warning": "New files are being checked. If you go on, we delete them, and you won't get them.",
+    "newLink": "The link that {{practice}} has now closes, and it gets a new one by email.",
     "wait": "Wait for the files",
     "goOn": "Delete them and go on"
   },
@@ -2532,6 +2558,7 @@
     "endOfBlocked_one": "We delete this file on {{day}}.",
     "endOfBlocked_other": "We delete these files on {{day}}.",
     "newFiles": "New files have arrived. Please check them first. Nothing was confirmed or deleted.",
+    "additionsGone": "More files were being checked, but they didn't arrive. Nothing was confirmed or deleted.",
     "otherFiles": "The files here aren't the same any more. Please check them again. Nothing was confirmed or deleted.",
     "refused": {
       "files-not-downloaded": "Nothing was confirmed or deleted, because not every file was downloaded yet.",

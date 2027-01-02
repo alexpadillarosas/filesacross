@@ -96,9 +96,10 @@ public class RightPatient {
    * @param newest the newest Delivery of which it showed a file
    * @param files every file, also a blocked one
    * @param blocked those of them that it showed as blocked
-   * @param endsAdditions whether it said that other files are being checked, which are deleted then
+   * @param endsAdditions when those were sent that it said are being checked and will be deleted,
+   *     or null without such a warning
    */
-  public record Shown(UUID newest, Set<UUID> files, Set<UUID> blocked, boolean endsAdditions) {}
+  public record Shown(UUID newest, Set<UUID> files, Set<UUID> blocked, Instant endsAdditions) {}
 
   /**
    * @param instead why nothing can be confirmed, or null

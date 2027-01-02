@@ -76,7 +76,7 @@ export function LinkPage() {
           record={place.sent?.record}
           missing={place.missing}
           invitation={place.sent?.invitation}
-          isAddition={place.isAddition}
+          {...{ ending: place.ending, added: place.added }}
         />
       );
     case 'closed':
@@ -138,7 +138,7 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
     return (
       <Page title={t('link.hold.title')}>
         {kept}
-        <p>{t(view.wasForMissingFile && !practice ? 'link.hold.adding' : 'link.hold.text')}</p>
+        <p>{t(view.wasMissing > 0 && !practice ? 'link.hold.adding' : 'link.hold.text')}</p>
         {practice && <p>{t('link.hold.phone', practice)}</p>}
       </Page>
     );
@@ -157,7 +157,11 @@ function Shown({ link, isTyping, view, store }: ShownProps) {
     return (
       <Words
         title={t('link.expired.title')}
-        text={t(view.wasForMissingFile ? 'link.expired.adding' : 'link.expired.text', practice)}
+        text={
+          view.wasMissing > 0
+            ? t('link.expired.adding', { ...practice, count: view.wasMissing })
+            : t('link.expired.text', practice)
+        }
         news={kept}
       />
     );

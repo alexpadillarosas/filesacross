@@ -17,6 +17,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.jboss.logging.Logger;
 
 /**
@@ -53,13 +54,28 @@ public class DraftEnd implements UploadOwner {
    * a new link without a change of its status must call it in the same transaction.
    */
   void end(Connection connection, Actor actor, UUID request) throws SQLException {
+    endFiles(connection, actor, request);
+    DeliveryRows.deleteDraft(connection, request);
+  }
+
+  /**
+   * The same for what was added to a Record that the practice has. Why it came back stays, so that
+   * Staff hear why they never got what they perhaps waited for. {@link #end} deletes that, too.
+   */
+  void endAdded(Connection connection, Actor actor, UUID request) throws SQLException {
+    endFiles(connection, actor, request);
+    if (DeliveryRows.returned(connection, request).isEmpty()) {
+      DeliveryRows.deleteDraft(connection, request);
+    }
+  }
+
+  private void endFiles(Connection connection, Actor actor, UUID request) throws SQLException {
     var given = 0;
     for (var delivery : DeliveryRows.of(connection, request)) {
       given += files.endAll(connection, delivery.id());
       // After the files, so that nothing that the scanner says meanwhile leaves a name behind.
       RefusedFiles.forget(connection, delivery.id());
     }
-    DeliveryRows.deleteDraft(connection, request);
     record(connection, actor, request, given);
   }
 
@@ -108,9 +124,16 @@ public class DraftEnd implements UploadOwner {
 
   /** Nobody can see them any more. The Request is held, or one of its files. */
   void forgetAll(Connection connection, UUID request) throws SQLException {
+    var released =
+        ReleaseRows.rounds(connection, request).stream()
+            .map(ReleaseRows.Round::delivery)
+            .collect(Collectors.toSet());
     for (var delivery : DeliveryRows.of(connection, request)) {
-      // What a check says at this moment comes before this, or finds that it was replaced.
-      IncomingFiles.hold(connection, delivery.id());
+      // What a check says at this moment comes before this, or finds that it was replaced. Nothing
+      // is said any more about what the practice has, and "Right patient" can hold those files.
+      if (!released.contains(delivery.id())) {
+        IncomingFiles.hold(connection, delivery.id());
+      }
       RefusedFiles.forget(connection, delivery.id());
     }
   }

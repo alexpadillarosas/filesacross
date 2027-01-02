@@ -230,7 +230,8 @@ function Adding(props: AddingProps) {
     return <p>{t('upload.noKinds', practice)}</p>;
   }
   const isSending = files.some(({ state }) => state === 'sending');
-  const isMissing = typeof view.known !== 'string' && view.known.adding !== undefined;
+  const missing = typeof view.known === 'string' ? undefined : view.known.adding?.missing.length;
+  const isMissing = missing !== undefined;
   /** After the time of the Request, only the rest of a file can come that was begun before. */
   const canChoose =
     !isTimeOver || files.some(({ state }) => state === 'unfinished' || state === 'changed');
@@ -271,7 +272,9 @@ function Adding(props: AddingProps) {
       className={`grid gap-3 rounded-xl border-2 border-dashed p-4 ${isOver ? 'border-act' : 'border-soft'}`}
     >
       {isFirst && (
-        <p className="font-semibold">{t(isMissing ? 'upload.adding.drop' : 'upload.drop')}</p>
+        <p className="font-semibold">
+          {isMissing ? t('upload.adding.drop', { count: missing }) : t('upload.drop')}
+        </p>
       )}
       {!isTimeOver && (
         <p id={`${id}-kinds`}>

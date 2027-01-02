@@ -140,6 +140,27 @@ public class IncomingFiles {
         (int) SettingValues.time(connection, Setting.UNSENT_UPLOAD).toHours());
   }
 
+  /**
+   * @param size in bytes
+   */
+  public record Total(int files, long size) {}
+
+  /** What belongs to all of these together, without what was given up. */
+  public static Total total(Connection connection, Collection<UUID> subjects) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT count(*), coalesce(sum(size), 0) FROM core.incoming_file
+            WHERE subject_id = ANY (?) AND state <> 'REMOVING'\
+            """)) {
+      question.setArray(1, connection.createArrayOf("uuid", subjects.toArray()));
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return new Total(answer.getInt(1), answer.getLong(2));
+      }
+    }
+  }
+
   /** What this press began before, or nothing. */
   public static Optional<AddedFile> ofPress(
       Connection connection, UUID subject, UUID limitedBy, UUID press) throws SQLException {
@@ -169,6 +190,7 @@ public class IncomingFiles {
    * Writes down that there may be a file from now on. The store hears of it with its first part.
    *
    * @param subject what it belongs to. The caller holds it, so that the limits are exact
+   * @param with whose files have the same limits for size and number together with it, or none
    * @param limitedBy what the limits of a day are for
    * @param now when it is begun. The caller decided at this moment that it may be
    */
@@ -176,6 +198,7 @@ public class IncomingFiles {
       Connection connection,
       Purpose purpose,
       UUID subject,
+      Collection<UUID> with,
       UUID limitedBy,
       NewUpload file,
       Instant now)
@@ -185,7 +208,7 @@ public class IncomingFiles {
       return before.get();
     }
     var name = TypedName.clean(file.name());
-    var why = whyRefused(connection, subject, name, file.size());
+    var why = whyRefused(connection, subject, with, name, file.size());
     if (why != null) {
       return new AddedFile.Refused(why);
     }
@@ -233,7 +256,8 @@ public class IncomingFiles {
   }
 
   /** Null when it can be sent. */
-  private static Why whyRefused(Connection connection, UUID subject, String name, long size)
+  private static Why whyRefused(
+      Connection connection, UUID subject, Collection<UUID> with, String name, long size)
       throws SQLException {
     if (TypedName.isMissing(name) || TypedName.isTooLong(name)) {
       return Why.NAME;
@@ -245,24 +269,16 @@ public class IncomingFiles {
     if (kind.isEmpty() || !kind.get().isAccepted(connection)) {
       return Why.KIND;
     }
-    try (var question =
-        connection.prepareStatement(
-            """
-            SELECT count(*), coalesce(sum(size), 0) FROM core.incoming_file
-            WHERE subject_id = ? AND state <> 'REMOVING'\
-            """)) {
-      question.setObject(1, subject);
-      try (var answer = question.executeQuery()) {
-        answer.next();
-        // Not added, because a browser can say any number.
-        if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - answer.getLong(2)) {
-          return Why.TOO_LARGE;
-        }
-        return answer.getInt(1) >= SettingValues.count(connection, Setting.UPLOAD_FILES)
-            ? Why.TOO_MANY
-            : null;
-      }
+    var all = new ArrayList<>(with);
+    all.add(subject);
+    var there = total(connection, all);
+    // Not added, because a browser can say any number.
+    if (size > SettingValues.bytes(connection, Setting.UPLOAD_SIZE) - there.size()) {
+      return Why.TOO_LARGE;
     }
+    return there.files() >= SettingValues.count(connection, Setting.UPLOAD_FILES)
+        ? Why.TOO_MANY
+        : null;
   }
 
   private record Start(Instant at, long size) {}

@@ -357,6 +357,15 @@ public class ReceivedFiles {
     return answer.jsonPath();
   }
 
+  /** The open Requests as the Map gets them, this one first. */
+  public JsonPath onMap() {
+    var answer =
+        SignInHelper.getIn(
+            session, "/api/staff/practices/%s/requests/open".formatted(practice.id()));
+    answer.then().statusCode(200);
+    return answer.jsonPath();
+  }
+
   /** What a page sends that was loaded just now. The first one is of the newest time. */
   public Map<String, Object> press(Person by, List<String> files) {
     var body = new HashMap<String, Object>();

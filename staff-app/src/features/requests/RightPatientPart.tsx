@@ -10,7 +10,7 @@ import { isolated } from '../../shared/isolated';
 import { MainButton } from '../../shared/MainButton';
 import { Problem } from '../../shared/Problem';
 import { TextButton } from '../../shared/TextButton';
-import { AdditionsWarning, EndsAdding } from './Adding';
+import { AdditionsWarning, EndsAdding, useAdditions } from './Adding';
 import type { Reload } from './WhoSigned';
 
 interface RightPatientPartProps {
@@ -93,13 +93,22 @@ export function RightPatientPart(props: RightPatientPartProps) {
   }
 
   /** The server knows it before this page, and then the page is being loaded again. */
-  const isWarned =
-    request.adding?.sentAt !== undefined || (said?.why === MUST_KNOW && reload !== undefined);
+  const additions = useAdditions(
+    request.adding,
+    said?.why === MUST_KNOW && reload !== undefined,
+    !isSending && reload === undefined,
+  );
 
-  async function confirm({ newest, files, blocked }: Asked, endsAdditions: boolean) {
+  /** What was being checked has arrived since. */
+  const hasArrived = said?.why === MUST_KNOW && ids.some((id) => !said.files.includes(id));
+  if (asked && !isSending && hasArrived) {
+    setAsked(undefined);
+  }
+
+  async function confirm({ newest, files, blocked }: Asked, endsAdditions: string | undefined) {
     setSending(true);
     setSaid(undefined);
-    const shown = { newest, files, blocked, ...(endsAdditions && { endsAdditions }) };
+    const shown = { newest, files, blocked, ...(endsAdditions !== undefined && { endsAdditions }) };
     const answer = await confirmRightPatient(practice, request.id, email, shown).catch(
       () => 'no-answer' as const,
     );
@@ -138,17 +147,22 @@ export function RightPatientPart(props: RightPatientPartProps) {
         : said.why === 'files-changed'
           ? t(said.then?.hasNew ? 'right.newFiles' : 'right.otherFiles')
           : said.why === MUST_KNOW
-            ? // The question explains it. Without one, they have arrived since.
-              asked
+            ? // The warning says it, as long as there is one.
+              additions.isWarned
               ? undefined
-              : t('right.newFiles')
+              : t(hasArrived ? 'right.newFiles' : 'right.additionsGone')
             : t(`right.refused.${said.why}`);
   if (asked) {
     return (
       <Question
-        {...{ asked, patient, problem, request, isWarned }}
+        {...{ asked, patient, problem, request }}
+        isWarned={additions.isWarned}
+        knowsAdditions={additions.sentAt !== undefined}
         busy={isBusy}
-        onYes={() => void confirm(asked, isWarned)}
+        onYes={() => {
+          additions.accept(additions.sentAt);
+          void confirm(asked, additions.sentAt);
+        }}
         onNo={() => {
           setAsked(undefined);
           setSaid(undefined);
@@ -202,6 +216,8 @@ interface QuestionProps {
   request: OpenedRequest;
   /** Missing files are being checked, and would be deleted, too. */
   isWarned: boolean;
+  /** Whether the page knows which ones. */
+  knowsAdditions: boolean;
   busy: boolean;
   onYes: () => void;
   onNo: () => void;
@@ -209,7 +225,8 @@ interface QuestionProps {
 
 /** What somebody says with it, and that it can't be undone. */
 function Question(props: QuestionProps) {
-  const { asked, patient, problem, request, isWarned, busy, onYes, onNo } = props;
+  const { asked, patient, problem, request, isWarned, knowsAdditions, busy } = props;
+  const { onYes, onNo } = props;
   const { t } = useTranslation();
   const { count } = asked;
   const blocked = asked.blocked.length;
@@ -257,7 +274,7 @@ function Question(props: QuestionProps) {
       <EndsAdding request={request} />
       <Problem takesFocus text={problem} />
       {isWarned ? (
-        <AdditionsWarning busy={busy} onWait={onNo} onGoOn={onYes} />
+        <AdditionsWarning busy={busy} isLooking={!knowsAdditions} onWait={onNo} onGoOn={onYes} />
       ) : (
         <>
           <MainButton label={t(busy ? 'right.busy' : 'right.now')} busy={busy} onClick={onYes} />

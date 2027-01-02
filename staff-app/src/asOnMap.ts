@@ -24,8 +24,14 @@ export function isAsOnMap(
   const isOnHold =
     link === undefined || link === 'LOCKED' ? (before?.onHold ?? false) : link === 'ON_HOLD';
   const { id, name, suburb, state } = row.oldPractice;
+  // What is added to files that arrived changes no status. The release before says nothing of it.
+  const newest = Math.max(0, ...[...shown.rounds, ...shown.ended].map(({ round }) => round));
+  const isSameRecord =
+    row.newestRound === undefined ||
+    (row.newestRound === newest && row.addedAt === shown.adding?.sentAt);
   return (
     row.status === status &&
+    isSameRecord &&
     row.aboutToLeave === Boolean(sending?.pending) &&
     row.locked === Boolean(sent?.lockedAt) &&
     row.onHold === isOnHold &&

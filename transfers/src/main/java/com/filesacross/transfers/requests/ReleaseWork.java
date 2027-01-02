@@ -592,7 +592,7 @@ public class ReleaseWork {
     var leftOut = leftOut(connection, delivery);
     var now = clock.instant();
     var addUntil = addUntil(connection, asked.request(), leftOut, now, deletedOn(connection, now));
-    var receipt = write(connection, asked, leftOut, addUntil);
+    var receipt = write(connection, asked, leftOut, addUntil, now);
     return new Prepared(
         receipt,
         receipts
@@ -601,16 +601,18 @@ public class ReleaseWork {
                 () -> new TemporarilyUnavailableException("Too many receipts were begun")));
   }
 
-  private static Receipts.Written write(
-      Connection connection, Asked asked, List<RefusedWhy> leftOut, Instant addUntil)
+  private Receipts.Written write(
+      Connection connection, Asked asked, List<RefusedWhy> leftOut, Instant addUntil, Instant now)
       throws SQLException {
+    // While the link is locked, nobody can add anything, and Staff must unlock it first.
+    var isUsable = addUntil != null && !lifecycle.isLocked(connection, asked.request());
     return Receipts.write(
         connection,
         asked.request(),
         asked.sent().sent(),
         asked.files().size(),
         leftOut.isEmpty(),
-        addUntil);
+        isUsable ? LastTime.of(addUntil, TimeZones.zone(connection), now) : null);
   }
 
   /** By the calendar of the practice, and fixed from now on, whatever somebody chooses later. */
@@ -652,7 +654,7 @@ public class ReleaseWork {
     var end = deletedOn(connection, now);
     var addUntil = addUntil(connection, request, leftOut, now, end);
     // Also when the day changed until which something can be added.
-    if (!write(connection, asked, leftOut, addUntil).equals(prepared.receipt())) {
+    if (!write(connection, asked, leftOut, addUntil, now).equals(prepared.receipt())) {
       return Outcome.OTHER_WORDS;
     }
     // What was refused and left out since the last look of the other job.

@@ -798,10 +798,14 @@ export interface components {
         AddedFile: {
             file: components["schemas"]["UUID"];
         };
+        /** @enum {string} */
+        AddingEnding: "COMPLETE" | "ADDED" | "INCOMPLETE";
         AddingMissingFile: {
             until: components["schemas"]["LocalDate"];
+            untilAt?: components["schemas"]["Instant"];
             sent: components["schemas"]["SentFile"][];
             missing: components["schemas"]["MissingFile"][];
+            full: boolean;
             patientName?: string;
             previousName?: string;
             patientBirthDate?: components["schemas"]["LocalDate"];
@@ -1135,6 +1139,7 @@ export interface components {
             at?: components["schemas"]["Instant"];
             files: string[];
             leftOut: components["schemas"]["RefusedWhy"][];
+            ending?: components["schemas"]["AddingEnding"];
             address?: string;
         };
         ReminderDayProblem: {

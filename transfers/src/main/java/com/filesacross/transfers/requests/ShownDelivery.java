@@ -5,7 +5,6 @@ import com.filesacross.core.files.RefusedFiles;
 import com.filesacross.core.files.Upload;
 import com.filesacross.core.files.Wanted;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -55,13 +54,18 @@ public record ShownDelivery(
    * What the practice got with this link, and what was left out of it. Only for reading, so nothing
    * here names a file to the server.
    *
-   * @param until the last day to add something, at the practice
+   * @param until the last time to add something
    * @param sent the first one first
    * @param leftOut those that make the Record incomplete
+   * @param isFull whether so much was added with this link that nothing else can be
    * @param patient whom the files are about
    */
   public record Adding(
-      LocalDate until, List<SentFile> sent, List<RefusedFiles.Shown> leftOut, Wanted patient) {
+      LastTime until,
+      List<SentFile> sent,
+      List<RefusedFiles.Shown> leftOut,
+      boolean isFull,
+      Wanted patient) {
 
     /** No name, as above. */
     @Override

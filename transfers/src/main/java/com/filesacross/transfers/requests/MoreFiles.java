@@ -13,6 +13,7 @@ import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
 import jakarta.enterprise.context.ApplicationScoped;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -55,9 +56,10 @@ public class MoreFiles {
    *
    * @param newest the last that the practice got, or null when it got nothing
    * @param address of the Old Practice
-   * @param endsAdditions whether it said that other files are being checked, which are deleted then
+   * @param endsAdditions when those were sent that it said are being checked and will be deleted,
+   *     or null without such a warning
    */
-  public record Shown(Status status, UUID newest, String address, boolean endsAdditions) {}
+  public record Shown(Status status, UUID newest, String address, Instant endsAdditions) {}
 
   /**
    * Counts once, however often it comes.

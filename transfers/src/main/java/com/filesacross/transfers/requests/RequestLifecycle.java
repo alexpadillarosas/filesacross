@@ -275,6 +275,11 @@ public class RequestLifecycle {
     return link.get().isTimeOver() ? null : link.get().until();
   }
 
+  /** Whether nobody can use the link of a Request until somebody at the practice unlocks it. */
+  boolean isLocked(Connection connection, UUID request) throws SQLException {
+    return links.current(connection, request).filter(link -> link.lockedAt() != null).isPresent();
+  }
+
   /**
    * The practice got what was sent: the Record, or a file that was missing from it. That changes
    * the status only the first time. Afterwards the Request is at Received since then, and the
@@ -319,7 +324,7 @@ public class RequestLifecycle {
     endLink(connection, request, keepsVisits);
     // All but that files are gone, which stays true and is said by nothing else.
     fileNotices.removeWaiting(connection, request, ClosedReason.EXPIRED);
-    drafts.end(connection, actor, request);
+    drafts.endAdded(connection, actor, request);
   }
 
   /** "Send records". A missing file is checked while its Request stays where it is. */

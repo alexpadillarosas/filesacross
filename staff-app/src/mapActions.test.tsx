@@ -577,6 +577,7 @@ describe('while names are hidden', () => {
     toConfirm: [TO_FORM],
     notCollected: [AGAIN, TO_FORM, ...ENDS],
     toAskForMore: [TO_FORM],
+    canBeAdded: [TO_FORM],
     twice: [
       ...['a See both Requests /prepare/pack', TO_FORM],
       'input I have seen both names. Send it to Harbour Medical, Nowra.',

@@ -313,6 +313,10 @@ public class RequestResource {
    * @param patient the name
    * @param status left out when this version doesn't know it
    * @param aboutToLeave as in the list, and so are the next three
+   * @param newestRound the number of the last time that something arrived. Left out unless the
+   *     practice has it and nobody confirmed it. Only what is beside the Map shows it, and so is
+   *     the next one
+   * @param addedAt when the missing files were sent that are being checked. Left out without them
    */
   @Schema(
       name = "RequestOnMap",
@@ -335,7 +339,9 @@ public class RequestResource {
       boolean aboutToLeave,
       boolean locked,
       boolean onHold,
-      boolean needsAction) {
+      boolean needsAction,
+      Integer newestRound,
+      Instant addedAt) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -347,7 +353,9 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.isLocked(),
           one.isOnHold(),
-          one.needs().isAction());
+          one.needs().isAction(),
+          one.newestRound() == 0 ? null : one.newestRound(),
+          one.addedAt());
     }
   }
 
@@ -1291,17 +1299,46 @@ public class RequestResource {
   /**
    * A file is missing in what the practice has, and the Old Practice can add it, or has sent it.
    *
-   * @param until the last day for it, at the practice. Left out once nothing can be added any more
+   * @param until the last whole day for it, at the practice. Left out once nothing can be added any
+   *     more
+   * @param untilAt the moment itself, only when no whole day is left
+   * @param stopped why nobody can add anything until somebody ends that. Left out when it is
+   *     possible
    * @param sentAt when the files were sent that are being checked now. Left out without them
    * @param files how many those are
+   * @param missing how many were left out the last time that something arrived
+   * @param lost whether files were sent that the practice never gets, because their link ended
    */
-  @Schema(name = "AddingFiles", requiredProperties = "files")
-  public record AddingAnswer(LocalDate until, Instant sentAt, int files) {
+  @Schema(
+      name = "AddingFiles",
+      requiredProperties = {"files", "missing", "lost"})
+  public record AddingAnswer(
+      LocalDate until,
+      Instant untilAt,
+      AddingStopped stopped,
+      Instant sentAt,
+      int files,
+      int missing,
+      boolean lost) {
+
+    /** Who can end it: whoever unlocks the link, or whoever decides about the Old Practice. */
+    @Schema(name = "AddingStopped")
+    public enum AddingStopped {
+      LOCKED,
+      ON_HOLD
+    }
 
     static AddingAnswer of(OpenedRequest.Adding adding) {
       return adding == null
           ? null
-          : new AddingAnswer(adding.until(), adding.sentAt(), adding.files());
+          : new AddingAnswer(
+              adding.until() == null ? null : adding.until().day(),
+              adding.until() == null ? null : adding.until().at(),
+              adding.stopped() == null ? null : AddingStopped.valueOf(adding.stopped().name()),
+              adding.sentAt(),
+              adding.files(),
+              adding.missing(),
+              adding.isLost());
     }
   }
 

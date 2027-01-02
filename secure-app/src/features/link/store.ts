@@ -55,8 +55,10 @@ export type LinkPlace =
       at: 'received';
       practice: SentRequest['practice'];
       missing: Missing[];
-      /** What was missing before has arrived, and nothing is missing any more. */
-      isAddition: boolean;
+      /** How a link for missing files ended. Only the server knows it. */
+      ending: Released['ending'];
+      /** How many files came the last time. */
+      added: number;
       sent?: {
         record: SentRecord | undefined;
         invitation: { link: string; address: string } | undefined;
@@ -96,10 +98,10 @@ export interface LinkView {
    */
   kept: SentRequest['practice'] | undefined;
   /**
-   * Whether this window had the link open when it was only for adding a missing file. Nobody else
-   * hears that it was, because it says that something arrived.
+   * How many files were missing when this window had the link open only for adding them. Nobody else
+   * hears that it was, because it says that something arrived. Otherwise 0.
    */
-  wasForMissingFile: boolean;
+  wasMissing: number;
 }
 /** The first four are news on the page of the Request, and the rest in the question. */
 export interface Answered {
@@ -147,7 +149,7 @@ const START: LinkView = {
   answered: undefined,
   reminded: undefined,
   kept: undefined,
-  wasForMissingFile: false,
+  wasMissing: 0,
 };
 
 const canBeOpened = ({ state, visit }: ShownLink) => state === 'WORKS' && !visit;
@@ -216,8 +218,10 @@ export function createLink() {
    * that it is open when it is asked for the link. Once more, and the page would ask for ever.
    */
   let wasRefused = false;
-  /** The link that was open here only for adding a missing file. */
-  let forMissingFile: string | undefined;
+  /** The link that was open here only for adding what is missing, and how many files that was. */
+  let forMissing: { link: string; files: number } | undefined;
+  /** The link that was open here for everything. */
+  let forAll: string | undefined;
   /** Gives back the file that the browser got last. */
   let giveBack: (() => void) | undefined;
   /** How often somebody wanted a link open. What the page asks by itself doesn't count. */
@@ -272,31 +276,38 @@ export function createLink() {
     if (!isOn) {
       stopUploads();
     } else if (!view.uploads) {
+      // What arrived since this window had it open for everything must be said here first.
+      const hasArrived = isForMissingFile() && forAll === of;
+      forAll = isForMissingFile() ? undefined : of;
       set({
-        uploads: createUploads(of, {
-          // A long upload is somebody who is there.
-          onProgress: onDoing,
-          onClosed: closed,
-          onSent: () => {
-            const { request } = view;
-            if (typeof request !== 'string') {
-              // There is nothing to answer any more.
-              answering++;
-              set({
-                request: answeredWith(request, undefined, []),
-                ...{ answered: undefined, reminded: undefined },
-              });
-            }
+        uploads: createUploads(
+          of,
+          {
+            // A long upload is somebody who is there.
+            onProgress: onDoing,
+            onClosed: closed,
+            onSent: () => {
+              const { request } = view;
+              if (typeof request !== 'string') {
+                // There is nothing to answer any more.
+                answering++;
+                set({
+                  request: answeredWith(request, undefined, []),
+                  ...{ answered: undefined, reminded: undefined },
+                });
+              }
+            },
+            onReturned: () => {
+              if (typeof view.request !== 'string') {
+                void readAnswers(of);
+              }
+            },
+            onAdding: (missing) => {
+              addMissing(of, missing);
+            },
           },
-          onReturned: () => {
-            if (typeof view.request !== 'string') {
-              void readAnswers(of);
-            }
-          },
-          onAdding: () => {
-            addMissing(of);
-          },
-        }),
+          hasArrived,
+        ),
       });
     }
   }
@@ -308,9 +319,10 @@ export function createLink() {
    * The practice has the rest, and the link that is open goes on only for the missing file. Nothing
    * of the Request can be seen with it any more.
    */
-  function addMissing(of: string) {
+  function addMissing(of: string, files: number) {
     const { place } = view;
-    forMissingFile = of;
+    forMissing = { link: of, files };
+    forAll = undefined;
     if (place.at !== 'shown' || isForMissingFile()) {
       return;
     }
@@ -334,7 +346,7 @@ export function createLink() {
   function show(shown: ShownLink, asked: Moment, isTyping: boolean) {
     go({ at: 'shown', link: shown, isTyping });
     link = shown.link;
-    set({ wasForMissingFile: forMissingFile === link });
+    set({ wasMissing: forMissing?.link === link ? forMissing.files : 0 });
     keepLink(shown.link);
     if (shown.visit) {
       set({ kept: undefined });
@@ -532,7 +544,8 @@ export function createLink() {
         at: 'received',
         practice: answer.link.practice,
         missing: missingOf(news.leftOut, []),
-        isAddition: forMissingFile === link,
+        ending: news.ending,
+        added: news.files.length,
       });
       return;
     }
@@ -718,8 +731,8 @@ export function createLink() {
     const patient =
       typeof request !== 'string'
         ? request.patient?.name
-        : typeof known === 'object'
-          ? known.adding?.patientName
+        : typeof known === 'object' && known.adding
+          ? (known.adding.patientName ?? '')
           : undefined;
     const record = uploads && recordOf(uploads.now(), patient);
     if (record && link !== undefined && practice) {
@@ -782,7 +795,8 @@ export function createLink() {
       at: 'received',
       practice,
       missing: missingOf(released.leftOut, sent ? sent.leftOut : []),
-      isAddition: forMissingFile === of,
+      ending: released.ending,
+      added: released.files.length,
       sent: {
         record: sent,
         invitation: address ? { link: of, address } : undefined,
@@ -801,8 +815,8 @@ export function createLink() {
         [],
       );
       times = undefined;
-      const { practice, isAddition } = place;
-      set({ place: { at: 'received', practice, missing, isAddition } });
+      const { practice, ending, added } = place;
+      set({ place: { at: 'received', practice, missing, ending, added } });
     }
   }
 

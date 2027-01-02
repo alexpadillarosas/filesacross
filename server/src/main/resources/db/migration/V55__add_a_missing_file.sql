@@ -8,7 +8,9 @@ ALTER TABLE core.access_grant
   ADD COLUMN adding_until timestamptz,
   ADD CONSTRAINT access_grant_adding_check CHECK (num_nonnulls(adding_from, adding_until) = 0
     OR num_nonnulls(adding_from, adding_until) = 2 AND purpose = 'UPLOAD' AND adding_from >= made_at
-      AND adding_until > adding_from);
+      AND adding_until > adding_from
+      -- The longest that can be chosen, to the end of its last day.
+      AND adding_until <= adding_from + interval '16 days');
 GRANT UPDATE (adding_from, adding_until) ON core.access_grant TO filesacross_app;
 
 -- Once for a link that hasn't ended, and never again: nobody makes this time longer.
@@ -44,6 +46,8 @@ CREATE FUNCTION transfers.is_for_missing_files(wanted uuid) RETURNS boolean
   LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp
   AS $$ SELECT EXISTS (SELECT FROM core.access_grant g WHERE g.subject_id = wanted AND g.purpose = 'UPLOAD'
           AND g.ended_at IS NULL AND g.adding_from IS NOT NULL) $$;
+-- Only those three ask, which belong to the same role.
+REVOKE EXECUTE ON FUNCTION transfers.is_for_missing_files FROM PUBLIC;
 -- As in V42, and the added ones.
 CREATE OR REPLACE FUNCTION transfers.find_due_deliveries(at_moment timestamptz, sent_before timestamptz,
     delayed_before timestamptz, asked_before timestamptz, unanswered_before timestamptz, after_id uuid)

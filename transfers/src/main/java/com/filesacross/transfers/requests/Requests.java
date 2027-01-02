@@ -237,7 +237,8 @@ public class Requests {
                   .findAny()
                   .orElseThrow();
           var returned =
-              one.status() != null && one.status().isWaitingForAnswer()
+              one.status() != null
+                      && (one.status().isWaitingForAnswer() || one.status() == Status.RECEIVED)
                   ? DeliveryRows.returned(connection, request).orElse(null)
                   : null;
           return new OpenedRequest(
@@ -328,7 +329,12 @@ public class Requests {
   /** The Delivery that the sender works on now, sent or not. */
   private static SortedMap<RefusedWhy, Integer> perhapsWrong(
       Connection connection, UUID request, Status status) throws SQLException {
-    if (status == null || !status.isWaitingForAnswer() && status != Status.BEING_CHECKED) {
+    if (status == null
+        || !status.isWaitingForAnswer()
+            && status != Status.BEING_CHECKED
+            // Also a missing file that is added to what the practice has.
+            && (status != Status.RECEIVED
+                || FilesStage.of(connection, request) == FilesStage.NONE)) {
       return new TreeMap<>();
     }
     var newest = DeliveryRows.of(connection, request).stream().findFirst();

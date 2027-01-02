@@ -46,10 +46,12 @@ public enum Field {
   /** That others were blocked because of a virus and are deleted too, when there are any. */
   BLOCKED_FILES(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /**
-   * Until when somebody can still add a file that was left out, in sentences of ours. Empty when
-   * nobody can.
+   * Until when somebody can still add a file that was left out and how, or that there is nothing to
+   * do. In sentences of ours, and never empty.
    */
   UNTIL(Audience.OUTSIDER),
+  /** That files which arrived before aren't affected, in sentences of ours, when there are any. */
+  ARRIVED_BEFORE(Audience.OUTSIDER),
   /** Of a request. It says nothing about whom the request is for. */
   REFERENCE(Audience.REPLY_INBOX, Audience.OUTSIDER),
   /** A day, in words of ours. */
@@ -81,12 +83,16 @@ public enum Field {
 
   /** Whether it must stand in the text exactly once, because the email is no use without it. */
   boolean isNeededOnce() {
-    return isSecret() || this == SO_FAR || this == BLOCKED_FILES || this == UNTIL;
+    return isSecret()
+        || this == SO_FAR
+        || this == BLOCKED_FILES
+        || this == UNTIL
+        || this == ARRIVED_BEFORE;
   }
 
   /** Whether there is an email in which it says nothing. */
   boolean canBeEmpty() {
-    return this == URGENT || this == USB || this == BLOCKED_FILES || this == UNTIL;
+    return this == URGENT || this == USB || this == BLOCKED_FILES || this == ARRIVED_BEFORE;
   }
 
   public boolean isFor(Audience audience) {

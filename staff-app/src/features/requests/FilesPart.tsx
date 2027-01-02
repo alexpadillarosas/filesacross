@@ -3,7 +3,7 @@ import type { OpenedRequest } from '../../api/requests';
 import { isolated } from '../../shared/isolated';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
-import { AddingNews } from './Adding';
+import { AddingNews, AddingOver } from './Adding';
 import { Incomplete } from './Incomplete';
 import { useEndedText } from './useEndedText';
 import { useRefusedText } from './useRefusedText';
@@ -54,6 +54,9 @@ export function FilesPart(props: {
   ) {
     return null;
   }
+  /** They were added to what the practice has, so this isn't about all files. */
+  const isAdded = status === 'RECEIVED';
+  const practice = isolated(oldPractice.name);
   const toldText = (told: Told) =>
     t(`files.told.${told}`, { phone: groupPhone(oldPractice.phone) });
   return (
@@ -107,7 +110,9 @@ export function FilesPart(props: {
       ))}
       {takenBack && (
         <p>
-          {t(`files.takenBack.${takenBack}`)}
+          {isAdded
+            ? t(`adding.takenBack.${takenBack}`, { practice })
+            : t(`files.takenBack.${takenBack}`)}
           {refusedToo.length > 0 &&
             ` ${t('files.refusedToo', { reasons: refusedText(refusedToo) })}`}
         </p>
@@ -124,19 +129,24 @@ export function FilesPart(props: {
       )}
       {notAccepted && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t('files.notAccepted', {
+          {t(isAdded ? 'adding.notAccepted' : 'files.notAccepted', {
             count: notAccepted.reasons.reduce((sum, { count }) => sum + count, 0),
             reasons: refusedText(notAccepted.reasons),
+            practice,
           })}{' '}
           {toldText(notAccepted.told)}
         </p>
       )}
       {deleted && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t(`files.deleted.${deleted.why === 'NO_ANSWER' ? 'NO_ANSWER' : 'NOT_CHECKED'}`)}{' '}
+          {t(
+            `${isAdded ? 'adding' : 'files'}.deleted.${deleted.why === 'NO_ANSWER' ? 'NO_ANSWER' : 'NOT_CHECKED'}`,
+            { practice },
+          )}{' '}
           {toldText(deleted.told)}
         </p>
       )}
+      {isAdded && (takenBack ?? notAccepted ?? deleted) && <AddingOver request={request} />}
     </section>
   );
 }

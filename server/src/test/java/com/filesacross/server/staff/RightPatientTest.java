@@ -184,7 +184,7 @@ class RightPatientTest {
             UUID.fromString(all.deliveryOf(files.getFirst())),
             files.stream().map(UUID::fromString).collect(Collectors.toSet()),
             Set.of(),
-            false));
+            null));
   }
 
   // RIGHT

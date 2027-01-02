@@ -26,6 +26,7 @@ import com.filesacross.core.settings.Setting;
 import com.filesacross.core.settings.SettingValues;
 import com.filesacross.core.signin.RunningTries;
 import com.filesacross.transfers.directory.Addresses;
+import com.filesacross.transfers.requests.MissingFiles.Added;
 import com.filesacross.transfers.requests.RequestLinks.Held;
 import com.filesacross.transfers.requests.RequestLinks.OpenVisit;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -159,7 +160,8 @@ public class Deliveries {
 
   private ShownDelivery shown(Connection connection, Held held) throws SQLException {
     var request = held.request();
-    var limits = IncomingFiles.limits(connection);
+    var limits =
+        Added.of(connection, request, held.link()).leftOf(IncomingFiles.limits(connection));
     var stage = FilesStage.of(connection, request);
     if (stage == FilesStage.OPEN) {
       var draft = DeliveryRows.draft(connection, request);
@@ -194,7 +196,7 @@ public class Deliveries {
         limits);
   }
 
-  private static ShownDelivery empty(
+  private ShownDelivery empty(
       Connection connection, Held held, boolean isOpen, IncomingFiles.Limits limits)
       throws SQLException {
     return new ShownDelivery(
@@ -212,9 +214,15 @@ public class Deliveries {
   }
 
   /** Null for every link but one that is only for missing files. */
-  private static ShownDelivery.Adding adding(Connection connection, Held held) throws SQLException {
+  private ShownDelivery.Adding adding(Connection connection, Held held) throws SQLException {
     return held.link().isForAdding()
-        ? MissingFiles.shown(connection, held.request(), held.link())
+        ? MissingFiles.shown(
+            connection,
+            held.request(),
+            held.link(),
+            Added.of(connection, held.request(), held.link())
+                .isFull(IncomingFiles.limits(connection)),
+            clock.instant())
         : null;
   }
 
@@ -380,11 +388,22 @@ public class Deliveries {
             return new UploadResult.Closed();
           }
           if (before.isEmpty()) {
+            var added = Added.of(connection, request, held.link());
+            if (added.isFull(IncomingFiles.limits(connection))) {
+              return new UploadResult.Refused(AddedFile.Why.TOO_MANY);
+            }
             var delivery =
                 draft == null ? DeliveryRows.begin(connection, request, held.at()) : draft;
             before =
                 Optional.of(
-                    files.begin(connection, Purpose.RECORD, delivery, request, file, held.at()));
+                    files.begin(
+                        connection,
+                        Purpose.RECORD,
+                        delivery,
+                        added.deliveries(),
+                        request,
+                        file,
+                        held.at()));
             if (before.get() instanceof AddedFile.Begun begun) {
               RefusedFiles.addedAnother(connection, delivery);
               forgetIfOnlyNotTheirs(connection, delivery, begun.file());
@@ -709,6 +728,10 @@ public class Deliveries {
           if (isSent) {
             if (IncomingFiles.of(connection, delivery).isEmpty()) {
               giveBack(connection, held, delivery, ReturnedWhy.NOT_THEIRS);
+              if (endsWith(held)) {
+                // With this answer the link ended, so nobody sees a name with it any more.
+                return new UploadResult.NotOpen();
+              }
             } else {
               noteAnswered(connection, request, delivery);
             }
@@ -887,6 +910,11 @@ public class Deliveries {
         });
   }
 
+  /** Whether the link ends as soon as nothing is sent any more: nobody can add another one. */
+  private static boolean endsWith(Held held) {
+    return held.link().isForAdding() && held.isFinishing();
+  }
+
   private void giveBack(Connection connection, Held held, UUID delivery, ReturnedWhy why)
       throws SQLException {
     var request = held.request();
@@ -903,7 +931,7 @@ public class Deliveries {
     if (why != ReturnedWhy.NOT_THEIRS) {
       history.record(connection, HistoryEvent.FILES_TAKEN_BACK, Actor.VISITOR, request);
     }
-    if (held.link().isForAdding() && held.isFinishing()) {
+    if (endsWith(held)) {
       // The time to add a missing file is over, and nothing is left that was sent before.
       lifecycle.endAdding(connection, Actor.VISITOR, request, false);
     } else {

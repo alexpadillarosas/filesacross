@@ -41,7 +41,8 @@ export function SendForm({ view, store, people, isForMore }: SendFormProps) {
   const { practice } = people;
   const { sending, problems, kind, known } = view;
   const isTimeOver = typeof known !== 'string' && known.timeOver;
-  const isAdding = typeof known !== 'string' && known.adding !== undefined;
+  const missing = typeof known === 'string' ? undefined : known.adding?.missing.length;
+  const isAdding = missing !== undefined;
   const button = useSendLabel(view);
   const id = useId();
   const words = isForMore ? 'upload.forMore' : 'upload';
@@ -137,7 +138,7 @@ export function SendForm({ view, store, people, isForMore }: SendFormProps) {
                   : isAdding && (one === 'no-files' || one === 'not-sent')
                     ? `upload.adding.${one}`
                     : `upload.problem.${one}`,
-                { button },
+                { button, count: missing ?? 1 },
               )}
             />
           ),
@@ -150,6 +151,7 @@ export function SendForm({ view, store, people, isForMore }: SendFormProps) {
           })}
         />
       )}
+      {isAdding && missing > 1 && <p>{t('upload.adding.all')}</p>}
       <MainButton
         label={
           sending

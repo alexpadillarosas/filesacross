@@ -16,6 +16,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -57,8 +58,8 @@ public class RightPatientResource {
    * @param blocked those of them that it showed as blocked
    * @param confirmed always true: that somebody opened and checked every file, and that all of them
    *     are deleted for good
-   * @param endsAdditions whether the page said that missing files are being checked, and that they
-   *     are deleted, too. Left out when it didn't
+   * @param endsAdditions when those missing files were sent of which the page said that they are
+   *     being checked and are deleted, too. Left out when it didn't
    */
   @Schema(requiredProperties = {"pressedBy", "newest", "files", "blocked", "confirmed"})
   public record RightPatientRequest(
@@ -67,7 +68,7 @@ public class RightPatientResource {
       List<UUID> files,
       List<UUID> blocked,
       Boolean confirmed,
-      Boolean endsAdditions) {}
+      Instant endsAdditions) {}
 
   /**
    * Why nothing was confirmed and nothing is deleted.
@@ -156,10 +157,7 @@ public class RightPatientResource {
     }
     var shown =
         new RightPatient.Shown(
-            newest,
-            new HashSet<>(files),
-            new HashSet<>(blocked),
-            Boolean.TRUE.equals(asked.endsAdditions()));
+            newest, new HashSet<>(files), new HashSet<>(blocked), asked.endsAdditions());
     return switch (rightPatient.confirm(caller.scope(), caller.signedIn(), request, shown)) {
       case RightPatientResult.Done() -> Response.noContent().build();
       case RightPatientResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);

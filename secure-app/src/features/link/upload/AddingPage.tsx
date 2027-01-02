@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import type { SentRequest } from '../../../api/sentRequest';
 import { Page } from '../../../layout/Page';
 import { MainButton, TextButton } from '../../../shared/Buttons';
+import { dayOf } from '../day';
 import type { LinkStore, LinkView } from '../store';
+import { momentOf } from '../time';
 import { Files } from './Files';
 import { LeftOutFiles, Received, SentFiles } from './Received';
 import { arrivedOf, missingIn } from './record';
@@ -25,7 +27,10 @@ const NO_ANSWERS = { answers: [], onAnswer: () => undefined };
  */
 export function AddingPage({ practice, view, store, uploads }: AddingPageProps) {
   const { t } = useTranslation();
-  const { known, hasArrived } = useSyncExternalStore(uploads.subscribe, uploads.now);
+  const { known, files, refused, hasArrived } = useSyncExternalStore(
+    uploads.subscribe,
+    uploads.now,
+  );
   const status = view.unreachable ? t('status.problem') : undefined;
   const close = (
     <TextButton
@@ -42,8 +47,16 @@ export function AddingPage({ practice, view, store, uploads }: AddingPageProps) 
       </Page>
     );
   }
+  if (known === 'off') {
+    return (
+      <Page title={t('upload.adding.off')} status={status}>
+        <p>{t('upload.noKinds', practice)}</p>
+        {close}
+      </Page>
+    );
+  }
   const adding = typeof known === 'string' ? undefined : known.adding;
-  if (!adding?.patientName || !adding.patientBirthDate) {
+  if (!adding) {
     return (
       <Page title={t('link.failed.title')} status={t('status.problem')}>
         <p>{t(known === 'too-busy' ? 'link.failed.too-busy' : 'link.failed.text')}</p>
@@ -52,6 +65,9 @@ export function AddingPage({ practice, view, store, uploads }: AddingPageProps) 
       </Page>
     );
   }
+  const until = adding.untilAt
+    ? momentOf(adding.untilAt)
+    : t('upload.adding.day', { day: dayOf(adding.until) });
   const record = arrivedOf(adding);
   const missing = missingIn(adding);
   if (hasArrived) {
@@ -61,29 +77,47 @@ export function AddingPage({ practice, view, store, uploads }: AddingPageProps) 
         record={record}
         missing={missing}
         invitation={undefined}
-        adding={{ until: adding.until, onAdd: uploads.addMissing }}
+        adding={{ until, onAdd: uploads.addMissing }}
       >
         {close}
       </Received>
     );
   }
+  // The server leaves out what the practice doesn't know of the patient. Nothing is asked then.
   const patient = {
-    name: adding.patientName,
+    name: adding.patientName ?? t('upload.adding.somebody'),
     dateOfBirth: adding.patientBirthDate,
-    ...(adding.previousName !== undefined && { previousName: adding.previousName }),
+    previousName: adding.previousName,
   };
+  const count = missing.length;
+  const isTimeOver = typeof known !== 'string' && known.timeOver;
+  const isFull =
+    adding.full && typeof known !== 'string' && !known.sent && files.length + refused.length === 0;
   return (
-    <Page title={t('upload.adding.title', { patient: patient.name })} status={status}>
-      <p>{t('upload.adding.text')}</p>
+    <Page
+      title={
+        isTimeOver
+          ? t('upload.adding.checking', { count: Math.max(1, files.length) })
+          : t('upload.adding.title', { count, patient: patient.name })
+      }
+      status={status}
+    >
+      <p>
+        {t('upload.adding.text')} {!isTimeOver && t('upload.adding.until', { until })}
+      </p>
       <SentFiles record={record} />
-      {missing.length > 0 && (
+      {count > 0 && (
         <section className="grid gap-3">
           <LeftOutFiles missing={missing} />
         </section>
       )}
       <section className="grid gap-3">
-        <h2 className="text-xl font-bold">{t('upload.adding.heading')}</h2>
-        <Files store={uploads} people={{ practice, patient }} others={NO_ANSWERS} />
+        <h2 className="text-xl font-bold">{t('upload.adding.heading', { count })}</h2>
+        {isFull ? (
+          <p>{t('upload.adding.full', practice)}</p>
+        ) : (
+          <Files store={uploads} people={{ practice, patient }} others={NO_ANSWERS} />
+        )}
       </section>
       {close}
     </Page>

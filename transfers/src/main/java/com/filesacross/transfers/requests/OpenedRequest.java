@@ -225,11 +225,16 @@ public record OpenedRequest(
    * The Old Practice left a file out and can add it now, or did and it is being checked. Nothing
    * here says anything about a file that isn't sent.
    *
-   * @param until the last day, at the practice. Null once it is over
+   * @param until the last time for it. Null once it is over
+   * @param stopped {@link LinkState#LOCKED} or {@link LinkState#ON_HOLD} when nobody can use the
+   *     link until that ends, or null
    * @param sentAt when what is being checked was sent, or null without that
    * @param files how many of those there are
+   * @param missing how many were left out the last time that something arrived
+   * @param isLost whether files were sent that the practice never gets, because their link ended
    */
-  public record Adding(LocalDate until, Instant sentAt, int files) {}
+  public record Adding(
+      LastTime until, LinkState stopped, Instant sentAt, int files, int missing, boolean isLost) {}
 
   /**
    * @param files how many

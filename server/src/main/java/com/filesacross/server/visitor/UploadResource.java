@@ -305,11 +305,13 @@ public class UploadResource {
    */
   @Schema(
       name = "AddingMissingFile",
-      requiredProperties = {"until", "sent", "missing"})
+      requiredProperties = {"until", "sent", "missing", "full"})
   public record AddingAnswer(
       LocalDate until,
+      Instant untilAt,
       List<SentFileAnswer> sent,
       List<MissingFileAnswer> missing,
+      boolean full,
       String patientName,
       String previousName,
       LocalDate patientBirthDate) {
@@ -320,7 +322,8 @@ public class UploadResource {
       }
       var patient = adding.patient();
       return new AddingAnswer(
-          adding.until(),
+          adding.until().day(),
+          adding.until().at(),
           adding.sent().stream()
               .map(file -> new SentFileAnswer(file.name(), file.size(), file.at()))
               .toList(),
@@ -328,6 +331,7 @@ public class UploadResource {
               .map(
                   file -> new MissingFileAnswer(file.name(), file.size(), file.why(), file.inner()))
               .toList(),
+          adding.isFull(),
           patient == null ? null : patient.name(),
           patient == null ? null : patient.previous(),
           patient == null ? null : patient.birth());

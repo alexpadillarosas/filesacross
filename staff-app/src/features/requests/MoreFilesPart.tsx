@@ -18,7 +18,7 @@ import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
-import { AdditionsWarning, EndsAdding } from './Adding';
+import { AdditionsWarning, useAdditions } from './Adding';
 import { MissingForOne } from './Missing';
 import { OtherRequests } from './OtherRequests';
 import type { Reload } from './WhoSigned';
@@ -171,9 +171,11 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
   const id = useId();
   const { moreFiles, status, rounds, adding } = request;
   /** The server knows it before this page, and then the page is being loaded again. */
-  const isWarned =
-    adding?.sentAt !== undefined ||
-    (outcome?.result === 'additions-running' && reload !== undefined);
+  const { isWarned, sentAt, accept } = useAdditions(
+    adding,
+    outcome?.result === 'additions-running' && reload !== undefined,
+    !busy && reload === undefined,
+  );
   const startsWithTitle = useRef(!isWarned);
   useLayoutEffect(() => {
     if (startsWithTitle.current) {
@@ -203,7 +205,8 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
     const mine = press.current;
     const message = typed.trim();
     const about = { press: mine, count: Array.from(message).length };
-    const asked = { ...shown, ...(isWarned && { endsAdditions: true }) };
+    const asked = { ...shown, ...(sentAt !== undefined && { endsAdditions: sentAt }) };
+    accept(sentAt);
     const ask = () => askForMoreFiles(practice, request.id, email, asked, message, mine);
     setBusy(true);
     setOutcome(undefined);
@@ -326,10 +329,11 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
             </p>
           )}
           {moreFiles?.lastTime && <p>{t('more.lastTime')}</p>}
-          <EndsAdding request={request} />
           {isWarned ? (
             <AdditionsWarning
+              newLinkFor={request.oldPractice.name}
               busy={busy || isLooking}
+              isLooking={sentAt === undefined}
               onWait={onBack}
               onGoOn={() => void send(shown)}
             />

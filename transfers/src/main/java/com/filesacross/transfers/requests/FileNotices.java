@@ -160,6 +160,11 @@ public class FileNotices implements ModuleEmails {
   }
 
   @Override
+  public String wordsOf(Field field) {
+    return field == Field.ARRIVED_BEFORE ? RequestEmails.arrivedBefore() : "";
+  }
+
+  @Override
   public boolean isFor(Template template) {
     return switch (template) {
       case FILES_NEED_ANSWER,

@@ -127,24 +127,28 @@ public class RequestEmails implements ModuleEmails {
       Instant until)
       throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
+    var values = new EnumMap<Field, String>(Field.class);
+    values.put(Field.PRACTICE_NAME, practice.name());
+    values.put(Field.PHONE, FormWords.grouped(practice.phone()));
+    values.put(Field.REFERENCE, RequestRows.referenceOf(connection, request));
+    if (template.fields().contains(Field.ARRIVED_BEFORE)) {
+      // At Received, these can only be files that were added to others.
+      values.put(
+          Field.ARRIVED_BEFORE,
+          RequestRows.statusOf(connection, request) == Status.RECEIVED ? arrivedBefore() : "");
+    }
     outbox.addFromPractice(
         connection,
         subject,
-        Wordings.letter(
-            connection,
-            template,
-            Map.of(
-                Field.PRACTICE_NAME,
-                practice.name(),
-                Field.PHONE,
-                FormWords.grouped(practice.phone()),
-                Field.REFERENCE,
-                RequestRows.referenceOf(connection, request)),
-            WORDS),
+        Wordings.letter(connection, template, values, WORDS),
         RequestRows.sentToOf(connection, request),
         new Outbox.FromPractice(
             new EmailSender.Sender(senderOf(practice.name()), practice.replyInbox()), null),
         until);
+  }
+
+  static String arrivedBefore() {
+    return WORDS.line("arrived-before");
   }
 
   /** The one answer for the email and for the page behind its link (FR-18). */

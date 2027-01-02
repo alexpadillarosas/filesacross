@@ -1,10 +1,10 @@
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { Released } from '../../../api/releases';
 import type { SentRequest } from '../../../api/sentRequest';
 import { Page } from '../../../layout/Page';
 import { MainButton } from '../../../shared/Buttons';
 import { Lines } from '../../../shared/Lines';
-import { dayOf } from '../day';
 import { Invitation } from './Invitation';
 import type { Missing, SentRecord } from './record';
 import { reasonOf } from './Refused';
@@ -36,9 +36,11 @@ interface ReceivedProps {
   missing: Missing[];
   /** For the question at the end, which is only asked once. */
   invitation: { link: string; address: string } | undefined;
-  /** What was missing has arrived now. */
-  isAddition?: boolean;
-  /** The link goes on until the end of this day, only for what is missing. */
+  /** How a link for missing files ended, and left out for every other one. */
+  ending?: Released['ending'];
+  /** How many files came the last time. */
+  added?: number;
+  /** The link goes on until then, only for what is missing. */
   adding?: { until: string; onAdd: () => void };
   /** Under everything else. */
   children?: ReactNode;
@@ -46,17 +48,25 @@ interface ReceivedProps {
 
 /** The practice has the files. This is the last page, unless the link goes on for a missing one. */
 export function Received(props: ReceivedProps) {
-  const { practice, record, missing, invitation, isAddition = false, adding, children } = props;
+  const { practice, record, missing, invitation, ending, added = 1, adding, children } = props;
   const { t } = useTranslation();
   const end = useRef<HTMLParagraphElement>(null);
+  /** Something that was missing came, and nothing was left out again. */
+  const isAddition = ending === 'COMPLETE' || ending === 'ADDED';
   return (
-    <Page title={t(isAddition ? 'upload.adding.doneTitle' : 'upload.received.title')}>
+    <Page
+      title={
+        isAddition ? t('upload.adding.doneTitle', { count: added }) : t('upload.received.title')
+      }
+    >
       <p>
-        {isAddition
+        {ending === 'COMPLETE'
           ? t('upload.adding.done', { practice: practice.name })
-          : record
-            ? t('upload.received.text', { practice: practice.name, patient: record.patient })
-            : t('upload.received.short', { practice: practice.name })}{' '}
+          : ending === 'ADDED'
+            ? t('upload.adding.added', { practice: practice.name, phone: practice.phone })
+            : record?.patient
+              ? t('upload.received.text', { practice: practice.name, patient: record.patient })
+              : t('upload.received.short', { practice: practice.name })}{' '}
         {t('upload.received.receipt')}
       </p>
       {record?.sender && <Lines lines={[{ label: t('upload.sentBy'), value: record.sender }]} />}
@@ -85,8 +95,11 @@ export function Received(props: ReceivedProps) {
       )}
       {adding && (
         <>
-          <MainButton label={t('upload.adding.start')} onClick={adding.onAdd} />
-          <p>{t('upload.adding.later', { day: dayOf(adding.until) })}</p>
+          <MainButton
+            label={t('upload.adding.start', { count: missing.length })}
+            onClick={adding.onAdd}
+          />
+          <p>{t('upload.adding.later', { until: adding.until })}</p>
         </>
       )}
       <p ref={end} tabIndex={-1}>

@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.EnumMap;
 import java.util.Optional;
@@ -77,7 +78,7 @@ public class Receipts implements ModuleEmails {
    * From what is so at this moment. Whoever calls this holds the Delivery, which was sent.
    *
    * @param count how many files the practice gets
-   * @param addUntil until when the sender can add what was left out, or null when nobody can
+   * @param addUntil until when the sender can add what was left out, or null when nobody can now
    */
   static Written write(
       Connection connection,
@@ -85,7 +86,7 @@ public class Receipts implements ModuleEmails {
       ShownDelivery.Sent sent,
       int count,
       boolean isComplete,
-      Instant addUntil)
+      LastTime addUntil)
       throws SQLException {
     var practice = Identities.standing(connection).lastChecked().identity();
     var zone = TimeZones.zone(connection);
@@ -98,7 +99,10 @@ public class Receipts implements ModuleEmails {
     values.put(Field.NUMBER_OF_FILES, Integer.toString(count));
     if (!isComplete) {
       values.put(
-          Field.UNTIL, addUntil == null ? "" : stillOpen(LocalDate.ofInstant(addUntil, zone)));
+          Field.UNTIL,
+          addUntil == null
+              ? RequestEmails.WORDS.line("nothing-to-do")
+              : stillOpen(addUntil, zone, values.get(Field.REFERENCE)));
     }
     var letter =
         Wordings.letter(
@@ -117,8 +121,15 @@ public class Receipts implements ModuleEmails {
   }
 
   /** That the link of the Request still works for what is missing. The link itself isn't here. */
-  static String stillOpen(LocalDate day) {
-    return RequestEmails.WORDS.line("still-open").formatted(Letter.date(day));
+  private static String stillOpen(LastTime until, ZoneId zone, String reference) {
+    var words = RequestEmails.WORDS;
+    return words
+        .line("still-open")
+        .formatted(
+            until.at() == null
+                ? words.line("still-open.day").formatted(Letter.date(until.day()))
+                : Letter.moment(until.at(), zone),
+            reference);
   }
 
   private static String businessOf(Connection connection, UUID request) throws SQLException {
@@ -218,7 +229,9 @@ public class Receipts implements ModuleEmails {
 
   @Override
   public String wordsOf(Field field) {
-    return field == Field.UNTIL ? stillOpen(LocalDate.of(2027, 2, 28)) : "";
+    return field == Field.UNTIL
+        ? stillOpen(new LastTime(LocalDate.of(2027, 2, 28), null), ZoneOffset.UTC, "7KQ-4TX")
+        : "";
   }
 
   @Override
