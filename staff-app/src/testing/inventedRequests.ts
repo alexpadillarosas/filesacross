@@ -131,6 +131,8 @@ export const ROUND = {
   ],
 };
 
+const LEFT_OUT = [{ why: 'PASSWORD', count: 1 }];
+
 /** Each with other actions. The names say what somebody can do there. */
 export const SITUATIONS = {
   toSign: {
@@ -230,6 +232,18 @@ export const SITUATIONS = {
     ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
     ...{ received: { at: AT, files: 2, leftOut: [] }, moreFiles: MORE_FILES },
   },
+  /** The Old Practice can still add what is missing. */
+  canBeAdded: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, moreFiles: MORE_FILES },
+    ...{ received: { at: AT, files: 2, leftOut: LEFT_OUT } },
+    rounds: [
+      {
+        ...{ ...ROUND, leftOut: LEFT_OUT },
+        files: ROUND.files.map((one) => ({ ...one, firstDownloadedAt: AT })),
+      },
+    ],
+    adding: { until: '2026-12-30', files: 0, missing: 1, lost: false },
+  },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
     ...{ namedAs: { name: 'Old Harbour', suburb: 'Nowra', state: 'NSW' }, sending },
@@ -315,13 +329,21 @@ export function rowOf(shown: ReturnType<typeof requestIn>, more: object = {}) {
     sending: now,
     sent: gone,
     resume,
-  } = shown as { sending?: object; sent?: object; resume?: { link: string } };
+    adding,
+  } = shown as {
+    sending?: object;
+    sent?: object;
+    resume?: { link: string };
+    adding?: { sentAt?: string };
+  };
   return {
     ...{ id, reference, patient, status },
     aboutToLeave: Boolean(now && 'pending' in now),
     needsAction: shown.waiting.needsAction,
     locked: Boolean(gone && 'lockedAt' in gone),
     onHold: resume?.link === 'ON_HOLD',
+    ...(status === 'RECEIVED' && { newestRound: 1 }),
+    ...(adding?.sentAt !== undefined && { addedAt: adding.sentAt }),
     oldPractice: {
       ...{ id: oldPractice.id, name: oldPractice.name },
       suburb: oldPractice.suburb,

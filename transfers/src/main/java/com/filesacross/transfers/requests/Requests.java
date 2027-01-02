@@ -240,7 +240,8 @@ public class Requests {
                   .findAny()
                   .orElseThrow();
           var returned =
-              one.status() != null && one.status().isWaitingForAnswer()
+              one.status() != null
+                      && (one.status().isWaitingForAnswer() || one.status() == Status.RECEIVED)
                   ? DeliveryRows.returned(connection, request).orElse(null)
                   : null;
           return new OpenedRequest(
@@ -268,8 +269,13 @@ public class Requests {
                   ? sending(connection, who, pack, one, now)
                   : null,
               sent(connection, request, now),
-              one.status() == Status.BEING_CHECKED ? checked(connection, request, now) : null,
+              FilesStage.of(connection, request) == FilesStage.CHECKING
+                  ? checked(connection, request, now)
+                  : null,
               one.status() == Status.RECEIVED ? received(connection, request) : null,
+              one.status() == Status.RECEIVED
+                  ? extensions.addingOf(connection, request, now)
+                  : null,
               RecordDownloads.rounds(connection, request, clock.instant()),
               one.status() == Status.COMPLETE
                   ? History.newest(connection, request, HistoryEvent.RECEIVED_FILES_CONFIRMED)
@@ -332,7 +338,12 @@ public class Requests {
   /** The Delivery that the sender works on now, sent or not. */
   private static SortedMap<RefusedWhy, Integer> perhapsWrong(
       Connection connection, UUID request, Status status) throws SQLException {
-    if (status == null || !status.isWaitingForAnswer() && status != Status.BEING_CHECKED) {
+    if (status == null
+        || !status.isWaitingForAnswer()
+            && status != Status.BEING_CHECKED
+            // Also a missing file that is added to what the practice has.
+            && (status != Status.RECEIVED
+                || FilesStage.of(connection, request) == FilesStage.NONE)) {
       return new TreeMap<>();
     }
     var newest = DeliveryRows.of(connection, request).stream().findFirst();

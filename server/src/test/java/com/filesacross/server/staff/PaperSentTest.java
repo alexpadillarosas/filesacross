@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.jobs.CleanUp;
 import com.filesacross.server.testing.OpenedRequests;
 import com.filesacross.server.testing.OpenedRequests.How;
@@ -24,6 +25,7 @@ import com.filesacross.server.testing.TestSender;
 import com.filesacross.transfers.requests.EntryMoves;
 import com.filesacross.transfers.requests.PatientCalls;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.ReleaseWork;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.inject.Inject;
@@ -47,6 +49,7 @@ class PaperSentTest extends PaperCase {
   @Inject EntryMoves moves;
   @Inject ReceivedFiles received;
   @Inject TestSender sender;
+  @Inject ReleaseWork releases;
   @Inject TestRecords records;
   @Inject PatientCalls calls;
   @Inject Transactions transactions;
@@ -391,6 +394,51 @@ class PaperSentTest extends PaperCase {
         .doesNotContain("2");
     // The examples of the practice have tasks of their own.
     assertThat(seen.of(practice).getList("tasks.request")).doesNotContain(by.request());
+  }
+
+  /**
+   * A file is missing in the Record (Story 4.13). It can be added as for a form on a screen, and
+   * the scan is never one of its files, for nobody.
+   */
+  @Test
+  void aMissingFileIsAddedToWhatWasSignedOnPaper() {
+    signed(harbour);
+    var scan = one("SELECT id FROM core.incoming_file WHERE purpose = 'PAPER_FORM'");
+    var opened = openedThere(by, harbour);
+    assertThat(TestSender.files(opened).getList("files")).isEmpty();
+    opened.post("/paper-form", null).then().statusCode(200);
+    var first = sender.upload(opened, remember("invented record.pdf"));
+    sender.sendWithout(opened, first, sender.upload(opened, remember("invented locked.pdf")));
+    releases.runDue();
+    assertThat(statusOf(by)).isEqualTo("RECEIVED");
+
+    var listed = TestSender.files(opened);
+    assertThat(listed.getList("adding.sent.name")).containsExactly("invented record.pdf");
+    assertThat(listed.getList("adding.missing.name")).containsExactly("invented locked.pdf");
+    assertThat(listed.getList("files")).isEmpty();
+    assertThat(listed.prettify()).doesNotContain(scan);
+    // The link is only for the missing file now, and no more for what was signed.
+    assertRefused(opened.post("/paper-form", null), 401, "not-signed-in");
+    assertRefused(opened.post("/request", null), 401, "not-signed-in");
+    opened.post("/files/" + scan + "/leave-out", null).then().statusCode(404);
+    assertThat(page(by).getList("rounds.files.id")).isEqualTo(List.of(List.of(first)));
+
+    var later = sender.upload(opened, remember("invented unlocked.pdf"));
+    TestSender.sendMissing(opened, later).then().statusCode(200);
+    sender.check(later, Compared.MATCHED);
+    releases.runDue();
+    var page = page(by);
+    assertThat(page.getList("rounds.files.id")).isEqualTo(List.of(List.of(later), List.of(first)));
+    assertThat(page.getMap("adding")).isNull();
+    // The newest time only, and nothing is missing any more.
+    assertThat(page.getInt("received.files")).isEqualTo(1);
+    assertThat(page.getList("received.leftOut")).isEmpty();
+    assertThat(
+            one(
+                "SELECT concat_ws(' ', state, number) FROM core.incoming_file WHERE id = '%s'",
+                scan))
+        .isEqualTo("REMOVING 1");
+    assertThat(one("SELECT count(*) FROM transfers.paper_form")).isEqualTo("1");
   }
 
   /** Nobody signs again for more files, and the new link shows the same scan. */

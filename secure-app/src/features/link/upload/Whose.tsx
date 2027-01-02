@@ -156,13 +156,16 @@ interface NotTheirsProps {
   people: People;
   /** Whether another file would be left to send. */
   hasOthers: boolean;
+  /** Whether the page has a button to ask for help. It hasn't for a file that was missing. */
+  canAskForHelp: boolean;
   /** Left out when nothing can take its place any more. */
   onReplace: ((id: string) => void) | undefined;
   onGoOn: (id: string) => void;
 }
 
 /** What is left of a file that was somebody else's, until it is replaced or nobody misses it. */
-export function NotTheirs({ file, people, hasOthers, onReplace, onGoOn }: NotTheirsProps) {
+export function NotTheirs(props: NotTheirsProps) {
+  const { file, people, hasOthers, canAskForHelp, onReplace, onGoOn } = props;
   const { t } = useTranslation();
   const { id, key, size } = file;
   const name = nameOf(t, file);
@@ -204,7 +207,9 @@ export function NotTheirs({ file, people, hasOthers, onReplace, onGoOn }: NotThe
           />
         )}
       </div>
-      {onReplace && <p>{t('upload.notTheirs.help', people.practice)}</p>}
+      {onReplace && (
+        <p>{t(canAskForHelp ? 'upload.notTheirs.help' : 'upload.adding.phone', people.practice)}</p>
+      )}
     </li>
   );
 }

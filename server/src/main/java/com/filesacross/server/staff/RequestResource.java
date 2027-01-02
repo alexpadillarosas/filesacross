@@ -315,6 +315,10 @@ public class RequestResource {
    * @param patient the name
    * @param status left out when this version doesn't know it
    * @param aboutToLeave as in the list, and so are the next three
+   * @param newestRound the number of the last time that something arrived. Left out unless the
+   *     practice has it and nobody confirmed it. Only what is beside the Map shows it, and so is
+   *     the next one
+   * @param addedAt when the missing files were sent that are being checked. Left out without them
    */
   @Schema(
       name = "RequestOnMap",
@@ -337,7 +341,9 @@ public class RequestResource {
       boolean aboutToLeave,
       boolean locked,
       boolean onHold,
-      boolean needsAction) {
+      boolean needsAction,
+      Integer newestRound,
+      Instant addedAt) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -349,7 +355,9 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.isLocked(),
           one.isOnHold(),
-          one.needs().isAction());
+          one.needs().isAction(),
+          one.newestRound() == 0 ? null : one.newestRound(),
+          one.addedAt());
     }
   }
 
@@ -1326,6 +1334,52 @@ public class RequestResource {
   }
 
   /**
+   * A file is missing in what the practice has, and the Old Practice can add it, or has sent it.
+   *
+   * @param until the last whole day for it, at the practice. Left out once nothing can be added any
+   *     more
+   * @param untilAt the moment itself, only when no whole day is left
+   * @param stopped why nobody can add anything until somebody ends that. Left out when it is
+   *     possible
+   * @param sentAt when the files were sent that are being checked now. Left out without them
+   * @param files how many those are
+   * @param missing how many were left out the last time that something arrived
+   * @param lost whether files were sent that the practice never gets, because their link ended
+   */
+  @Schema(
+      name = "AddingFiles",
+      requiredProperties = {"files", "missing", "lost"})
+  public record AddingAnswer(
+      LocalDate until,
+      Instant untilAt,
+      AddingStopped stopped,
+      Instant sentAt,
+      int files,
+      int missing,
+      boolean lost) {
+
+    /** Who can end it: whoever unlocks the link, or whoever decides about the Old Practice. */
+    @Schema(name = "AddingStopped")
+    public enum AddingStopped {
+      LOCKED,
+      ON_HOLD
+    }
+
+    static AddingAnswer of(OpenedRequest.Adding adding) {
+      return adding == null
+          ? null
+          : new AddingAnswer(
+              adding.until() == null ? null : adding.until().day(),
+              adding.until() == null ? null : adding.until().at(),
+              adding.stopped() == null ? null : AddingStopped.valueOf(adding.stopped().name()),
+              adding.sentAt(),
+              adding.files(),
+              adding.missing(),
+              adding.isLost());
+    }
+  }
+
+  /**
    * Everything about one Request.
    *
    * @param pack what one signature is for, which can hold more Requests
@@ -1347,6 +1401,8 @@ public class RequestResource {
    * @param sent left out when it was never sent
    * @param checked left out unless files are being checked
    * @param received left out unless the practice has files that nobody has done anything with
+   * @param adding left out unless the Old Practice can add a missing file to those, or one that it
+   *     added is being checked
    * @param rounds the files that the practice has, the newest time first. Empty when there are none
    * @param confirmed who confirmed them, once the Request is Complete
    * @param ended what was deleted because nobody confirmed it in time, the last first. Empty once
@@ -1443,6 +1499,7 @@ public class RequestResource {
       SentAnswer sent,
       CheckedAnswer checked,
       ReceivedAnswer received,
+      AddingAnswer adding,
       List<RoundAnswer> rounds,
       ConfirmedAnswer confirmed,
       List<EndedAnswer> ended,
@@ -1511,6 +1568,7 @@ public class RequestResource {
           SentAnswer.of(opened.sent()),
           CheckedAnswer.of(opened.checked()),
           ReceivedAnswer.of(opened.received()),
+          AddingAnswer.of(opened.adding()),
           opened.rounds().stream().map(RoundAnswer::of).toList(),
           ConfirmedAnswer.of(opened.confirmed()),
           opened.ended().stream().map(EndedAnswer::of).toList(),

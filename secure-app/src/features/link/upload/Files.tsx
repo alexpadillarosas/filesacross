@@ -17,7 +17,7 @@ import { Notice } from '../../../shared/Notice';
 import { momentOf } from '../time';
 import { Incomplete, LeaveOut, News, OneRefused } from './Refused';
 import { RemoveForGood } from './RemoveForGood';
-import { SendForm } from './SendForm';
+import { SendForm, useSendLabel } from './SendForm';
 import { Sent } from './Sent';
 import { resultOf, type People } from './result';
 import { sizeOf } from './size';
@@ -103,6 +103,7 @@ export function Files({ store, people, isForMore = false, others }: AllFilesProp
           store={store}
           people={people}
           isForMore={isForMore}
+          isAdding={Boolean(known.adding)}
         />
       </div>
     );
@@ -224,10 +225,13 @@ function Adding(props: AddingProps) {
   const [isOver, setIsOver] = useState(false);
   useNothingElseTakesFiles();
   const focused = useKeptFocus(section, refused);
+  const button = useSendLabel(view);
   if (limits.endings.length === 0) {
     return <p>{t('upload.noKinds', practice)}</p>;
   }
   const isSending = files.some(({ state }) => state === 'sending');
+  const missing = typeof view.known === 'string' ? undefined : view.known.adding?.missing.length;
+  const isMissing = missing !== undefined;
   /** After the time of the Request, only the rest of a file can come that was begun before. */
   const canChoose =
     !isTimeOver || files.some(({ state }) => state === 'unfinished' || state === 'changed');
@@ -267,7 +271,11 @@ function Adding(props: AddingProps) {
       }}
       className={`grid gap-3 rounded-xl border-2 border-dashed p-4 ${isOver ? 'border-act' : 'border-soft'}`}
     >
-      {isFirst && <p className="font-semibold">{t('upload.drop')}</p>}
+      {isFirst && (
+        <p className="font-semibold">
+          {isMissing ? t('upload.adding.drop', { count: missing }) : t('upload.drop')}
+        </p>
+      )}
       {!isTimeOver && (
         <p id={`${id}-kinds`}>
           {t('upload.limits', {
@@ -343,6 +351,7 @@ function Adding(props: AddingProps) {
                   file={file}
                   people={people}
                   hasOthers={files.length > 0}
+                  canAskForHelp={!isMissing}
                   onReplace={isTimeOver ? undefined : open}
                   onGoOn={store.leaveOut}
                 />
@@ -425,8 +434,8 @@ function Adding(props: AddingProps) {
       {files.length > 0 && !isTimeOver && (
         <p>
           {keptUntil
-            ? t('upload.notYetUntil', { time: momentOf(keptUntil) })
-            : t('upload.notYet', { count: limits.unsentHours })}
+            ? t('upload.notYetUntil', { button, time: momentOf(keptUntil) })
+            : t('upload.notYet', { button, count: limits.unsentHours })}
         </p>
       )}
       <Notice text={view.waiting ? t('upload.waiting') : undefined} />

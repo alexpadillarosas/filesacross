@@ -78,6 +78,7 @@ public final class EndpointRegistry {
           "day",
           "device",
           "email",
+          "endsAdditions",
           "endsOldWay",
           "fingerprint",
           "helper",

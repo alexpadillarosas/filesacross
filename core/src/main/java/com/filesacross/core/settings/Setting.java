@@ -730,6 +730,19 @@ public enum Setting {
       ChangedBy.PRACTICE_ADMIN,
       Behaviour.LIVE),
   /**
+   * How long the link for an Old Practice goes on after a Record arrived without one of its files,
+   * only for adding what is missing. It is over at the end of that day, and a day before the files
+   * that arrived are deleted at the latest. A suspension or a hold comes on top.
+   */
+  INCOMPLETE_LINK(
+      "upload-link.incomplete",
+      Type.DAYS,
+      7,
+      1,
+      14,
+      ChangedBy.PRACTICE_ADMIN,
+      Behaviour.FIXED_AT_START),
+  /**
    * After so many full weekdays, somebody phones an Old Practice that hasn't opened a request. It
    * is a number and no time, because weekends don't count.
    */

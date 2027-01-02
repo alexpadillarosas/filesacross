@@ -21,6 +21,7 @@ import { TextButton } from '../../shared/TextButton';
 import { dateOf, TimeZone } from '../../shared/times';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { AddingNews } from './Adding';
 import { Incomplete } from './Incomplete';
 import { RightPatientPart } from './RightPatientPart';
 import { useDownloads } from './useDownloads';
@@ -163,7 +164,13 @@ export function RecordPart(props: RecordPartProps) {
                 </>
               )}
               <p>{endText(round)}</p>
-              <Incomplete leftOut={round.leftOut} />
+              <Incomplete
+                leftOut={round.leftOut}
+                isOlder={rounds.some(
+                  (other) => other.round > round.round && other.leftOut.length === 0,
+                )}
+              />
+              {round === newest && <AddingNews request={request} />}
               {onAskForMore && round === newest && round.leftOut.length > 0 && (
                 <TextButton label={t('more.button')} onClick={onAskForMore} />
               )}

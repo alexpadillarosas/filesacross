@@ -2514,6 +2514,19 @@ export interface components {
         AddedPasskey: {
             id: components["schemas"]["UUID"];
         };
+        AddingFiles: {
+            until?: components["schemas"]["LocalDate"];
+            untilAt?: components["schemas"]["Instant"];
+            stopped?: components["schemas"]["AddingStopped"];
+            sentAt?: components["schemas"]["Instant"];
+            /** Format: int32 */
+            files: number;
+            /** Format: int32 */
+            missing: number;
+            lost: boolean;
+        };
+        /** @enum {string} */
+        AddingStopped: "LOCKED" | "ON_HOLD";
         AddressLimitProblem: {
             type: string;
             /** Format: int32 */
@@ -2925,7 +2938,7 @@ export interface components {
             preparedAt: components["schemas"]["Instant"];
         };
         /** @enum {string} */
-        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK" | "WHICH";
+        Field: "ROLE" | "PRACTICE_NAME" | "PHONE" | "BUSINESS_NAME" | "URGENT" | "USB" | "SO_FAR" | "RESET_BY" | "HELP" | "DAYS" | "HOURS" | "MINUTES" | "FILE" | "LATE_FILES" | "SENT_AT" | "NUMBER_OF_FILES" | "CONFIRMED_AT" | "BLOCKED_FILES" | "UNTIL" | "ARRIVED_BEFORE" | "REFERENCE" | "DATE" | "LINK" | "UPLOAD_LINK" | "CODE" | "FORM_LINK" | "WHICH";
         FileDownload: {
             address: string;
             firstDownloadedAt: components["schemas"]["Instant"];
@@ -3066,7 +3079,7 @@ export interface components {
             isOffered: boolean;
         };
         /** @enum {string} */
-        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED" | "FINISHING";
+        LinkState: "WORKS" | "ON_HOLD" | "ENDED" | "STOPPED" | "LOCKED" | "EXPIRED" | "FINISHING" | "ADDING";
         LinkToExtend: {
             pressedBy: string;
             /** Format: int32 */
@@ -3156,6 +3169,7 @@ export interface components {
             newest?: components["schemas"]["UUID"];
             address: string;
             message: string;
+            endsAdditions?: components["schemas"]["Instant"];
         };
         NamedPractice: {
             id: components["schemas"]["UUID"];
@@ -3419,6 +3433,7 @@ export interface components {
             sent?: components["schemas"]["SentRequest"];
             checked?: components["schemas"]["CheckedFiles"];
             received?: components["schemas"]["ReceivedFiles"];
+            adding?: components["schemas"]["AddingFiles"];
             rounds: components["schemas"]["ReceivedRound"][];
             confirmed?: components["schemas"]["ConfirmedFiles"];
             ended: components["schemas"]["EndedRound"][];
@@ -4072,6 +4087,9 @@ export interface components {
             locked: boolean;
             onHold: boolean;
             needsAction: boolean;
+            /** Format: int32 */
+            newestRound?: number;
+            addedAt?: components["schemas"]["Instant"];
         };
         RequestOpening: {
             id: components["schemas"]["UUID"];
@@ -4195,6 +4213,7 @@ export interface components {
             files: string[];
             blocked: string[];
             confirmed: boolean;
+            endsAdditions?: components["schemas"]["Instant"];
         };
         /** @enum {string} */
         Role: "SUPER_ADMIN" | "PRACTICE_ADMIN" | "STAFF";
@@ -4270,7 +4289,7 @@ export interface components {
         /** @enum {string} */
         SessionState: "SIGNED_IN" | "NEW_APP" | "SAVE_CODES";
         /** @enum {string} */
-        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "PAPER_SIZE" | "PAPER_SCANS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING" | "NOT_OPENED_CALL" | "LATEST_CALL_AGAIN" | "PROBLEM_MESSAGES_PER_DAY";
+        Setting: "WRONG_SIGN_IN_TRIES" | "SIGN_IN_LOCK" | "WRONG_SIGN_IN_TRIES_PER_ADDRESS" | "SESSION_LENGTH" | "SET_UP_LINK" | "INVITATION" | "RESET_LINK" | "RESET_CALL" | "HELP_IDLE" | "SUSPENSION_REMINDER" | "RESET_LINKS_PER_PERSON" | "RESET_LINKS_PER_PRACTICE" | "INVITATION_EMAILS_PER_DAY" | "PASSWORD_CHANGES_PER_DAY" | "SHARED_ENTRIES_PER_DAY" | "SHARED_ENTRY_CALLS_PER_DAY" | "RECIPIENTS_PER_FORM" | "NEW_REQUESTS_PER_DAY" | "REQUEST_OPENINGS_PER_DAY" | "EMAILED_CODE" | "EMAILED_CODES_PER_HOUR" | "WRONG_EMAILED_CODE_TRIES" | "WRONG_LINK_CODES_BY_NETWORK" | "LINK_CODE_BLOCK" | "WRONG_LINK_CODES_UNTIL_LOCK" | "LINK_IDLE" | "LINK_WARNING" | "REMEMBERED_BROWSER" | "SIGNING_CODE" | "SIGNING_CODES_PER_DAY" | "WRONG_SIGNING_ANSWERS" | "TABLET_IDLE" | "PHONE_IDLE" | "SIGNING_LONGEST" | "UNFINISHED_FILES" | "SIGNING_WARNING" | "SESSION_WARNING" | "REMEMBERED_COMPUTER" | "REMEMBERED_COMPUTER_OF_SUPER_ADMIN" | "RECOVERY_CODES" | "REQUEST_TO_SIGN" | "REQUEST_TO_SEND" | "TIME_TO_UNDO" | "SENDINGS_PER_DAY" | "SENT_PER_DAY" | "UPLOAD_LINK" | "REQUEST_WARNING" | "UNSIGNED_REQUEST_KEPT" | "PASSKEY_CHALLENGE" | "WHO_MAY_CONFIRM" | "NO_USB_STICKS" | "OPEN_LIST_REFRESH" | "NOTES_PER_DAY" | "CHANGE_REMINDER" | "CHANGE_TIME_OUT" | "UPLOAD_SIZE" | "UPLOAD_FILES" | "UPLOAD_SIZE_PER_DAY" | "UPLOADS_PER_DAY" | "PAPER_SIZE" | "PAPER_SCANS_PER_DAY" | "UNSENT_UPLOAD" | "ACCEPT_PDF" | "ACCEPT_PNG" | "ACCEPT_JPG" | "ACCEPT_TIFF" | "ACCEPT_XML" | "ACCEPT_ZIP" | "REMINDER_INTERVAL" | "REMINDERS" | "REMINDER_HOUR" | "REMINDERS_PER_MORNING" | "SCAN_LATE" | "SCAN_TRIES" | "UNPACKED_SIZE" | "UNPACKED_FILES" | "UNPACKED_LEVELS" | "CHECK_TIME" | "CHECK_DELAY_TOLD" | "LONGEST_CHECK" | "QUESTION_EMAIL" | "QUESTION_UNANSWERED" | "LATEST_CHOSEN_REMINDER" | "LINK_AFTER_PAUSE" | "LONGEST_LINK" | "DATE_CHANGES_PER_DAY" | "EMAILED_FORM" | "FORM_EMAILS_PER_DAY" | "FORM_EMAILS_PER_PRACTICE" | "SEARCHED_PAGES" | "SEARCHED_LETTERS" | "UPLOAD_LINK_EXTENSION" | "UPLOAD_LINK_WARNING" | "PAGE_SEARCHES_PER_BROWSER" | "PAGE_SEARCHES_PER_NETWORK" | "PAGE_SEARCHES_PER_WIDE_NETWORK" | "DOWNLOADS_PER_DAY" | "PAGE_CODE" | "PAGE_CODES_PER_BROWSER" | "PAGE_CODES_PER_NETWORK" | "PAGE_CODES_PER_WIDE_NETWORK" | "PAGE_CODES_PER_PAGE" | "PAGE_CODES_OF_ALL" | "PAGE_CODES_PER_ADDRESS" | "PAGE_CODES_PER_ADDRESS_PER_DAY" | "WRONG_PAGE_CODES" | "WRONG_PAGE_CODES_BY_NETWORK" | "WRONG_PAGE_CODES_BY_WIDE_NETWORK" | "PAGE_CODE_BLOCK" | "UNCONFIRMED_RECORD" | "UNCONFIRMED_WARNING" | "UNCONFIRMED_LAST_WARNING" | "INCOMPLETE_LINK" | "NOT_OPENED_CALL" | "LATEST_CALL_AGAIN" | "PROBLEM_MESSAGES_PER_DAY";
         SettingChange: {
             id: components["schemas"]["UUID"];
             at: components["schemas"]["Instant"];
@@ -12238,7 +12257,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted */
+            /** @description files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, additions-running when missing files are being checked and the page didn't say that they would be deleted, or request-changed when there is nothing to confirm any more. Nothing was deleted */
             409: {
                 headers: {
                     [name: string]: unknown;

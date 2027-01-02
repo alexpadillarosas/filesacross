@@ -49,6 +49,39 @@
           }
         }
       },
+      "AddingFiles" : {
+        "required" : [ "files", "missing", "lost" ],
+        "type" : "object",
+        "properties" : {
+          "until" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "untilAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "stopped" : {
+            "$ref" : "#/components/schemas/AddingStopped"
+          },
+          "sentAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "files" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "missing" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "lost" : {
+            "type" : "boolean"
+          }
+        }
+      },
+      "AddingStopped" : {
+        "type" : "string",
+        "enum" : [ "LOCKED", "ON_HOLD" ]
+      },
       "AddressLimitProblem" : {
         "required" : [ "type", "status", "code", "nextAt" ],
         "type" : "object",
@@ -1253,7 +1286,7 @@
       },
       "Field" : {
         "type" : "string",
-        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "CONFIRMED_AT", "BLOCKED_FILES", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK", "WHICH" ]
+        "enum" : [ "ROLE", "PRACTICE_NAME", "PHONE", "BUSINESS_NAME", "URGENT", "USB", "SO_FAR", "RESET_BY", "HELP", "DAYS", "HOURS", "MINUTES", "FILE", "LATE_FILES", "SENT_AT", "NUMBER_OF_FILES", "CONFIRMED_AT", "BLOCKED_FILES", "UNTIL", "ARRIVED_BEFORE", "REFERENCE", "DATE", "LINK", "UPLOAD_LINK", "CODE", "FORM_LINK", "WHICH" ]
       },
       "FileDownload" : {
         "required" : [ "address", "firstDownloadedAt" ],
@@ -1650,7 +1683,7 @@
       },
       "LinkState" : {
         "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED", "FINISHING" ]
+        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED", "FINISHING", "ADDING" ]
       },
       "LinkToExtend" : {
         "required" : [ "pressedBy", "moves", "until" ],
@@ -1898,6 +1931,9 @@
           },
           "message" : {
             "type" : "string"
+          },
+          "endsAdditions" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -2696,6 +2732,9 @@
           },
           "received" : {
             "$ref" : "#/components/schemas/ReceivedFiles"
+          },
+          "adding" : {
+            "$ref" : "#/components/schemas/AddingFiles"
           },
           "rounds" : {
             "type" : "array",
@@ -4652,6 +4691,13 @@
           },
           "needsAction" : {
             "type" : "boolean"
+          },
+          "newestRound" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "addedAt" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -5027,6 +5073,9 @@
           },
           "confirmed" : {
             "type" : "boolean"
+          },
+          "endsAdditions" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -5232,7 +5281,7 @@
       },
       "Setting" : {
         "type" : "string",
-        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "PAPER_SIZE", "PAPER_SCANS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY", "PAGE_CODE", "PAGE_CODES_PER_BROWSER", "PAGE_CODES_PER_NETWORK", "PAGE_CODES_PER_WIDE_NETWORK", "PAGE_CODES_PER_PAGE", "PAGE_CODES_OF_ALL", "PAGE_CODES_PER_ADDRESS", "PAGE_CODES_PER_ADDRESS_PER_DAY", "WRONG_PAGE_CODES", "WRONG_PAGE_CODES_BY_NETWORK", "WRONG_PAGE_CODES_BY_WIDE_NETWORK", "PAGE_CODE_BLOCK", "UNCONFIRMED_RECORD", "UNCONFIRMED_WARNING", "UNCONFIRMED_LAST_WARNING", "NOT_OPENED_CALL", "LATEST_CALL_AGAIN", "PROBLEM_MESSAGES_PER_DAY" ]
+        "enum" : [ "WRONG_SIGN_IN_TRIES", "SIGN_IN_LOCK", "WRONG_SIGN_IN_TRIES_PER_ADDRESS", "SESSION_LENGTH", "SET_UP_LINK", "INVITATION", "RESET_LINK", "RESET_CALL", "HELP_IDLE", "SUSPENSION_REMINDER", "RESET_LINKS_PER_PERSON", "RESET_LINKS_PER_PRACTICE", "INVITATION_EMAILS_PER_DAY", "PASSWORD_CHANGES_PER_DAY", "SHARED_ENTRIES_PER_DAY", "SHARED_ENTRY_CALLS_PER_DAY", "RECIPIENTS_PER_FORM", "NEW_REQUESTS_PER_DAY", "REQUEST_OPENINGS_PER_DAY", "EMAILED_CODE", "EMAILED_CODES_PER_HOUR", "WRONG_EMAILED_CODE_TRIES", "WRONG_LINK_CODES_BY_NETWORK", "LINK_CODE_BLOCK", "WRONG_LINK_CODES_UNTIL_LOCK", "LINK_IDLE", "LINK_WARNING", "REMEMBERED_BROWSER", "SIGNING_CODE", "SIGNING_CODES_PER_DAY", "WRONG_SIGNING_ANSWERS", "TABLET_IDLE", "PHONE_IDLE", "SIGNING_LONGEST", "UNFINISHED_FILES", "SIGNING_WARNING", "SESSION_WARNING", "REMEMBERED_COMPUTER", "REMEMBERED_COMPUTER_OF_SUPER_ADMIN", "RECOVERY_CODES", "REQUEST_TO_SIGN", "REQUEST_TO_SEND", "TIME_TO_UNDO", "SENDINGS_PER_DAY", "SENT_PER_DAY", "UPLOAD_LINK", "REQUEST_WARNING", "UNSIGNED_REQUEST_KEPT", "PASSKEY_CHALLENGE", "WHO_MAY_CONFIRM", "NO_USB_STICKS", "OPEN_LIST_REFRESH", "NOTES_PER_DAY", "CHANGE_REMINDER", "CHANGE_TIME_OUT", "UPLOAD_SIZE", "UPLOAD_FILES", "UPLOAD_SIZE_PER_DAY", "UPLOADS_PER_DAY", "PAPER_SIZE", "PAPER_SCANS_PER_DAY", "UNSENT_UPLOAD", "ACCEPT_PDF", "ACCEPT_PNG", "ACCEPT_JPG", "ACCEPT_TIFF", "ACCEPT_XML", "ACCEPT_ZIP", "REMINDER_INTERVAL", "REMINDERS", "REMINDER_HOUR", "REMINDERS_PER_MORNING", "SCAN_LATE", "SCAN_TRIES", "UNPACKED_SIZE", "UNPACKED_FILES", "UNPACKED_LEVELS", "CHECK_TIME", "CHECK_DELAY_TOLD", "LONGEST_CHECK", "QUESTION_EMAIL", "QUESTION_UNANSWERED", "LATEST_CHOSEN_REMINDER", "LINK_AFTER_PAUSE", "LONGEST_LINK", "DATE_CHANGES_PER_DAY", "EMAILED_FORM", "FORM_EMAILS_PER_DAY", "FORM_EMAILS_PER_PRACTICE", "SEARCHED_PAGES", "SEARCHED_LETTERS", "UPLOAD_LINK_EXTENSION", "UPLOAD_LINK_WARNING", "PAGE_SEARCHES_PER_BROWSER", "PAGE_SEARCHES_PER_NETWORK", "PAGE_SEARCHES_PER_WIDE_NETWORK", "DOWNLOADS_PER_DAY", "PAGE_CODE", "PAGE_CODES_PER_BROWSER", "PAGE_CODES_PER_NETWORK", "PAGE_CODES_PER_WIDE_NETWORK", "PAGE_CODES_PER_PAGE", "PAGE_CODES_OF_ALL", "PAGE_CODES_PER_ADDRESS", "PAGE_CODES_PER_ADDRESS_PER_DAY", "WRONG_PAGE_CODES", "WRONG_PAGE_CODES_BY_NETWORK", "WRONG_PAGE_CODES_BY_WIDE_NETWORK", "PAGE_CODE_BLOCK", "UNCONFIRMED_RECORD", "UNCONFIRMED_WARNING", "UNCONFIRMED_LAST_WARNING", "INCOMPLETE_LINK", "NOT_OPENED_CALL", "LATEST_CALL_AGAIN", "PROBLEM_MESSAGES_PER_DAY" ]
       },
       "SettingChange" : {
         "required" : [ "id", "at", "support", "oldValue", "newValue", "openWork" ],
@@ -15687,7 +15736,7 @@
             }
           },
           "409" : {
-            "description" : "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted",
+            "description" : "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, additions-running when missing files are being checked and the page didn't say that they would be deleted, or request-changed when there is nothing to confirm any more. Nothing was deleted",
             "content" : {
               "application/problem+json" : {
                 "schema" : {

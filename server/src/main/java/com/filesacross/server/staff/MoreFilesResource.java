@@ -18,6 +18,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 import java.util.UUID;
 import org.eclipse.microprofile.openapi.annotations.extensions.Extension;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
@@ -50,10 +51,18 @@ public class MoreFilesResource {
    * @param newest the newest of the times that files came, by its ID. Left out when none ever did
    * @param address the confirmed one of the Old Practice. It is sent there and nowhere else
    * @param message what is missing. The Old Practice sees it only after a code, and no email has it
+   * @param endsAdditions when those missing files were sent of which the page said that they are
+   *     being checked and are deleted with this. Left out when it didn't
    */
   @Schema(requiredProperties = {"pressedBy", "press", "status", "address", "message"})
   public record MoreFilesRequest(
-      String pressedBy, UUID press, Status status, UUID newest, String address, String message) {
+      String pressedBy,
+      UUID press,
+      Status status,
+      UUID newest,
+      String address,
+      String message,
+      Instant endsAdditions) {
 
     /** Never the message, because this can get into a log. */
     @Override
@@ -142,7 +151,8 @@ public class MoreFilesResource {
         new MoreFiles.Shown(
             ProblemException.unlessPresent(asked.status()),
             asked.newest(),
-            ProblemException.unlessPresent(asked.address()));
+            ProblemException.unlessPresent(asked.address()),
+            asked.endsAdditions());
     return answer(
         moreFiles.ask(
             caller.scope(),
@@ -160,6 +170,8 @@ public class MoreFilesResource {
       case MoreFilesResult.ChangedMeanwhile() ->
           throw new ProblemException(ProblemCode.REQUEST_CHANGED);
       case MoreFilesResult.FilesChanged() -> throw new ProblemException(ProblemCode.FILES_CHANGED);
+      case MoreFilesResult.AdditionsRunning() ->
+          throw new ProblemException(ProblemCode.ADDITIONS_RUNNING);
       case MoreFilesResult.MessageMissing() ->
           throw new ProblemException(ProblemCode.MESSAGE_MISSING);
       case MoreFilesResult.MessageTooLong() ->

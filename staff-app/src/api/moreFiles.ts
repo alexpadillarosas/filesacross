@@ -8,7 +8,10 @@ type Schemas = components['schemas'];
 export const LONGEST_MESSAGE = 1000;
 
 /** What the page showed when somebody asked, because the server compares it. */
-export type ShownForMoreFiles = Pick<Schemas['MoreFilesRequest'], 'status' | 'newest' | 'address'>;
+export type ShownForMoreFiles = Pick<
+  Schemas['MoreFilesRequest'],
+  'status' | 'newest' | 'address' | 'endsAdditions'
+>;
 
 /** What was asked for, the newest first. A server that is older than this page doesn't say it. */
 export const askedFilesOf = ({ askedFiles }: Partial<Pick<OpenedRequest, 'askedFiles'>>) =>
@@ -21,6 +24,7 @@ const WRONG = ['message-missing', 'message-too-long'] as const;
 const REFUSALS = [
   'request-changed',
   'files-changed',
+  'additions-running',
   'request-not-ready',
   'address-changed',
   'temporarily-unavailable',

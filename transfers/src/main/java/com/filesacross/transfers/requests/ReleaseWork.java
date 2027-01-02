@@ -440,7 +440,7 @@ public class ReleaseWork {
         DeliveryRows.of(connection, request).stream()
             .findFirst()
             .filter(row -> row.id().equals(delivery) && !row.isDraft());
-    if (newest.isEmpty() || RequestRows.statusOf(connection, request) != Status.BEING_CHECKED) {
+    if (newest.isEmpty() || FilesStage.of(connection, request) != FilesStage.CHECKING) {
       return new Asked(May.NO, request, null, List.of());
     }
     // From here on, whatever a check says comes after this.
@@ -589,7 +589,10 @@ public class ReleaseWork {
     if (asked.may() != May.YES || !asked.files().equals(run.files)) {
       return null;
     }
-    var receipt = write(connection, asked, leftOut(connection, delivery));
+    var leftOut = leftOut(connection, delivery);
+    var now = clock.instant();
+    var addUntil = addUntil(connection, asked.request(), leftOut, now, deletedOn(connection, now));
+    var receipt = write(connection, asked, leftOut, addUntil, now);
     return new Prepared(
         receipt,
         receipts
@@ -598,10 +601,31 @@ public class ReleaseWork {
                 () -> new TemporarilyUnavailableException("Too many receipts were begun")));
   }
 
-  private static Receipts.Written write(
-      Connection connection, Asked asked, List<RefusedWhy> leftOut) throws SQLException {
+  private Receipts.Written write(
+      Connection connection, Asked asked, List<RefusedWhy> leftOut, Instant addUntil, Instant now)
+      throws SQLException {
+    // While the link is locked, nobody can add anything, and Staff must unlock it first.
+    var isUsable = addUntil != null && !lifecycle.isLocked(connection, asked.request());
     return Receipts.write(
-        connection, asked.request(), asked.sent().sent(), asked.files().size(), leftOut.isEmpty());
+        connection,
+        asked.request(),
+        asked.sent().sent(),
+        asked.files().size(),
+        leftOut.isEmpty(),
+        isUsable ? LastTime.of(addUntil, TimeZones.zone(connection), now) : null);
+  }
+
+  /** By the calendar of the practice, and fixed from now on, whatever somebody chooses later. */
+  private static Instant deletedOn(Connection connection, Instant now) throws SQLException {
+    return TimeZones.after(
+        connection, now, SettingValues.period(connection, Setting.UNCONFIRMED_RECORD));
+  }
+
+  /** Until when the sender can add what was left out. Null when nothing was, or nobody can. */
+  private Instant addUntil(
+      Connection connection, UUID request, List<RefusedWhy> leftOut, Instant now, Instant deletedOn)
+      throws SQLException {
+    return leftOut.isEmpty() ? null : lifecycle.canAddUntil(connection, request, now, deletedOn);
   }
 
   /** Why each file is missing that the sender left out. D-24, open: see makesIncomplete. */
@@ -625,22 +649,21 @@ public class ReleaseWork {
       return Outcome.NO;
     }
     var leftOut = leftOut(connection, delivery);
-    if (!write(connection, asked, leftOut).equals(prepared.receipt())) {
-      return Outcome.OTHER_WORDS;
-    }
     var request = asked.request();
     var now = clock.instant();
+    var end = deletedOn(connection, now);
+    var addUntil = addUntil(connection, request, leftOut, now, end);
+    // Also when the day changed until which something can be added.
+    if (!write(connection, asked, leftOut, addUntil, now).equals(prepared.receipt())) {
+      return Outcome.OTHER_WORDS;
+    }
     // What was refused and left out since the last look of the other job.
     DeliveryWork.noteRefused(connection, history, request, delivery);
     if (!ReleaseRows.release(connection, delivery, run.id, leftOut, now)) {
       return Outcome.NOT_OURS;
     }
-    // By the calendar of the practice, and fixed from now on, whatever somebody chooses later.
-    var end =
-        TimeZones.after(
-            connection, now, SettingValues.period(connection, Setting.UNCONFIRMED_RECORD));
     ReleasedFiles.release(connection, asked.files(), now, end);
-    lifecycle.change(connection, Actor.JOB, request, Status.RECEIVED, null);
+    lifecycle.receive(connection, request, now, addUntil);
     history.record(
         connection,
         HistoryEvent.FILES_RECEIVED,
@@ -653,8 +676,6 @@ public class ReleaseWork {
       throw new TemporarilyUnavailableException("A receipt was stored too long ago");
     }
     arrivals.tell(connection, delivery);
-    // Nobody can open the page any more that asked about them. What counts is written down above.
-    RefusedFiles.forget(connection, delivery);
     return Outcome.RELEASED;
   }
 

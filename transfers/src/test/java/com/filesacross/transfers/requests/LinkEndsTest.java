@@ -54,7 +54,19 @@ class LinkEndsTest {
     var end = ends.end();
     var link =
         new UploadLinks.Link(
-            null, null, false, false, end, ends.stops(), ends.madeAt(), null, null, 0, null, 0);
+            null,
+            null,
+            false,
+            false,
+            end,
+            ends.stops(),
+            ends.madeAt(),
+            null,
+            null,
+            0,
+            null,
+            0,
+            false);
     for (var next : List.of(end, end.minusMillis(1))) {
       assertThatThrownBy(() -> lifecycle.extendLink(null, null, link, ends, next, SYDNEY))
           .isInstanceOf(IllegalArgumentException.class)

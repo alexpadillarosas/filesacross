@@ -193,7 +193,7 @@ public class AccessFilter {
   private void checkLinkVisitor(ContainerRequestContext request, Action action) {
     var link = idIn(request.getUriInfo().getPathParameters().getFirst(LINK));
     var token = new LinkCookies(request.getCookies()).visit(link);
-    var visit = links.find(link, token);
+    var visit = links.find(link, token, action);
     var caller = visit.<Caller>map(RequestLinks.OpenVisit::caller).orElseGet(Caller.Visitor::new);
     var decision = gate.decide(caller, action);
     if (decision != Decision.ALLOWED) {

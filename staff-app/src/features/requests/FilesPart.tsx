@@ -3,6 +3,7 @@ import type { OpenedRequest } from '../../api/requests';
 import { isolated } from '../../shared/isolated';
 import { groupPhone } from '../../shared/phone';
 import { useMomentText } from '../../shared/useMomentText';
+import { AddingNews, AddingOver } from './Adding';
 import { Incomplete } from './Incomplete';
 import { useEndedText } from './useEndedText';
 import { useRefusedText } from './useRefusedText';
@@ -31,7 +32,9 @@ export function FilesPart(props: {
   const endedText = useEndedText();
   const received = isRecordShown ? undefined : request.received;
   const { checked, notAccepted, deleted, refusedToo, perhapsWrong, oldPractice } = request;
-  const { confirmed, status, since } = request;
+  const { confirmed, status, since, adding } = request;
+  /** A question about what was added is for the Old Practice, and stands here in any case. */
+  const isChecked = Boolean(checked && (!adding || checked.questions > 0));
   const isNotCollected = status === 'NOT_COLLECTED';
   const [last] = request.ended;
   // The page shows them where the files are, as long as there are any.
@@ -39,7 +42,7 @@ export function FilesPart(props: {
   // A later server can know another way, and then there is nothing to say.
   const takenBack = TAKEN_BACK.find((one) => one === request.takenBack);
   if (
-    !checked &&
+    !isChecked &&
     !received &&
     !notAccepted &&
     !deleted &&
@@ -51,14 +54,18 @@ export function FilesPart(props: {
   ) {
     return null;
   }
+  /** They were added to what the practice has, so this isn't about all files. */
+  const isAdded = status === 'RECEIVED';
+  const practice = isolated(oldPractice.name);
   const toldText = (told: Told) =>
     t(`files.told.${told}`, { phone: groupPhone(oldPractice.phone) });
   return (
     <section className="grid justify-items-start gap-3">
       <h2 className="text-lg font-bold">{t('files.title')}</h2>
-      {checked && (
+      {checked && isChecked && (
         <>
-          <p>{t('files.checked', { moment: momentText(checked.sentAt) })}</p>
+          {/* What is added to files that the practice has is named with them. */}
+          {!adding && <p>{t('files.checked', { moment: momentText(checked.sentAt) })}</p>}
           {checked.questions > 0 && (
             <p>
               {t('files.question', { count: checked.questions })}{' '}
@@ -71,6 +78,7 @@ export function FilesPart(props: {
         <p>{t('files.received', { count: received.files, moment: momentText(received.at) })}</p>
       )}
       {received && <Incomplete leftOut={received.leftOut} />}
+      {!isRecordShown && <AddingNews request={request} />}
       {confirmed && (
         <p>
           {t(confirmed.by === undefined ? 'files.confirmed' : 'files.confirmedBy', {
@@ -102,7 +110,9 @@ export function FilesPart(props: {
       ))}
       {takenBack && (
         <p>
-          {t(`files.takenBack.${takenBack}`)}
+          {isAdded
+            ? t(`adding.takenBack.${takenBack}`, { practice })
+            : t(`files.takenBack.${takenBack}`)}
           {refusedToo.length > 0 &&
             ` ${t('files.refusedToo', { reasons: refusedText(refusedToo) })}`}
         </p>
@@ -119,19 +129,24 @@ export function FilesPart(props: {
       )}
       {notAccepted && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t('files.notAccepted', {
+          {t(isAdded ? 'adding.notAccepted' : 'files.notAccepted', {
             count: notAccepted.reasons.reduce((sum, { count }) => sum + count, 0),
             reasons: refusedText(notAccepted.reasons),
+            practice,
           })}{' '}
           {toldText(notAccepted.told)}
         </p>
       )}
       {deleted && (
         <p className="rounded-xl bg-needbg px-4 py-3 text-need">
-          {t(`files.deleted.${deleted.why === 'NO_ANSWER' ? 'NO_ANSWER' : 'NOT_CHECKED'}`)}{' '}
+          {t(
+            `${isAdded ? 'adding' : 'files'}.deleted.${deleted.why === 'NO_ANSWER' ? 'NO_ANSWER' : 'NOT_CHECKED'}`,
+            { practice },
+          )}{' '}
           {toldText(deleted.told)}
         </p>
       )}
+      {isAdded && (takenBack ?? notAccepted ?? deleted) && <AddingOver request={request} />}
     </section>
   );
 }

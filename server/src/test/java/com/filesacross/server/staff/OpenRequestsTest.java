@@ -323,7 +323,9 @@ class OpenRequestsTest {
             "aboutToLeave",
             "locked",
             "onHold",
-            "needsAction");
+            "needsAction",
+            "newestRound",
+            "addedAt");
     assertThat(fieldsOf(RequestResource.OpenPlaceAnswer.class))
         .containsExactlyInAnyOrder("id", "name", "suburb", "state", "typedIn");
     assertThat(withoutIds(answer.asString())).doesNotContain("1970", "patient.example", ADDRESS);

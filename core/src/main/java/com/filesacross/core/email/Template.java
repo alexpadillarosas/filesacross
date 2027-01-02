@@ -99,7 +99,7 @@ public enum Template {
   FILES_DELETED(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.ARRIVED_BEFORE)),
   /**
    * To the same, when they were deleted after the time of its link, for whichever reason. Nobody
    * can send them again, so only the phone number helps.
@@ -107,7 +107,7 @@ public enum Template {
   FILES_GONE(
       Audience.OUTSIDER,
       Action.EMAIL_ABOUT_UPLOADS,
-      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE)),
+      EnumSet.of(Field.PRACTICE_NAME, Field.PHONE, Field.REFERENCE, Field.ARRIVED_BEFORE)),
   /** To the same, when the checks take long. */
   CHECK_DELAYED(
       Audience.OUTSIDER,
@@ -118,8 +118,12 @@ public enum Template {
    * everything that counts, and has no link. It names neither a file nor whoever sent them.
    */
   SENDING_RECEIPT(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
-  /** The same when its sender left files out. Two, because the words have no conditions. */
-  SENDING_RECEIPT_INCOMPLETE(Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, receiptFields()),
+  /**
+   * The same when its sender left files out. Two, because the words have no conditions. It says
+   * until when a missing one can be added, and still has no link: its words are stored as evidence.
+   */
+  SENDING_RECEIPT_INCOMPLETE(
+      Audience.OUTSIDER, Action.EMAIL_SENDING_RECEIPT, incompleteReceiptFields()),
   /** The same as CHECK_DELAYED for the practice that waits for the files. */
   CHECK_DELAYED_FOR_PRACTICE(
       Audience.REPLY_INBOX, Action.EMAIL_ABOUT_UPLOADS, EnumSet.of(Field.REFERENCE)),
@@ -259,6 +263,12 @@ public enum Template {
         Field.REFERENCE,
         Field.SENT_AT,
         Field.NUMBER_OF_FILES);
+  }
+
+  private static Set<Field> incompleteReceiptFields() {
+    var fields = EnumSet.copyOf(receiptFields());
+    fields.add(Field.UNTIL);
+    return fields;
   }
 
   private static Set<Field> personFields() {

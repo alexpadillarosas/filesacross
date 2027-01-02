@@ -16,6 +16,7 @@ import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -57,10 +58,17 @@ public class RightPatientResource {
    * @param blocked those of them that it showed as blocked
    * @param confirmed always true: that somebody opened and checked every file, and that all of them
    *     are deleted for good
+   * @param endsAdditions when those missing files were sent of which the page said that they are
+   *     being checked and are deleted, too. Left out when it didn't
    */
   @Schema(requiredProperties = {"pressedBy", "newest", "files", "blocked", "confirmed"})
   public record RightPatientRequest(
-      String pressedBy, UUID newest, List<UUID> files, List<UUID> blocked, Boolean confirmed) {}
+      String pressedBy,
+      UUID newest,
+      List<UUID> files,
+      List<UUID> blocked,
+      Boolean confirmed,
+      Instant endsAdditions) {}
 
   /**
    * Why nothing was confirmed and nothing is deleted.
@@ -113,7 +121,7 @@ public class RightPatientResource {
   @APIResponse(
       responseCode = "409",
       description =
-          "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, or request-changed when there is nothing to confirm any more. Nothing was deleted",
+          "files-not-downloaded with the files that nobody downloaded yet, files-changed when the practice has others than the page showed or another one is blocked, additions-running when missing files are being checked and the page didn't say that they would be deleted, or request-changed when there is nothing to confirm any more. Nothing was deleted",
       content =
           @Content(
               mediaType = Problem.MEDIA_TYPE,
@@ -147,13 +155,17 @@ public class RightPatientResource {
         || blocked.stream().anyMatch(Objects::isNull)) {
       throw new ProblemException(ProblemCode.BAD_REQUEST);
     }
-    var shown = new RightPatient.Shown(newest, new HashSet<>(files), new HashSet<>(blocked));
+    var shown =
+        new RightPatient.Shown(
+            newest, new HashSet<>(files), new HashSet<>(blocked), asked.endsAdditions());
     return switch (rightPatient.confirm(caller.scope(), caller.signedIn(), request, shown)) {
       case RightPatientResult.Done() -> Response.noContent().build();
       case RightPatientResult.NotFound() -> throw new ProblemException(ProblemCode.NOT_FOUND);
       case RightPatientResult.NotDownloaded(var missing) -> notDownloaded(missing);
       case RightPatientResult.FilesChanged() ->
           throw new ProblemException(ProblemCode.FILES_CHANGED);
+      case RightPatientResult.AdditionsRunning() ->
+          throw new ProblemException(ProblemCode.ADDITIONS_RUNNING);
       case RightPatientResult.RequestChanged() ->
           throw new ProblemException(ProblemCode.REQUEST_CHANGED);
     };

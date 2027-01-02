@@ -277,11 +277,12 @@ class ReleaseWorkTest {
         .last()
         .asString()
         .contains("RECEIVED");
+    // With everything there, the link ends. Otherwise it is there for what is missing.
     assertThat(
             one(
-                "SELECT ended_at IS NOT NULL FROM core.access_grant WHERE id = '%s'"
+                "SELECT concat_ws(' ', ended_at IS NOT NULL, adding_from IS NOT NULL) FROM core.access_grant WHERE id = '%s'"
                     .formatted(of.link())))
-        .isEqualTo("t");
+        .isEqualTo(leftOut.isEmpty() ? "t f" : "f t");
   }
 
   /** No file, no status, no receipt and no email. A file that was only begun isn't a receipt. */
@@ -1560,8 +1561,8 @@ class ReleaseWorkTest {
         .contains("Files: 1\n\nAt least one file was left out. ", " knows this.")
         .doesNotContain(why.name());
     assertThat(receiptText()).contains("At least one file was left out. ");
-    // The names of what was refused are gone with it.
-    assertThat(count("core.refused_file")).isEqualTo("0");
+    // Their names stay as long as the link, which is now only for them (Story 4.13).
+    assertThat(count("core.refused_file")).isEqualTo("2");
   }
 
   @Test

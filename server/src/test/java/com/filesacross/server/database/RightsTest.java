@@ -500,7 +500,7 @@ class RightsTest {
     assertThat(helper.asAdministrator(CHANGED_COLUMNS))
         .containsExactly(
             "core.access_code ended_at expires_at tries",
-            "core.access_grant codes_sent confirmed_at end_reason ended_at expires_at locked_at"
+            "core.access_grant adding_from adding_until codes_sent confirmed_at end_reason ended_at expires_at locked_at"
                 + " opened_at times_extended tries unlocked_at wrong_answers",
             "core.email body closed_link due_at message_id recipient refused_tries reply_to report"
                 + " sender_name state subject tries try_failed",
@@ -834,6 +834,110 @@ class RightsTest {
             helper.asAdministrator(
                 "SELECT times_extended FROM core.access_grant WHERE token_hash = sha256('invented')"))
         .containsExactly("0");
+  }
+
+  /** Story 4.13: for some days, and only once. */
+  @Test
+  void theTimeToAddMissingFilesIsSetOnce() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    var from = "adding_from = made_at + interval '1 day', adding_until = made_at + interval ";
+    for (var refused :
+        List.of(
+            "adding_from = made_at",
+            "adding_until = made_at + interval '1 day'",
+            "adding_from = made_at - interval '1 second', adding_until = made_at + interval '1 day'",
+            from + "'1 day'",
+            from + "'17 days 1 second'")) {
+      assertAddingRefused(practice, refused, "access_grant_adding_check");
+    }
+    runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(from + "'17 days'"));
+    // Neither longer nor shorter, and nobody takes it away, so that it can't be set again.
+    for (var refused :
+        List.of(
+            from + "'17 days 1 second'",
+            from + "'2 days'",
+            "adding_from = NULL, adding_until = NULL")) {
+      assertAddingRefused(practice, refused, "access_grant_adding_once");
+    }
+    // What changes nothing isn't a change.
+    runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(from + "'17 days'"));
+  }
+
+  @Test
+  void nothingIsAddedWithALinkThatEnded() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    var adding = "adding_from = made_at, adding_until = made_at + interval '7 days'";
+    assertAddingRefused(
+        practice,
+        adding + ", ended_at = made_at, end_reason = 'NOT_POSSIBLE'",
+        "access_grant_adding_once");
+    runIn(
+        PracticeScope.of(practice.id()),
+        MOVE_END.formatted("ended_at = made_at, end_reason = 'NOT_POSSIBLE'"));
+    assertAddingRefused(practice, adding, "access_grant_adding_once");
+  }
+
+  @Test
+  void onlyAnUploadLinkIsForMissingFiles() {
+    var scope = PracticeScope.of(practices.add().one().id());
+    assertThatThrownBy(() ->
+            runIn(
+                scope,
+                "UPDATE core.access_grant SET adding_from = made_at,"
+                    + " adding_until = made_at + interval '1 day' WHERE purpose <> 'UPLOAD'"))
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .isEqualTo("access_grant_adding_check"));
+  }
+
+  /** The Super Admin who helps a practice opens no time to add anything there. */
+  @Test
+  void whoeverHelpsAPracticeOpensNoTimeToAdd() {
+    var practice = practices.add().one();
+    addUploadLink(practice);
+    runIn(
+        PracticeScope.helping(practice.id()),
+        MOVE_END.formatted("adding_from = made_at, adding_until = made_at + interval '7 days'"));
+    assertThat(
+            helper.asAdministrator(
+                "SELECT count(adding_from) FROM core.access_grant"
+                    + " WHERE token_hash = sha256('invented')"))
+        .containsExactly("0");
+  }
+
+  /** It isn't for whoever asks: three searches use it, which run with the rights of its owner. */
+  @Test
+  void theApplicationDoesNotAskWhichLinksAreForMissingFiles() {
+    assertThatThrownBy(() ->
+            runIn(
+                PracticeScope.PLATFORM,
+                "UPDATE core.access_grant SET token_hash = token_hash"
+                    + " WHERE transfers.is_for_missing_files(subject_id)"))
+        .cause()
+        .hasMessageContaining("permission denied");
+    assertThat(
+            helper.asAdministrator(
+                "SELECT r.rolname FROM pg_roles r WHERE NOT r.rolsuper AND r.rolname LIKE 'filesacross%'"
+                    + " AND has_function_privilege(r.oid,"
+                    + " 'transfers.is_for_missing_files(uuid)', 'EXECUTE')"))
+        .containsExactly("filesacross_lookup");
+  }
+
+  private void assertAddingRefused(Practice practice, String change, String constraint) {
+    assertThatThrownBy(() -> runIn(PracticeScope.of(practice.id()), MOVE_END.formatted(change)))
+        .as(change)
+        .cause()
+        .isInstanceOfSatisfying(
+            PSQLException.class,
+            error ->
+                assertThat(error.getServerErrorMessage().getConstraint())
+                    .as(change)
+                    .isEqualTo(constraint));
   }
 
   /** What is counted for an Upload Link opens nothing for the others. */

@@ -337,7 +337,9 @@
     },
     "expired": {
       "title": "This request has ended",
-      "text": "The time to send these records is over. If you still want to send them, please phone {{name}} on {{phone}}."
+      "text": "The time to send these records is over. If you still want to send them, please phone {{name}} on {{phone}}.",
+      "adding_one": "The time to add files is over. If you still have the missing file, please phone {{name}} on {{phone}}.",
+      "adding_other": "The time to add files is over. If you still have the missing files, please phone {{name}} on {{phone}}."
     },
     "stopped": {
       "title": "This request has ended",
@@ -347,6 +349,7 @@
     "hold": {
       "title": "This request is on hold",
       "text": "It can't be used for now.",
+      "adding": "Nothing can be added for now. Please phone the practice that asked for the records.",
       "phone": "Please phone {{name}} on {{phone}} if you have a question."
     },
     "unknown": {
@@ -419,9 +422,9 @@
     "limits": "You can add {{endings}} files, {{most}} at most and up to {{size}} together.",
     "count_one": "{{arrived}} of {{count}} file has arrived.",
     "count_other": "{{arrived}} of {{count}} files have arrived.",
-    "notYet_one": "Nothing is sent until you press \"Send records\". Files that aren't sent are deleted {{count}} hour after they were added.",
-    "notYet_other": "Nothing is sent until you press \"Send records\". Files that aren't sent are deleted {{count}} hours after they were added.",
-    "notYetUntil": "Nothing is sent until you press \"Send records\". Files that aren't sent before {{time}} are deleted.",
+    "notYet_one": "Nothing is sent until you press \"{{button}}\". Files that aren't sent are deleted {{count}} hour after they were added.",
+    "notYet_other": "Nothing is sent until you press \"{{button}}\". Files that aren't sent are deleted {{count}} hours after they were added.",
+    "notYetUntil": "Nothing is sent until you press \"{{button}}\". Files that aren't sent before {{time}} are deleted.",
     "waiting": "Waiting for the connection. We'll go on by ourselves.",
     "keepOpen": "Please keep this page open until every file has arrived.",
     "progress": "Uploading {{file}}",
@@ -607,6 +610,38 @@
       "found_one": "If you find it, phone {{practice}}: {{phone}}.",
       "found_other": "If you find them, phone {{practice}}: {{phone}}.",
       "end": "You can close this page."
+    },
+    "adding": {
+      "start_one": "Add the missing file",
+      "start_other": "Add the missing files",
+      "day": "the end of {{day}}",
+      "later": "You can also do this later. Your link stays open until {{until}}, only for adding what's missing.",
+      "title_one": "Add the missing file to {{patient}}'s record",
+      "title_other": "Add the missing files to {{patient}}'s record",
+      "checking_one": "We're checking the missing file",
+      "checking_other": "We're checking the missing files",
+      "off": "Files can't be added now",
+      "somebody": "the patient",
+      "text": "You can see what you sent, but you can't open or change it here.",
+      "until": "Your link works until {{until}}.",
+      "heading_one": "The missing file",
+      "heading_other": "The missing files",
+      "drop_one": "Drop the missing file here",
+      "drop_other": "Drop the missing files here",
+      "all": "Add everything that is missing before you send. This link closes once the files have arrived, unless one is left out again.",
+      "full": "No more files can be added here. Please phone {{name}} on {{phone}}.",
+      "send_one": "Send missing file",
+      "send_other": "Send {{count}} missing files",
+      "sending_one": "Sending the missing file",
+      "sending_other": "Sending the missing files",
+      "no-files_one": "Add the missing file first.",
+      "no-files_other": "Add the missing files first.",
+      "not-sent": "We don't know whether this was sent. Please press \"{{button}}\" again. Nothing is ever sent twice.",
+      "phone": "Can't find it? Please phone {{name}} on {{phone}}.",
+      "doneTitle_one": "Missing file sent",
+      "doneTitle_other": "Missing files sent",
+      "done": "{{practice}} has been told that the record is complete now.",
+      "added": "{{practice}} has the files that you added. Your link is closed now. Is something still missing? Phone {{practice}} on {{phone}}."
     },
     "invitation": {
       "ask": "May we email you about FilesAcross?",

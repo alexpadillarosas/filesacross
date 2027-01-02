@@ -18,6 +18,7 @@ import { TextArea } from '../../shared/TextArea';
 import { TextButton } from '../../shared/TextButton';
 import { useLimitText } from '../../shared/useLimitText';
 import { useMomentText } from '../../shared/useMomentText';
+import { AdditionsWarning, useAdditions } from './Adding';
 import { MissingForOne } from './Missing';
 import { OtherRequests } from './OtherRequests';
 import type { Reload } from './WhoSigned';
@@ -168,10 +169,19 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
   const press = useRef<string>(undefined);
   const title = useRef<HTMLHeadingElement>(null);
   const id = useId();
+  const { moreFiles, status, rounds, adding } = request;
+  /** The server knows it before this page, and then the page is being loaded again. */
+  const { isWarned, sentAt, accept } = useAdditions(
+    adding,
+    outcome?.result === 'additions-running' && reload !== undefined,
+    !busy && reload === undefined,
+  );
+  const startsWithTitle = useRef(!isWarned);
   useLayoutEffect(() => {
-    title.current?.focus();
+    if (startsWithTitle.current) {
+      title.current?.focus();
+    }
   }, []);
-  const { moreFiles, status, rounds } = request;
   if (isShort && typed !== '') {
     // It can name the Patient, so it goes with the names. What comes of a press is still said.
     setTyped('');
@@ -195,7 +205,9 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
     const mine = press.current;
     const message = typed.trim();
     const about = { press: mine, count: Array.from(message).length };
-    const ask = () => askForMoreFiles(practice, request.id, email, shown, message, mine);
+    const asked = { ...shown, ...(sentAt !== undefined && { endsAdditions: sentAt }) };
+    accept(sentAt);
+    const ask = () => askForMoreFiles(practice, request.id, email, asked, message, mine);
     setBusy(true);
     setOutcome(undefined);
     // Without an answer it can have been sent or not. The same press counts once, so it asks again.
@@ -236,6 +248,10 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
     case 'files-changed':
       problem = t(typed === '' ? 'more.filesChangedOnly' : 'more.filesChanged');
       break;
+    case 'additions-running':
+      // The warning says it. Without one, they have arrived or gone since.
+      problem = isWarned ? undefined : t('more.additionsOver');
+      break;
     case undefined:
       break;
     default:
@@ -257,7 +273,7 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
       className="grid w-full grid-cols-1 gap-3 rounded-xl border border-line px-4 py-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!busy && !isLooking && shown) {
+        if (!busy && !isLooking && !isWarned && shown) {
           void send(shown);
         }
       }}
@@ -313,12 +329,22 @@ function Ask(props: AskProps & { onDone: (press: string) => void; onBack: () => 
             </p>
           )}
           {moreFiles?.lastTime && <p>{t('more.lastTime')}</p>}
-          <div className="justify-self-start">
-            <MainButton label={t(busy ? 'more.busy' : 'more.send')} busy={busy || isLooking} />
-          </div>
+          {isWarned ? (
+            <AdditionsWarning
+              newLinkFor={request.oldPractice.name}
+              busy={busy || isLooking}
+              isLooking={sentAt === undefined}
+              onWait={onBack}
+              onGoOn={() => void send(shown)}
+            />
+          ) : (
+            <div className="justify-self-start">
+              <MainButton label={t(busy ? 'more.busy' : 'more.send')} busy={busy || isLooking} />
+            </div>
+          )}
         </>
       )}
-      <TextButton label={t('more.back')} busy={busy} onClick={onBack} />
+      {!(shown && isWarned) && <TextButton label={t('more.back')} busy={busy} onClick={onBack} />}
     </form>
   );
 }

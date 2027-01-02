@@ -303,6 +303,7 @@ class SettingTest {
             Setting.UNCONFIRMED_RECORD,
             Setting.UNCONFIRMED_WARNING,
             Setting.UNCONFIRMED_LAST_WARNING,
+            Setting.INCOMPLETE_LINK,
             Setting.NOT_OPENED_CALL,
             Setting.LATEST_CALL_AGAIN);
   }
@@ -339,7 +340,8 @@ class SettingTest {
             Setting.UPLOAD_LINK,
             Setting.UNSENT_UPLOAD,
             Setting.EMAILED_FORM,
-            Setting.UNCONFIRMED_RECORD);
+            Setting.UNCONFIRMED_RECORD,
+            Setting.INCOMPLETE_LINK);
     assertThat(Setting.values())
         .filteredOn(setting -> Running.of(setting) == Running.PROTECTS)
         .containsExactly(Setting.SIGN_IN_LOCK);

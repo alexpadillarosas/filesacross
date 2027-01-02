@@ -32,11 +32,12 @@ final class Finishing {
    */
   static String sql(String end, String now) {
     return """
-    (r.status = 'BEING_CHECKED' OR r.status IN ('OPENED', 'CANNOT_UPLOAD') AND EXISTS (
+    (%s OR r.status IN ('OPENED', 'CANNOT_UPLOAD') AND EXISTS (
       SELECT FROM transfers.delivery v WHERE v.request_id = r.id AND v.sent_at IS NULL AND %s)
       AND %s)\
     """
-        .formatted(IncomingFiles.hasOneFrom("v.id", end, now), IS_SAME_ADDRESS);
+        .formatted(
+            FilesStage.IS_CHECKED, IncomingFiles.hasOneFrom("v.id", end, now), IS_SAME_ADDRESS);
   }
 
   /**
@@ -50,6 +51,8 @@ final class Finishing {
     }
     return switch (status) {
       case BEING_CHECKED -> true;
+      // A missing file that was added in time. What nobody sent by then ends.
+      case RECEIVED -> FilesStage.of(connection, request) == FilesStage.CHECKING;
       case OPENED, CANNOT_UPLOAD -> {
         var draft = DeliveryRows.draft(connection, request);
         yield draft.isPresent()

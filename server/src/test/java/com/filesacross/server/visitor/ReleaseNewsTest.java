@@ -190,12 +190,14 @@ class ReleaseNewsTest {
       leaveOut(opened, bad).then().statusCode(200);
     }
     releases.runDue();
-    var answer = ask(opened);
-    answer.then().statusCode(200).body("released", equalTo(true));
-    assertThat(answer.jsonPath().getList("leftOut"))
+    // The link is still there, for what is missing. So its list says it (Story 4.13).
+    ask(opened).then().statusCode(200).body("released", equalTo(false));
+    var answer = opened.post("/files", null);
+    answer.then().statusCode(200);
+    assertThat(answer.jsonPath().getList("adding.missing.why"))
         .containsExactlyInAnyOrder("PASSWORD", "DAMAGED");
-    assertThat(answer.jsonPath().getList("files")).containsExactly(files.get(0));
-    assertThat(answer.asString()).doesNotContain("invented news", "NOT_THEIRS");
+    assertThat(answer.jsonPath().getList("adding.sent")).hasSize(1);
+    assertThat(answer.asString()).doesNotContain("NOT_THEIRS", files.get(0));
   }
 
   /** It opens nothing else. */

@@ -34,6 +34,46 @@
           }
         }
       },
+      "AddingEnding" : {
+        "type" : "string",
+        "enum" : [ "COMPLETE", "ADDED", "INCOMPLETE" ]
+      },
+      "AddingMissingFile" : {
+        "required" : [ "until", "sent", "missing", "full" ],
+        "type" : "object",
+        "properties" : {
+          "until" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          },
+          "untilAt" : {
+            "$ref" : "#/components/schemas/Instant"
+          },
+          "sent" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SentFile"
+            }
+          },
+          "missing" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/MissingFile"
+            }
+          },
+          "full" : {
+            "type" : "boolean"
+          },
+          "patientName" : {
+            "type" : "string"
+          },
+          "previousName" : {
+            "type" : "string"
+          },
+          "patientBirthDate" : {
+            "$ref" : "#/components/schemas/LocalDate"
+          }
+        }
+      },
       "AnswerInvitationRequest" : {
         "required" : [ "answer", "wording" ],
         "type" : "object",
@@ -503,6 +543,25 @@
         "format" : "date",
         "examples" : [ "2022-03-10" ]
       },
+      "MissingFile" : {
+        "type" : "object",
+        "required" : [ "size", "why" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "why" : {
+            "$ref" : "#/components/schemas/RefusedWhy"
+          },
+          "inner" : {
+            "type" : "string"
+          }
+        }
+      },
       "NamedOldPracticeRequest" : {
         "type" : "object",
         "properties" : {
@@ -957,6 +1016,9 @@
               "$ref" : "#/components/schemas/RefusedWhy"
             }
           },
+          "ending" : {
+            "$ref" : "#/components/schemas/AddingEnding"
+          },
           "address" : {
             "type" : "string"
           }
@@ -1023,7 +1085,7 @@
         "enum" : [ "REPLACING", "ALL_REFUSED", "NO_ANSWER", "NOT_CHECKED", "NOT_THEIRS", "CANCELLED" ]
       },
       "SendRequest" : {
-        "required" : [ "press", "files", "confirmedFiles", "name", "kind" ],
+        "required" : [ "press", "files", "confirmedFiles", "name" ],
         "type" : "object",
         "properties" : {
           "press" : {
@@ -1050,6 +1112,22 @@
           },
           "kind" : {
             "$ref" : "#/components/schemas/DeliveryKind"
+          }
+        }
+      },
+      "SentFile" : {
+        "type" : "object",
+        "required" : [ "name", "size", "at" ],
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "size" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "at" : {
+            "$ref" : "#/components/schemas/Instant"
           }
         }
       },
@@ -1212,7 +1290,7 @@
       },
       "ShownLinkState" : {
         "type" : "string",
-        "enum" : [ "WORKS", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED" ]
+        "enum" : [ "WORKS", "FOR_MISSING_FILE", "ON_HOLD", "ENDED", "STOPPED", "LOCKED", "EXPIRED" ]
       },
       "SignFormRequest" : {
         "required" : [ "fingerprint", "confirmed", "method" ],
@@ -1594,6 +1672,9 @@
           },
           "limits" : {
             "$ref" : "#/components/schemas/UploadLimits"
+          },
+          "adding" : {
+            "$ref" : "#/components/schemas/AddingMissingFile"
           }
         }
       },

@@ -929,6 +929,8 @@ class PracticeTablesTest {
             "core.current_checks(uuid)",
             "core.current_practice()",
             "core.end_link_visits()",
+            "core.end_of_link(timestamp with time zone,timestamp with time zone,"
+                + "timestamp with time zone,timestamp with time zone,timestamp with time zone,uuid)",
             "core.end_with_stops(timestamp with time zone,timestamp with time zone,timestamp with time"
                 + " zone)",
             "core.end_with_stops(timestamp with time zone,timestamp with time zone,timestamp with time"
@@ -939,6 +941,7 @@ class PracticeTablesTest {
             "core.last_checked_identity(uuid)",
             "core.refuse_later_end()",
             "core.refuse_link_for_super_admin()",
+            "core.refuse_other_time_to_add()",
             "core.refuse_use_undone()",
             "transfers.allows_status(text,text,text)",
             "transfers.check_address_call()",
@@ -956,6 +959,7 @@ class PracticeTablesTest {
             "transfers.check_status()",
             "transfers.check_whole_release()",
             "transfers.has_report(text,text)",
+            "transfers.is_for_missing_files(uuid)",
             "transfers.keep_ended_call()",
             "transfers.keep_never_left()",
             "transfers.keep_sending()",
@@ -998,7 +1002,7 @@ class PracticeTablesTest {
         .contains("public.more SELECT id");
     assertThat(helper.asAdministrator(sql))
         .containsExactly(
-            "core.access_grant SELECT id practice_id token_hash",
+            "core.access_grant SELECT adding_from ended_at id practice_id purpose subject_id token_hash",
             "core.email SELECT about_id due_at id message_id practice_id practice_identity_id report state"
                 + " template try_failed",
             "core.incoming_file SELECT asked_at cancelled_at check_tries checking_since delete_at finished_at"

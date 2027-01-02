@@ -2210,6 +2210,46 @@ class DeliveryWorkTest {
     assertThat(waiting()).isEmpty();
   }
 
+  /** The same for a missing file, whose Request stays at Received. Only what it says counts. */
+  @ParameterizedTest
+  @CsvSource({
+    "FILES_NEED_ANSWER, true",
+    "FILES_NEED_ANSWER, false",
+    "FILES_NOT_ACCEPTED, true",
+    "FILES_NOT_ACCEPTED, false",
+    "FILES_DELETED, true",
+    "FILES_DELETED, false",
+    "FILES_GONE, true",
+    "FILES_GONE, false",
+    "CHECK_DELAYED, true",
+    "CHECK_DELAYED, false",
+    "CHECK_DELAYED_FOR_PRACTICE, true",
+    "CHECK_DELAYED_FOR_PRACTICE, false"
+  })
+  void anEmailAboutAMissingFileOnlyLeavesWhileItIsSo(String template, boolean isSo) {
+    waitingEmail(template);
+    clock.forward(Duration.ofMinutes(1));
+    var isOver = isSo && template.equals("FILES_GONE");
+    helper.asAdministrator(
+        """
+        SET LOCAL session_replication_role = replica;
+        UPDATE transfers.request SET status = 'RECEIVED' WHERE id = '%s';
+        UPDATE core.access_grant SET adding_from = made_at, adding_until = '%s' WHERE id = '%s'\
+        """
+            .formatted(
+                opened.request(),
+                clock.instant().plus(isOver ? Duration.ofSeconds(-1) : Duration.ofHours(1)),
+                opened.link()));
+    if (!isSo) {
+      // Somebody took it back or sent something else since.
+      helper.asAdministrator(
+          "SET LOCAL session_replication_role = replica; DELETE FROM transfers.delivery");
+    }
+    emails.sendDue();
+    assertThat(SentEmails.all()).hasSize(isSo ? 1 : 0);
+    assertThat(waiting()).isEmpty();
+  }
+
   /**
    * The new answers of the same status count, too: other files were sent, or a reason is another.
    */

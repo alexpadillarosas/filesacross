@@ -531,11 +531,59 @@ for (const mode of MODES) {
         'Not accepted: this ZIP has a password',
       );
       await expect(
-        page.getByText(
-          `${practice.name} knows that a file was left out. If you find it, phone ${practice.name}: ${PHONE}.`,
-        ),
+        page.getByText(`${practice.name} knows that a file was left out.`, { exact: true }),
       ).toBeVisible();
+      // The link isn't over, so nobody is asked about other emails yet.
+      await expect(page.getByText(/^You can also do this later\. Your link stays /)).toBeVisible();
+      await expect(page.getByText('May we email you about FilesAcross?')).toHaveCount(0);
       await expectScreen(page, RECEIVED, mode);
+      await expectNarrow(page);
+      const desk = await open(browser, mode);
+      await signInAs(desk.context, staff);
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(
+        desk.page.getByText('Incomplete: 1 file was left out: 1 with a password.'),
+      ).toBeVisible();
+      await expect(
+        desk.page.getByText(/ can add the missing file until the end of .+\.$/),
+      ).toBeVisible();
+      await expect(desk.page.getByText('invented-locked')).toHaveCount(0);
+      await expectScreen(desk.page, 'Request', mode);
+      expect(desk.mistakes).toEqual([]);
+      await desk.context.close();
+    });
+
+    await test.step('the missing file is added on the same page', async () => {
+      await tabTo(page, button(page, 'Add the missing file'));
+      await page.keyboard.press('Enter');
+      const adding = `Add the missing file to ${sent.patient}'s record`;
+      await expect(page.getByRole('heading', { name: adding })).toBeFocused();
+      await expect(page.getByText('Possum')).toHaveCount(0);
+      await expectScreen(page, adding, mode);
+      await expectNarrow(page);
+      await tabTo(page, button(page, 'Send missing file'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByText('Add the missing file first.')).toBeVisible();
+      await expectAccessible(page);
+      await choose(page, 'Choose files', newFile(label, 'invented-unlocked.pdf', mine()));
+      await arrived(page, 1);
+      await field(page, 'Your name').fill('Priya Invented');
+      holdRelease(practice.id);
+      await tabTo(page, button(page, 'Send missing file'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      await expectScreen(page, adding, mode);
+      letRelease(practice.id);
+      await expect(page.getByRole('heading', { name: 'Missing file sent' })).toBeFocused({
+        timeout: 120_000,
+      });
+      await expect(
+        page.getByText(`${practice.name} has been told that the record is complete now.`, {
+          exact: false,
+        }),
+      ).toBeVisible();
+      await expect(page.getByText('invented-locked')).toHaveCount(0);
+      await expectScreen(page, 'Missing file sent', mode);
       await expectNarrow(page);
       await button(page, 'No thanks').press('Enter');
       await expect(page.getByText('You can close this page.')).toBeFocused();
@@ -545,18 +593,190 @@ for (const mode of MODES) {
           `SELECT count(*) FROM core.invitation_answer WHERE practice_id = '${practice.id}'`,
         ),
       ).toBe('0');
-      const desk = await open(browser, mode);
-      await signInAs(desk.context, staff);
-      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
-      await expect(
-        desk.page.getByText('Incomplete: 1 file was left out: 1 with a password.'),
-      ).toBeVisible();
-      await expectScreen(desk.page, 'Request', mode);
-      expect(desk.mistakes).toEqual([]);
-      await desk.context.close();
+      expect(refused()).toBe('0 0');
     });
     expect(mistakes).toEqual([]);
     await context.close();
+  });
+}
+
+/** With an ending of four characters, no name that is taken is longer. */
+const long = (name: string) => `${name}-${'x'.repeat(195 - name.length)}`;
+
+for (const mode of MODES) {
+  test(`missing files are added some days later with the keyboard in ${mode}`, async ({ browser }, {
+    project,
+  }) => {
+    test.setTimeout(300_000);
+    const label = `Adding ${project.name} ${mode}`;
+    const practice = newPractice(`${label} Clinic`);
+    checkCompletely(practice, newPerson(practice, `Fern ${label}`, 'PRACTICE_ADMIN'));
+    const staff = newPerson(practice, `Lin ${label}`, 'STAFF');
+    const sent = await newSent(browser, practice.id, staff, label);
+    const adding = `Add the missing files to ${sent.patient}'s record`;
+    const mine = (held: string) => pdf(held, aboutPatient(sent.patient));
+    const first = `${long('invented-first')}.pdf`;
+    const locked = ['a', 'b'].map((letter) => `${long(`invented-${letter}-locked`)}.zip`);
+    let before = '';
+
+    await test.step('the record arrives without two of its files', async () => {
+      const { context, page, mistakes } = await open(browser, mode);
+      before = await enter(page, sent);
+      await choose(
+        page,
+        'Choose files',
+        newFile(label, first, mine('')),
+        ...locked.map((name) =>
+          newFile(label, name, zip('a.pdf', pdf(name), { hasPassword: true })),
+        ),
+      );
+      for (const name of locked) {
+        await button(page, `Continue without it: ${name}`).press('Enter', { timeout: 60_000 });
+        await page
+          .getByRole('dialog', { name: 'The record will be incomplete' })
+          .getByRole('button', { name: 'Leave it out' })
+          .press('Enter');
+        await expect(page.getByText(`${name} was left out.`)).toBeVisible();
+      }
+      await field(page, 'Your name').fill('Priya Invented');
+      await page.getByRole('radio', { name: 'Full record' }).press('Space');
+      await expect(page.getByText('No viruses found', { exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
+      holdRelease(practice.id);
+      await button(page, 'Send records').press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      await received(page, practice.id);
+      await expect(button(page, 'Add the missing files')).toBeVisible();
+      await expectScreen(page, RECEIVED, mode);
+      await expectNarrow(page);
+      expect(mistakes).toEqual([]);
+      await context.close();
+    });
+
+    await test.step('the receipt says until when, and how without that email', async () => {
+      const receipt = await inEmailTo(sent.address, /^([^\n]+ sent files to [^]+left out[^]+)$/m);
+      expect(receipt).toMatch(
+        /You can still add it until the end of \d+ \w+ \d{4}\. Open the link /,
+      );
+      // Exactly as it must be typed.
+      expect(receipt).toContain(`Go to secure.filesacross.com and type ${sent.reference}.`);
+      expect(receipt).not.toMatch(/Wanted|Priya|invented-|https?:/);
+    });
+
+    const { context, page, mistakes } = await open(browser, mode);
+    const desk = await open(browser, mode);
+    await signInAs(desk.context, staff);
+
+    await test.step('nothing is shown before the code', async () => {
+      await page.goto(sent.link);
+      await expect(button(page, 'Send me a code')).toBeVisible();
+      await expect(page.getByText(/invented-|missing|Wanted/)).toHaveCount(0);
+      await button(page, 'Send me a code').press('Enter');
+      await type(page, await codeFor(sent, before));
+      await expectHeading(page, adding);
+      await expect(page.getByRole('listitem').filter({ hasText: first })).toBeVisible();
+      for (const name of locked) {
+        await expect(page.getByRole('listitem').filter({ hasText: name })).toContainText(
+          'Not accepted: this ZIP has a password',
+        );
+      }
+      await expect(page.getByRole('button', { name: /invented-/ })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /invented-/ })).toHaveCount(0);
+      await expect(page.getByRole('radio')).toHaveCount(0);
+      await expect(
+        page.getByText(
+          'Add everything that is missing before you send. This link closes once the files have arrived, unless one is left out again.',
+        ),
+      ).toBeVisible();
+      await expectScreen(page, adding, mode);
+      await expectNarrow(page);
+    });
+
+    await test.step('both are sent, and Staff are warned before they delete them', async () => {
+      await choose(
+        page,
+        'Choose files',
+        newFile(label, 'invented-second.pdf', mine('second')),
+        newFile(label, 'invented-third.pdf', mine('the third')),
+      );
+      await arrived(page, 2);
+      await field(page, 'Your name').fill('Priya Invented');
+      holdRelease(practice.id);
+      await tabTo(page, button(page, 'Send 2 missing files'));
+      await page.keyboard.press('Enter');
+      await expect(page.getByText(SENT)).toBeFocused();
+      await expectScreen(page, adding, mode);
+
+      inDatabase(
+        'UPDATE core.incoming_file SET first_downloaded_at = now()' +
+          ` WHERE practice_id = '${practice.id}' AND state = 'PASSED'`,
+      );
+      await desk.page.goto(`${STAFF}/requests/${sent.request}`);
+      await expect(
+        desk.page.getByText(/ sent 2 more files on .+\. We're checking them now\.$/),
+      ).toBeVisible();
+      await expect(desk.page.getByText('invented-second')).toHaveCount(0);
+      await expectScreen(desk.page, 'Request', mode);
+      const warning = desk.page.getByText(
+        "New files are being checked. If you go on, we delete them, and you won't get them.",
+        { exact: false },
+      );
+      const wait = button(desk.page, 'Wait for the files');
+
+      // Both ways: to confirm what is there, and to ask for more.
+      const yes = desk.page.getByRole('button', { name: /^Yes, it is / });
+      await tabTo(desk.page, yes);
+      await desk.page.keyboard.press('Enter');
+      await expect(warning).toBeVisible();
+      await expect(wait).toBeFocused();
+      await expect(button(desk.page, 'Confirm and delete')).toHaveCount(0);
+      await expect(button(desk.page, 'Delete them and go on')).toBeVisible();
+      await expectScreen(desk.page, 'Request', mode);
+      await expectNarrow(desk.page);
+      await desk.page.keyboard.press('Enter');
+      await expect(warning).toHaveCount(0);
+      await expect(yes).toBeFocused();
+      expect(
+        fromDatabase(
+          `SELECT count(*) FROM core.incoming_file WHERE practice_id = '${practice.id}' AND state <> 'REMOVING'`,
+        ),
+      ).toBe('3');
+    });
+
+    await test.step('what was sent in time is checked after the last day, too', async () => {
+      inDatabase(
+        'SET session_replication_role = replica; UPDATE core.access_grant SET' +
+          " adding_from = now() - interval '8 days', adding_until = now()," +
+          ` made_at = now() - interval '9 days' WHERE id = '${sent.grant}'`,
+      );
+      await page.reload();
+      await expectHeading(page, "We're checking the missing files");
+      await expect(page.getByText(/Your link works until/)).toHaveCount(0);
+      await expectScreen(page, "We're checking the missing files", mode);
+      await expectNarrow(page);
+      letRelease(practice.id);
+      await expect(page.getByRole('heading', { name: 'Missing files sent' })).toBeFocused({
+        timeout: 120_000,
+      });
+      // Both came, and the page says no more than that somebody has to look.
+      await expectScreen(page, 'Missing files sent', mode);
+      await expectNarrow(page);
+      await desk.page.reload();
+      await expect(desk.page.getByRole('heading', { level: 3, name: /^Files of / })).toHaveCount(2);
+      await expectScreen(desk.page, 'Request', mode);
+      const nobody = await open(browser, mode);
+      await nobody.page.goto(sent.link);
+      await expectHeading(nobody.page, "This link doesn't work any more");
+      await nobody.context.close();
+      expect(
+        fromDatabase(`SELECT count(*) FROM core.refused_file WHERE practice_id = '${practice.id}'`),
+      ).toBe('0');
+    });
+    expect(mistakes).toEqual([]);
+    expect(desk.mistakes).toEqual([]);
+    await context.close();
+    await desk.context.close();
   });
 }
 

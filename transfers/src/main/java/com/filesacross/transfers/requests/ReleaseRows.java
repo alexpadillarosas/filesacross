@@ -205,8 +205,9 @@ final class ReleaseRows {
             """
             UPDATE transfers.delivery d SET copy_until = ? FROM transfers.request r
             WHERE d.id = ? AND d.copy_run = ? AND r.id = d.request_id
-            RETURNING d.state = 'SENT' AND r.status = 'BEING_CHECKED'\
-            """)) {
+            RETURNING d.state = 'SENT' AND %s\
+            """
+                .formatted(FilesStage.IS_CHECKED))) {
       change.setObject(1, until.atOffset(ZoneOffset.UTC));
       change.setObject(2, delivery);
       change.setObject(3, run);

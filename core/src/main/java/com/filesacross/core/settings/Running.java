@@ -43,7 +43,8 @@ public enum Running {
           UPLOAD_LINK,
           UNSENT_UPLOAD,
           EMAILED_FORM,
-          UNCONFIRMED_RECORD ->
+          UNCONFIRMED_RECORD,
+          INCOMPLETE_LINK ->
           GIVEN_DEADLINE;
       case SIGN_IN_LOCK -> PROTECTS;
       case WRONG_SIGN_IN_TRIES,

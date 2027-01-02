@@ -12,6 +12,7 @@ import com.filesacross.core.email.EmailReports;
 import com.filesacross.core.email.EmailSender.Email;
 import com.filesacross.core.email.EmailState;
 import com.filesacross.core.email.EmailWorker;
+import com.filesacross.core.files.Compared;
 import com.filesacross.core.settings.Setting;
 import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.RemindedRequests;
@@ -22,10 +23,13 @@ import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
 import com.filesacross.server.testing.TaskWays;
 import com.filesacross.server.testing.TestClock;
+import com.filesacross.server.testing.TestSender;
 import com.filesacross.server.testing.TwoPractices;
+import com.filesacross.transfers.requests.ChangeWork;
 import com.filesacross.transfers.requests.ClosedReason;
 import com.filesacross.transfers.requests.FormWords;
 import com.filesacross.transfers.requests.PatientMessage;
+import com.filesacross.transfers.requests.ReleaseWork;
 import com.filesacross.transfers.requests.Sendings;
 import com.filesacross.transfers.requests.Status;
 import com.filesacross.transfers.requests.StatusTable;
@@ -71,6 +75,9 @@ class PatientMessagesTest {
   @Inject Transactions transactions;
   @Inject LinkKeys keys;
   @Inject Sendings sendings;
+  @Inject TestSender sender;
+  @Inject ReleaseWork releases;
+  @Inject ChangeWork changes;
 
   @BeforeEach
   void aPatientWithAnEmailAddress() {
@@ -309,6 +316,80 @@ class PatientMessagesTest {
     assertThat(all.statusOf(which)).isEqualTo("COMPLETE");
     assertThat(leave()).isEmpty();
     assertThat(history(which)).containsExactly("EMAILED SENT PATIENT", "EMAILED ARRIVED PATIENT");
+  }
+
+  /** A file was left out, and its Old Practice can add it (Story 4.13). Gives what arrived. */
+  private String incomplete(Sent which) {
+    var file = sender.upload(which.link(), "invented one.pdf");
+    sender.sendWithout(which.link(), file, sender.upload(which.link(), "invented two.pdf"));
+    releases.runDue();
+    assertThat(all.statusOf(which)).isEqualTo("RECEIVED");
+    assertThat(all.page(which).getString("adding.until")).isNotNull();
+    assertHearsNothing(which);
+    return file;
+  }
+
+  /** Nobody is told anything but that it was sent, and the page promises nothing yet. */
+  private void assertHearsNothing(Sent which) {
+    assertThat(leave()).isEmpty();
+    assertThat(rows(which)).containsExactly("SENT SENT");
+    assertThat(calls(which)).isEmpty();
+  }
+
+  /** Neither what is missing nor what is added later. Somebody has to look at it first. */
+  @Test
+  void aMissingFileIsNoNews() {
+    var which = told();
+    var first = incomplete(which);
+    var later = sender.upload(which.link(), "invented three.pdf");
+    TestSender.sendMissing(which.link(), later).then().statusCode(200);
+    assertHearsNothing(which);
+    sender.check(later, Compared.MATCHED);
+    releases.runDue();
+    assertThat(all.page(which).getList("rounds")).hasSize(2);
+    assertHearsNothing(which);
+    assertThat(says(which, "arrival")).isEqualTo("EMAIL PATIENT");
+    ways.confirmFiles(which, List.of(later, first));
+    assertThat(leave())
+        .singleElement()
+        .satisfies(email -> assertThat(email.text()).contains("have arrived"));
+    assertThat(history(which)).containsExactly("EMAILED SENT PATIENT", "EMAILED ARRIVED PATIENT");
+  }
+
+  /** Whatever ends the time to add it, and what comes afterwards, is told once, and only that. */
+  @ParameterizedTest
+  @CsvSource({"CONFIRMED, ARRIVED", "ADDRESS, ARRIVED", "MORE, WITHDRAWN", "TIME, PROBLEM"})
+  void whileAFileCanBeAddedEachEndIsToldOnce(String end, String message) {
+    var which = told();
+    var file = incomplete(which);
+    switch (end) {
+      case "CONFIRMED" -> ways.confirmFiles(which, List.of(file));
+      case "ADDRESS" -> {
+        practices.replaceAddress(all.two(), which.entry(), "third@middle.example");
+        changes.runDue();
+        assertThat(all.page(which).getMap("adding")).isNull();
+        assertHearsNothing(which);
+        ways.confirmFiles(which, List.of(file));
+      }
+      case "MORE" -> {
+        ways.askForMore(which);
+        assertHearsNothing(which);
+        move(which, Status.CLOSED, ClosedReason.WITHDRAWN);
+      }
+      case "TIME" -> {
+        ways.letFilesEnd(which);
+        assertHearsNothing(which);
+        closeByStaff(which);
+      }
+      default -> throw new AssertionError(end);
+    }
+    which.link().post("/files", null).then().statusCode(401);
+    assertThat(leave()).hasSize(1);
+    assertThat(leave()).isEmpty();
+    assertThat(rows(which)).containsExactly("SENT SENT", message + " SENT");
+    assertThat(history(which))
+        .containsExactly("EMAILED SENT PATIENT", "EMAILED %s PATIENT".formatted(message));
+    assertThat(calls(which)).isEmpty();
   }
 
   /** It came another way, and nobody has heard yet that it was asked for. */
