@@ -459,7 +459,7 @@ public class RequestLifecycle {
         actor,
         request,
         details.toArray(Detail[]::new));
-    if (to == Status.SENT || to == Status.REFUSED || to.isFinished()) {
+    if (to == Status.SENT || to == Status.REFUSED || (to.isFinished() && to != Status.COMPLETE)) {
       drafts.end(connection, actor, request);
     }
     if (wasWaiting && !stays) {
