@@ -1,5 +1,5 @@
 /** The public page of a practice, where its patients start (Story 7.2). */
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { checkCompletely, newPerson, newPractice, signInAs } from './people';
 import {
@@ -21,6 +21,7 @@ import {
   STAFF,
   tabTo,
 } from './steps';
+import { test } from './test';
 
 const ADDRESS = 'Address of the page';
 const TAKE = 'Yes, take it and switch on';

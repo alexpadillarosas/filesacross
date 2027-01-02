@@ -1,5 +1,5 @@
 /** The email address is confirmed on the public page, and then the form is signed (Story 7.4). */
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { expectAccessible } from './apps';
 import { confirmAddress } from './deciding';
 import { draw } from './drawing';
@@ -7,6 +7,7 @@ import { checkCompletely, newOldPractice, newPerson, newPractice, signInAs } fro
 import { expectUsableWhenNarrow, newPublicPage, VISITOR } from './publicPages';
 import { button, expectScreen, field, link, MODES, open } from './screens';
 import { expectHeading, fromDatabase, inEmailTo, secret, STAFF, tabTo } from './steps';
+import { test } from './test';
 
 /** Words of no language, so that nothing else in the Directory looks like them. */
 const INVENTED = {

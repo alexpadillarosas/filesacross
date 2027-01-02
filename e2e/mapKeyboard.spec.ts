@@ -2,12 +2,13 @@
  * A whole Request from the Map with nothing but a keyboard (Story 8.3). It goes as far as the program
  * does today, to the download of the record. Story 4.8 goes on with "Right patient".
  */
-import { expect, test, type Browser } from '@playwright/test';
+import { expect, type Browser } from '@playwright/test';
 import { confirmAddress } from './deciding';
 import { checkCompletely, newOldPractice, newPerson, newPractice, signInAs } from './people';
 import { button, field, link, open } from './screens';
 import { expectHeading, inEmailTo, secret, STAFF, tabTo } from './steps';
 import { aboutPatient, enter, holdRelease, letRelease, pdf } from './uploads';
+import { test } from './test';
 
 const BROWSERS = ['running', 'firefox', 'webkit'];
 /** The Map asks every 15 seconds, and a busy computer needs some more. */
