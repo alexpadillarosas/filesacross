@@ -157,7 +157,9 @@ public class RequestResource {
   @Schema(
       name = "ListedOldPractice",
       requiredProperties = {"name", "suburb"})
-  public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state) {
+  public record ListedOldPracticeAnswer(String name, String suburb, AustralianState state, String invented) {
+    ListedOldPracticeAnswer(String name, String suburb, AustralianState state) { this(name, suburb, state, null); }
+
 
     static ListedOldPracticeAnswer of(DirectoryEntry entry) {
       return new ListedOldPracticeAnswer(entry.name(), entry.suburb(), entry.state());
@@ -237,8 +239,7 @@ public class RequestResource {
       LocalDate linkEndsOn,
       Boolean linkOver,
       boolean needsAction,
-      LocalDate callAgainOn,
-      String invented) {
+      LocalDate callAgainOn) {
 
     static ListedRequestAnswer of(ListedRequest one) {
       var old = one.oldPractice();
@@ -267,7 +268,7 @@ public class RequestResource {
           one.linkEndsOn(),
           one.isLinkOver() ? true : null,
           one.needs().isAction(),
-          one.needs().callAgainOn(), null);
+          one.needs().callAgainOn());
     }
   }
 
@@ -300,12 +301,12 @@ public class RequestResource {
       name = "OpenRequestPlace",
       requiredProperties = {"id", "name", "suburb"})
   public record OpenPlaceAnswer(
-      UUID id, String name, String suburb, AustralianState state, UUID typedIn) {
+      UUID id, String name, String suburb, AustralianState state, UUID typedIn, String invented) {
 
     static OpenPlaceAnswer of(ListedRequest one) {
       var old = one.oldPractice();
       return new OpenPlaceAnswer(
-          old.id(), old.name(), old.suburb(), old.state(), old.state() == null ? one.pack() : null);
+          old.id(), old.name(), old.suburb(), old.state(), old.state() == null ? one.pack() : null, null);
     }
   }
 
@@ -337,8 +338,7 @@ public class RequestResource {
       boolean aboutToLeave,
       boolean locked,
       boolean onHold,
-      boolean needsAction,
-      String invented) {
+      boolean needsAction) {
 
     static OpenRequestAnswer of(ListedRequest one) {
       return new OpenRequestAnswer(
@@ -350,7 +350,7 @@ public class RequestResource {
           one.isAboutToLeave(),
           one.isLocked(),
           one.isOnHold(),
-          one.needs().isAction(), null);
+          one.needs().isAction());
     }
   }
 
