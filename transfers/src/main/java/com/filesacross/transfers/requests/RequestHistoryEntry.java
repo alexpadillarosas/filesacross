@@ -45,6 +45,11 @@ import java.util.UUID;
  *     asked for has no number
  * @param isEarlierSending whether it is about the email of a sending that wasn't the last one then
  * @param emailProblem what went wrong with the email that brought the form, or null
+ * @param leftOut how many files were missing of what the practice got, or null
+ * @param file the number of the one that somebody downloaded, or null. Never its name
+ * @param round with which time something was received it came, or null
+ * @param callTo whom somebody put off phoning, or null
+ * @param told what somebody told the Patient, or whoever signed, on the phone, or null
  */
 public record RequestHistoryEntry(
     UUID id,
@@ -76,7 +81,12 @@ public record RequestHistoryEntry(
     List<PackPart> changed,
     Integer reminder,
     boolean isEarlierSending,
-    FormEmailProblem emailProblem) {
+    FormEmailProblem emailProblem,
+    Integer leftOut,
+    Integer file,
+    Integer round,
+    CallAbout callTo,
+    PatientMessage told) {
 
   /** Never a name, because this can get into a log. */
   @Override
@@ -129,11 +139,18 @@ public record RequestHistoryEntry(
             .map(part -> Known.of(PackPart.class, part))
             .filter(Objects::nonNull)
             .toList(),
-        entry.number(),
+        event == RequestEvent.FILES_RECEIVED || event == RequestEvent.FILE_DOWNLOADED
+            ? null
+            : entry.number(),
         RequestEmails.WhichSending.EARLIER.name().equals(entry.choice()),
         event == RequestEvent.SIGNING_LINK_RETURNED
             ? Known.of(FormEmailProblem.class, reason)
-            : null);
+            : null,
+        event == RequestEvent.FILES_RECEIVED ? entry.number() : null,
+        event == RequestEvent.FILE_DOWNLOADED ? entry.number() : null,
+        event == RequestEvent.FILE_DOWNLOADED ? entry.round() : null,
+        event == RequestEvent.CALL_AGAIN_CHOSEN ? Known.of(CallAbout.class, entry.choice()) : null,
+        event == RequestEvent.PATIENT_TOLD ? Known.of(PatientMessage.class, entry.choice()) : null);
   }
 
   /** At first only Patients could sign, without help, and the entries didn't say so. */

@@ -2,6 +2,7 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.access.Grants.EndReason;
 import com.filesacross.core.access.LinkKeys;
+import com.filesacross.core.details.TimeZones;
 import com.filesacross.transfers.requests.FormProgress.Emailed;
 import com.filesacross.transfers.requests.FormProgress.FormLinkState;
 import com.filesacross.transfers.requests.SigningPack.EmailedTo;
@@ -13,7 +14,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -167,20 +171,82 @@ final class FormEmailRows {
         var time = FormLinkTime.of(connection, grant, now);
         var isOpened = answer.getBoolean(5);
         var reason = Known.of(EndReason.class, answer.getString(6));
-        var problem = Known.of(FormEmailProblem.class, answer.getString(4));
-        // Whoever opened the link has the email. Only that they don't want it still matters then.
-        var isOld = isOpened && problem != FormEmailProblem.COMPLAINT;
+        var news =
+            FormNews.of(
+                reason,
+                isOpened,
+                Known.of(FormEmailProblem.class, answer.getString(4)),
+                canBeSigned,
+                time,
+                now);
         return Optional.of(
             new Emailed(
                 grant,
                 answer.getObject(2, OffsetDateTime.class).toInstant(),
                 answer.getString(3),
                 time.lastDay(now),
-                reason == null && canBeSigned && time.endsSoon(now),
+                news.endsSoon(),
                 reason == null
                     ? stateOf(isOpened, answer.getBoolean(7), canBeSigned, time.isOver(now))
                     : stateOf(reason),
-                reason == EndReason.SIGNED || isOld ? null : problem));
+                news.problem()));
+      }
+    }
+  }
+
+  /**
+   * The same about the newest one of each of these forms, for a whole list at once. Those that were
+   * never emailed are left out.
+   *
+   * @param packs forms that wait for a signature
+   */
+  static Map<UUID, FormNews> news(Connection connection, Collection<UUID> packs, Instant now)
+      throws SQLException {
+    if (packs.isEmpty()) {
+      return Map.of();
+    }
+    try (var question =
+        connection.prepareStatement(
+            """
+            SELECT p.id, f.problem, f.opened_at IS NOT NULL, f.end_reason,
+              core.end_with_stops(f.link_made_at, f.expires_at, n.moment),
+              (SELECT max(core.end_with_stops(r.status_since, r.sign_by, n.moment))
+                FROM transfers.request r
+                WHERE r.pack_id = p.id AND r.status = 'WAITING_FOR_SIGNATURE'),
+              NOT EXISTS (SELECT FROM transfers.request r
+                  JOIN transfers.directory_entry d ON d.id = r.entry_id
+                WHERE r.pack_id = p.id AND r.status NOT IN ('COMPLETE', 'CLOSED')
+                  AND (d.is_rejected OR %s))
+            FROM unnest(?) p (id) CROSS JOIN (SELECT ?::timestamptz AS moment) n
+              CROSS JOIN LATERAL (
+                SELECT f.problem, g.opened_at, g.end_reason, g.made_at AS link_made_at, g.expires_at
+                FROM transfers.form_email f JOIN core.access_grant g ON g.id = f.grant_id
+                WHERE f.pack_id = p.id \
+            """
+                    .formatted(RequestRows.IS_TWICE)
+                + NEWEST
+                + ") f")) {
+      question.setArray(1, connection.createArrayOf("uuid", packs.toArray()));
+      question.setObject(2, now.atOffset(ZoneOffset.UTC));
+      var zone = TimeZones.zone(connection);
+      try (var answer = question.executeQuery()) {
+        var found = new HashMap<UUID, FormNews>();
+        while (answer.next()) {
+          var signBy = answer.getObject(6, OffsetDateTime.class);
+          found.put(
+              answer.getObject(1, UUID.class),
+              FormNews.of(
+                  Known.of(EndReason.class, answer.getString(4)),
+                  answer.getBoolean(3),
+                  Known.of(FormEmailProblem.class, answer.getString(2)),
+                  answer.getBoolean(7),
+                  FormLinkTime.of(
+                      answer.getObject(5, OffsetDateTime.class).toInstant(),
+                      signBy == null ? null : signBy.toInstant(),
+                      zone),
+                  now));
+        }
+        return found;
       }
     }
   }

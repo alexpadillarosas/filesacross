@@ -41,7 +41,8 @@ export const HARBOUR = {
   ...{ id: 'harbour', name: 'Harbour Medical', suburb: 'Nowra', state: 'NSW' },
   ...{ phone: '0255501234', listing: 'https://listing.example/', emailState: 'CONFIRMED' },
 };
-const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY' };
+const reopening = { to: 'READY_TO_SEND', day: '2027-06-20', othersWait: false };
+const stop = { others: 0, keptDays: 30, canWithdraw: true, telling: 'NOBODY', reopening };
 const sending = {
   ...{ version: 3, address: 'records@old.example', confirmedOn: '2026-11-02', missing: [] },
   ...{ urgent: false, others: [] },
@@ -55,6 +56,10 @@ const sent = {
 const reminders = {
   ...{ sent: 1, most: 4, firstDay: '2026-12-25', lastDay: '2027-06-07' },
   ...{ linkWorks: true, goOn: true },
+};
+const linkTime = {
+  ...{ until: '2027-02-18T13:30:00Z', untilDay: '2027-02-19', moves: 0 },
+  ...{ extendedTo: '2027-03-22', last: false, onHold: false },
 };
 const signedForm = {
   ...{ at: AT, method: 'DRAWN', device: 'TABLET', canCheck: true },
@@ -78,6 +83,7 @@ const base = {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    rounds: [],
     refusedToo: [],
     oldPractice: HARBOUR,
     stop,
@@ -86,6 +92,19 @@ const base = {
   history: [{ id: 'event', event: 'SIGNING_PACK_PREPARED', at: AT, changed: [], actor: 'PERSON' }],
   notes: [{ id: 'note', author: 'Lee Clinic', text: 'Told us about a move', at: AT }],
   ...{ moreHistory: true, moreNotes: true },
+};
+
+const file = { id: 'file-1', size: 1_258_291, number: 1, compared: 'MATCHED', blocked: false };
+/** Two files. The name of each says whose it is. */
+export const ROUND = {
+  ...{ round: 1, receivedAt: AT, senderName: 'Rita Receptionist', kind: 'FULL', leftOut: [] },
+  files: [
+    { ...file, name: 'Inventedson record.pdf', savedAs: '7KQ-4TX-1.pdf' },
+    {
+      ...{ ...file, id: 'file-2', size: 900, number: 2, compared: 'NOT_FOUND' },
+      ...{ name: 'Quokka scan.jpg', savedAs: '7KQ-4TX-2.jpg', firstDownloadedAt: AT },
+    },
+  ],
 };
 
 /** Each with other actions. The names say what somebody can do there. */
@@ -123,6 +142,7 @@ export const SITUATIONS = {
     },
   },
   locked: { status: 'OPENED', patientCheck, sent: { ...sent, lockedAt: AT } },
+  extendable: { status: 'OPENED', patientCheck, sent, linkTime },
   asksForHelp: {
     ...{ status: 'CANNOT_UPLOAD', patientCheck, sent, answers: [answer] },
     resume: { until: '2027-01-20T13:30:00Z', link: 'WORKS' },
@@ -136,7 +156,10 @@ export const SITUATIONS = {
     sent: { ...sent, addressNews: 'REPLACED' },
   },
   arriving: { status: 'BEING_CHECKED', patientCheck, sent },
-  arrived: { status: 'RECEIVED', patientCheck, sent, stop: undefined },
+  arrived: {
+    ...{ status: 'RECEIVED', patientCheck, sent, stop: undefined, rounds: [ROUND] },
+    received: { at: AT, files: 2, leftOut: [] },
+  },
   notCollected: { status: 'NOT_COLLECTED', patientCheck, sent },
   twice: {
     ...{ status: 'READY_TO_SEND', patientCheck, twice: 'OPEN' },
@@ -145,6 +168,15 @@ export const SITUATIONS = {
   finished: {
     ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
     ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'NOT_TOLD' },
+  },
+  reopenable: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'CLOSED_BY_STAFF' },
+    ...{ closedChoice: 'OTHER', closedNote: 'Told us about a move', told: 'EMAILED' },
+    reopening,
+  },
+  signatureTooOld: {
+    ...{ status: 'CLOSED', patientCheck, sent, stop: undefined, closedReason: 'EXPIRED' },
+    reopening: { why: 'SIGNATURE_TOO_OLD', day: '2026-12-19', othersWait: false },
   },
   complete: { status: 'COMPLETE', patientCheck, sent, stop: undefined },
   rejected: {

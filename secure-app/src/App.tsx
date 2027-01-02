@@ -1,16 +1,43 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from 'react';
 import { FormVisit } from './features/form/FormVisit';
 import { createVisit } from './features/form/visit';
 import { keepLink, partOf } from './features/link/address';
 import { LinkPage } from './features/link/LinkPage';
 import { ReferencePage } from './features/link/ReferencePage';
+import { pageAddressIn } from './features/public-page/address';
+import { Opening } from './features/public-page/Opening';
 import { SystemStatus } from './features/status/SystemStatus';
+
+/** Loaded only for its own addresses, so that nobody else waits for it. */
+const PublicPage = lazy(() =>
+  import('./features/public-page/PublicPage').catch(() => ({
+    default: () => (
+      <Opening
+        onAgain={() => {
+          window.location.reload();
+        }}
+      />
+    ),
+  })),
+);
+
+/** The public page of a practice has nothing to do with the links and forms of this app. */
+export function App() {
+  const [address] = useState(() => pageAddressIn(window.location));
+  return address === undefined ? (
+    <LinksAndForms />
+  ) : (
+    <Suspense fallback={<Opening />}>
+      <PublicPage address={address} />
+    </Suspense>
+  );
+}
 
 /**
  * What the address is for. A link that Old Practices get and a form that somebody signs know nothing
  * of each other: opening one never closes the other.
  */
-export function App() {
+function LinksAndForms() {
   const [part, setPart] = useState(() => partOf(window.location));
   /** Goes up with every Reference, because an address that is typed again loads nothing. */
   const [times, setTimes] = useState(0);

@@ -54,14 +54,57 @@ public record OpenMark(String value, Duration askAgain) {
               one.isLocked(),
               one.isOnHold(),
               one.isTwice(),
-              // The Map doesn't show these five, so it loads once more than it has to.
+              // The Map doesn't show these seven, so it loads once more than it has to.
               one.hasNotes(),
               one.addressNews(),
               one.isToSendAgain(),
               one.pausedUntil(),
-              one.askedOn());
+              one.askedOn(),
+              one.linkEndsOn(),
+              one.isLinkOver(),
+              // Both show the first one, and only the list the day.
+              one.needs().isAction(),
+              one.needs().callAgainOn());
       hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
     }
+    return of(hash, askAgain);
+  }
+
+  /**
+   * Over everything that the rows show, and nothing else. So midnight, a third weekday and another
+   * role change it by themselves, and no key of a call is in it.
+   */
+  static OpenMark ofTasks(List<Task> tasks, Duration askAgain) {
+    var hash = newHash();
+    for (var one : tasks) {
+      var old = one.oldPractice();
+      var shown =
+          Arrays.asList(
+              one.id(),
+              one.step(),
+              one.isCall(),
+              one.reference(),
+              one.patient(),
+              old.id(),
+              old.name(),
+              old.suburb(),
+              old.state(),
+              old.sameAs(),
+              old.isRejected(),
+              one.callName(),
+              one.isSigner(),
+              one.phone(),
+              one.reasons().stream()
+                  .map(need -> Arrays.asList(need.reason(), need.day(), need.message()))
+                  .toList(),
+              one.isUrgent(),
+              one.appointment());
+      hash.update(shown.toString().getBytes(StandardCharsets.UTF_8));
+    }
+    return of(hash, askAgain);
+  }
+
+  private static OpenMark of(MessageDigest hash, Duration askAgain) {
     return new OpenMark(
         Base64.getUrlEncoder().withoutPadding().encodeToString(hash.digest()), askAgain);
   }

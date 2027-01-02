@@ -21,6 +21,8 @@ import com.filesacross.server.testing.TwoPractices.Both;
 import com.filesacross.server.testing.TwoPractices.Person;
 import com.filesacross.server.testing.TwoPractices.Practice;
 import com.filesacross.transfers.requests.EndNotices;
+import com.filesacross.transfers.requests.LinkExtensions;
+import com.filesacross.transfers.requests.ReadingPlaces;
 import com.filesacross.transfers.requests.ReminderPlans;
 import com.filesacross.transfers.requests.RequestAnswers;
 import com.filesacross.transfers.requests.Requests;
@@ -79,9 +81,11 @@ class RequestSearchTest {
   @Inject TestClock clock;
   @Inject TwoPractices practices;
   @Inject DataSource dataSource;
+  @Inject ReadingPlaces places;
   @Inject RequestAnswers requestAnswers;
   @Inject EndNotices notices;
   @Inject ReminderPlans reminders;
+  @Inject LinkExtensions extensions;
   @Inject UploadSwitch uploads;
   @Inject Gate gate;
 
@@ -110,14 +114,15 @@ class RequestSearchTest {
 
   @BeforeEach
   void twoPractices() {
+    helper.makeTablesNew();
     helper.startEmpty();
     both = practices.add();
     staff = practices.person(both.one(), "STAFF");
     session = practices.sessionOf(staff);
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
-            + " transfers.delivery, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.request,"
+            + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
+            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.request,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signed_recipient, transfers.signing_pack, transfers.signer, transfers.signer_check,"
             + " transfers.form_email,"
@@ -939,10 +944,12 @@ class RequestSearchTest {
             });
     var found =
         new Requests(
+                places,
                 new Transactions(changing),
                 requestAnswers,
                 notices,
                 reminders,
+                extensions,
                 uploads,
                 gate,
                 clock)
@@ -1007,10 +1014,12 @@ class RequestSearchTest {
       // The real statements, as PostgreSQL counted what they read.
       var found =
           new Requests(
+                  places,
                   new Transactions(countingReads(reads)),
                   requestAnswers,
                   notices,
                   reminders,
+                  extensions,
                   uploads,
                   gate,
                   clock)

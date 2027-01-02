@@ -2,13 +2,22 @@ package com.filesacross.transfers.requests;
 
 import com.filesacross.core.details.AustralianState;
 import com.filesacross.core.email.EmailState;
+import com.filesacross.core.files.RefusedFiles;
+import com.filesacross.core.files.RefusedWhy;
+import com.filesacross.core.files.ReleasedFiles;
+import com.filesacross.core.settings.Setting;
+import com.filesacross.core.settings.SettingValues;
 import com.filesacross.transfers.directory.Addresses;
+import com.filesacross.transfers.directory.Calls;
 import com.filesacross.transfers.directory.Directory;
 import com.filesacross.transfers.directory.DirectoryEntry;
 import com.filesacross.transfers.requests.RequestPage.Place;
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -16,12 +25,13 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -40,11 +50,25 @@ final class RequestRows {
         SELECT g.locked_at FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
         WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
           AND g.locked_at IS NOT NULL
-          AND core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment
+          AND (core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment OR %s)
           AND EXISTS (SELECT FROM transfers.directory_address a
             WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark AND %s)) END\
       """
-          .formatted(Addresses.IS_IN_USE);
+          .formatted(
+              Finishing.sql(
+                  "core.end_with_stops(g.made_at, g.expires_at, moment, g.basis)", "moment"),
+              Addresses.IS_IN_USE);
+
+  /** SQL: whether one of these two reasons keeps the address of the Request "r" from being used. */
+  private static final String IS_HELD_UP =
+      """
+      EXISTS (
+        SELECT FROM transfers.directory_address a JOIN transfers.directory_entry d ON d.id = a.entry_id
+        WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark
+          AND (d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected
+            OR a.entry_id IN (%s) AND %s))\
+      """
+          .formatted(Addresses.ON_HOLD, Addresses.IS_IN_USE);
 
   /**
    * SQL: whether the link of the Request "r" waits, at the moment of both parameters: because its
@@ -53,17 +77,13 @@ final class RequestRows {
    */
   private static final String ON_HOLD =
       """
-      r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND EXISTS (
-        SELECT FROM transfers.directory_address a JOIN transfers.directory_entry d ON d.id = a.entry_id
-        WHERE a.entry_id = r.entry_id AND a.mark = r.sent_mark
-          AND (d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected
-            OR a.entry_id IN (%s) AND %s))
+      r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') AND %s
         AND EXISTS (SELECT FROM core.access_grant g, (SELECT ?::timestamptz AS moment) now
           WHERE g.subject_id = r.id AND g.purpose = 'UPLOAD' AND g.ended_at IS NULL
             AND g.locked_at IS NULL
             AND core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) > moment)\
       """
-          .formatted(Addresses.ON_HOLD, Addresses.IS_IN_USE);
+          .formatted(IS_HELD_UP);
 
   /** The same for one Request. When there is none, the database does the same work. */
   static boolean isOnHold(Connection connection, UUID request, Instant now) throws SQLException {
@@ -98,27 +118,35 @@ final class RequestRows {
           .formatted(Addresses.IS_IN_USE, Addresses.ON_HOLD);
 
   /**
-   * SQL: whether nothing but its address kept the Request "r" of the pack "p" from being sent
-   * again. As {@link SendingConditions} and {@link SigningPack#missing}, for a whole list at once.
-   * What the gate asks of the practice isn't in it, because that is so for all of them.
+   * SQL: whether nothing but its address and its status kept the Request "r" of the pack "p" from
+   * being sent. As {@link SendingConditions} and {@link SigningPack#missing}, for a whole list at
+   * once. What the gate asks of the practice isn't in it, because that is so for all of them.
    */
-  private static final String HAS_THE_REST =
+  private static final String HAS_ALL_CHECKS =
       """
-      r.status <> 'BEING_CHECKED' AND r.sending_at IS NULL
+      r.sending_at IS NULL
         AND EXISTS (SELECT FROM transfers.signed_recipient n
           WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
-        AND NOT EXISTS (SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
         AND EXISTS (SELECT FROM transfers.patient_check k WHERE k.pack_id = p.id AND k.state = 'RECORDED')
         AND (NOT p.someone_else_signs
           OR EXISTS (SELECT FROM transfers.signer s JOIN transfers.signer_check k USING (pack_id)
             WHERE s.pack_id = p.id))\
       """;
 
+  /** SQL: the same for one that was sent before, with what an entry needs to be used at all. */
+  private static final String HAS_THE_REST =
+      """
+      r.status <> 'BEING_CHECKED'
+        AND NOT EXISTS (SELECT FROM transfers.directory_entry d WHERE d.id = r.entry_id AND d.needs_approval)
+        AND %s\
+      """
+          .formatted(HAS_ALL_CHECKS);
+
   /**
    * SQL: {@link SigningPack#twice(SigningPack.Request)} for the Request "r". It asks only for the
    * entries of the same Old Practice, which an index finds, and never reads the whole form.
    */
-  private static final String IS_TWICE =
+  static final String IS_TWICE =
       """
       r.status NOT IN ('COMPLETE', 'CLOSED') AND EXISTS (
         SELECT FROM transfers.request o
@@ -174,16 +202,128 @@ final class RequestRows {
       """
           .formatted(REMINDED.formatted("made_on"), FIRST_EMAIL);
 
+  /**
+   * SQL: when the time of the newest link of the Request "r" is over, at the moment of the first
+   * and the third parameter. It is there from the time on at which {@link LinkDeadlines} tells the
+   * practice, by the same rule: not before the second parameter says so, for a short life halfway,
+   * and not while the day still moves. Nothing once whoever began in time still finishes. Only few
+   * links come so far, so the rest is asked only for those.
+   */
+  private static final String LINK_END =
+      """
+      CASE WHEN %s AND r.sending_at IS NULL THEN (
+        SELECT e.real_end
+        FROM (SELECT ?::timestamptz AS moment, ?::timestamptz AS latest) now
+          CROSS JOIN LATERAL (SELECT * FROM (SELECT n.made_at, n.expires_at, n.ended_at, n.basis
+              FROM core.access_grant n WHERE n.subject_id = r.id AND n.purpose = 'UPLOAD'
+              ORDER BY n.made_at DESC, n.ended_at DESC NULLS FIRST LIMIT 1) one
+            WHERE one.expires_at <= latest OFFSET 0) g
+          CROSS JOIN LATERAL (
+            SELECT core.end_with_stops(g.made_at, g.expires_at, moment, g.basis) AS real_end OFFSET 0) e
+        WHERE CASE WHEN e.real_end <= moment THEN g.ended_at IS NOT NULL OR NOT %s
+          ELSE e.real_end <= latest AND %s AND NOT %s END) END\
+      """
+          .formatted(
+              LinkDeadlines.CAN_EXPIRE_SQL,
+              Finishing.sql("e.real_end", "moment"),
+              LinkDeadlines.IS_HALFWAY_SQL,
+              IS_HELD_UP);
+
+  /**
+   * SQL: when the Request "r" had no reminder left. The release before 5.1 left an old moment there
+   * when it sent one again.
+   */
+  private static final String RAN_OUT_AT =
+      """
+      CASE WHEN r.status IN ('SENT', 'OPENED') AND r.reminders_ran_out_at >= coalesce(
+          (SELECT max(s.sent_at) FROM transfers.request_sending s WHERE s.request_id = r.id),
+          r.reminders_ran_out_at)
+        THEN r.reminders_ran_out_at END\
+      """;
+
+  /**
+   * SQL: since when somebody wants to replace the address of the Request "r". It is only for the
+   * key of a call, and no answer may ever say it. Few are on hold, so it is asked only for those.
+   */
+  private static final String HELD_SINCE =
+      """
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'REFUSED', 'BEING_CHECKED')
+          AND r.entry_id IN (%s) THEN (
+        SELECT max(h.found_began) FROM transfers.directory_address a
+          CROSS JOIN LATERAL core.held_spans(a.mark, given.moment) h
+        WHERE a.entry_id = r.entry_id AND h.found_ended = given.moment) END\
+      """
+          .formatted(Addresses.onHoldAt("given.moment"));
+
+  /**
+   * SQL: now, and later by all the time since the Request "r" was sent in which nobody could open
+   * it. Only for one that was sent long enough ago without that.
+   */
+  private static final String WAITED_UNTIL =
+      """
+      CASE WHEN r.status = 'SENT' AND r.sending_at IS NULL AND r.status_since <= given.waited_long_enough
+        THEN core.end_with_stops(r.status_since, given.moment, given.moment, r.sent_mark) END\
+      """;
+
+  /**
+   * SQL: whether the Request "r" of the pack "p" waits for nothing but a decision about the address
+   * of its Old Practice, which somebody else makes. As {@link #HAS_THE_REST}.
+   */
+  private static final String WAITS_FOR_OTHERS =
+      """
+      CASE WHEN r.status = 'READY_TO_SEND' THEN %s AND (
+        EXISTS (SELECT FROM transfers.directory_entry d
+          WHERE d.id = r.entry_id AND d.needs_approval AND d.same_as IS NULL AND NOT d.is_rejected)
+        OR r.entry_id IN (%s) OR %s) ELSE false END\
+      """
+          .formatted(
+              HAS_ALL_CHECKS, Addresses.onHoldAt("given.moment"), Calls.isWaiting("r.entry_id"));
+
+  /** SQL: whether the practice has a file for the Request "r" that somebody can open. */
+  private static final String HAS_RECORD =
+      """
+      CASE WHEN r.status = 'RECEIVED' THEN EXISTS (
+        SELECT FROM transfers.delivery v WHERE v.request_id = r.id AND v.released_at IS NOT NULL
+          AND %s) ELSE false END\
+      """
+          .formatted(ReleasedFiles.hasOneToOpen("v.id"));
+
+  /**
+   * SQL: the reasons of the files that seemed to be about somebody else, of the Delivery that the
+   * sender works on now, sent or not. As {@link Requests#open} says it on the page.
+   */
+  private static final String ABOUT_ANOTHER =
+      """
+      CASE WHEN r.status IN ('SENT', 'OPENED', 'CANNOT_UPLOAD', 'BEING_CHECKED') THEN ARRAY(%s) END\
+      """
+          .formatted(
+              RefusedFiles.reasonsForStaff(
+                  """
+                  (SELECT v.id FROM transfers.delivery v WHERE v.request_id = r.id
+                    ORDER BY v.round DESC LIMIT 1)\
+                  """));
+
   private static final String SELECT =
       """
       SELECT r.id, r.reference, p.patient_name, r.entry_id, r.status, r.closed_reason,
         r.status_since, p.appointment_date, r.created_at, r.sending_at IS NOT NULL,
         CASE WHEN r.status = 'SENT' THEN %s END,
-        (%s) IS NOT NULL, %s,
+        %s, %s,
         EXISTS (SELECT FROM transfers.request_note n WHERE n.request_id = r.id), %s,
         %s, r.named_as, %s,
-        CASE WHEN r.status IN ('SENT', 'OPENED') THEN r.paused_until END, %s
+        CASE WHEN r.status IN ('SENT', 'OPENED') THEN r.paused_until END, %s,
+        %s,
+        r.pack_id, CASE WHEN r.status IN ('WAITING_FOR_SIGNATURE', 'READY_TO_SEND') THEN r.is_urgent
+          ELSE coalesce(r.sent_urgent, r.is_urgent) END,
+        %s, p.correction IS NOT NULL,
+        (SELECT a.mark FROM transfers.directory_address a WHERE a.entry_id = r.entry_id),
+        %s, %s, %s, %s, %s, %s,
+        again.until, again.reasons, later.until, later.reasons
       FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+        LEFT JOIN transfers.call_again again
+          ON (again.request_id, again.about) = (r.id, 'OLD_PRACTICE')
+        LEFT JOIN transfers.call_again later ON (later.request_id, later.about) = (r.id, 'PATIENT')
+        CROSS JOIN (SELECT ?::timestamptz AS moment, ?::timestamptz AS waited_long_enough) given
       """
           .formatted(
               EMAIL_STATE,
@@ -192,7 +332,15 @@ final class RequestRows {
               ADDRESS_NEWS,
               HAS_THE_REST,
               IS_TWICE,
-              ReminderRows.STILL_ASKED_ON);
+              ReminderRows.STILL_ASKED_ON,
+              LINK_END,
+              RAN_OUT_AT,
+              HELD_SINCE,
+              WAITED_UNTIL,
+              WAITS_FOR_OTHERS,
+              PatientCalls.OPEN_ONES,
+              HAS_RECORD,
+              ABOUT_ANOTHER);
 
   /** The two conditions of the status are those of the indexes. */
   private static final String OPEN =
@@ -217,22 +365,14 @@ final class RequestRows {
   private RequestRows() {}
 
   /**
-   * @param now for links whose time is over
-   * @param zone of the practice
    * @param day for which an appointment is coming or past
    * @param after or null for the beginning
    * @param most how many
    */
   static RequestPage open(
-      Connection connection,
-      Instant now,
-      ZoneId zone,
-      LocalDate today,
-      LocalDate day,
-      Place after,
-      int most)
+      Connection connection, Viewer viewer, LocalDate day, Place after, int most)
       throws SQLException {
-    return page(connection, openRows(connection, now, zone, today, day, after, most + 1), most);
+    return page(connection, viewer, openRows(connection, viewer, day, after, most + 1), most);
   }
 
   /**
@@ -246,14 +386,13 @@ final class RequestRows {
    * @param most in the first part
    * @param limit of all
    */
-  static Whole whole(
-      Connection connection, Instant now, ZoneId zone, LocalDate today, int most, int limit)
+  static Whole whole(Connection connection, Viewer viewer, int most, int limit)
       throws SQLException {
-    var rows = openRows(connection, now, zone, today, today, null, limit + 1);
+    var rows = openRows(connection, viewer, viewer.today(), null, limit + 1);
     if (rows.size() > limit) {
-      return new Whole(page(connection, rows, most), List.of(), true);
+      return new Whole(page(connection, viewer, rows, most), List.of(), true);
     }
-    var all = shown(connection, rows);
+    var all = shown(connection, viewer, rows);
     return new Whole(
         new RequestPage(
             all.subList(0, Math.min(all.size(), most)),
@@ -265,44 +404,66 @@ final class RequestRows {
         false);
   }
 
+  /**
+   * Every open one that waits for whoever asks, without a limit: nothing may be missing among them,
+   * however many others are open. No index and no other question can say which ones those are,
+   * because only {@link TaskReasons} decides it.
+   */
+  static List<ListedRequest> needing(Connection connection, Viewer viewer) throws SQLException {
+    var rows = openRows(connection, viewer, viewer.today(), null, Integer.MAX_VALUE);
+    return shown(connection, viewer, rows).stream().filter(one -> one.needs().isAction()).toList();
+  }
+
   private static List<Row> openRows(
-      Connection connection,
-      Instant now,
-      ZoneId zone,
-      LocalDate today,
-      LocalDate day,
-      Place after,
-      int most)
+      Connection connection, Viewer viewer, LocalDate day, Place after, int most)
       throws SQLException {
     try (var question = connection.prepareStatement(OPEN)) {
-      question.setObject(1, now.atOffset(ZoneOffset.UTC));
-      question.setObject(2, now.atOffset(ZoneOffset.UTC));
-      question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setObject(4, now.atOffset(ZoneOffset.UTC));
-      question.setObject(5, day);
-      question.setObject(6, idOf(after), java.sql.Types.OTHER);
-      question.setObject(7, after == null ? null : after.appointment(), java.sql.Types.DATE);
-      question.setObject(8, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(9, idOf(after), java.sql.Types.OTHER);
-      question.setInt(10, most);
-      return rows(question, now, zone, today, day, true);
+      var waited = setMoments(connection, question, viewer);
+      question.setObject(FIRST, day);
+      question.setObject(FIRST + 1, idOf(after), java.sql.Types.OTHER);
+      question.setObject(
+          FIRST + 2, after == null ? null : after.appointment(), java.sql.Types.DATE);
+      question.setObject(FIRST + 3, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(FIRST + 4, idOf(after), java.sql.Types.OTHER);
+      question.setInt(FIRST + 5, most);
+      return rows(question, viewer, waited, day, true);
     }
   }
 
+  /** The place of the first parameter after those of {@link #SELECT}. */
+  private static final int FIRST = 10;
+
+  /**
+   * Those of {@link #SELECT}.
+   *
+   * @return as {@link TaskReasons.Facts#waitedLongEnough}
+   */
+  private static Instant setMoments(
+      Connection connection, PreparedStatement question, Viewer viewer) throws SQLException {
+    var now = viewer.now();
+    var waited =
+        Weekdays.before(
+            now, viewer.zone(), SettingValues.count(connection, Setting.NOT_OPENED_CALL));
+    for (var place = 1; place <= 5; place++) {
+      question.setObject(place, now.atOffset(ZoneOffset.UTC));
+    }
+    question.setObject(6, LinkDeadlines.warnedUntil(connection, now).atOffset(ZoneOffset.UTC));
+    question.setObject(7, now.atOffset(ZoneOffset.UTC));
+    question.setObject(8, now.atOffset(ZoneOffset.UTC));
+    question.setObject(9, waited.atOffset(ZoneOffset.UTC));
+    return waited;
+  }
+
   /** As above. */
-  static RequestPage finished(
-      Connection connection, Instant now, ZoneId zone, LocalDate today, Place after, int most)
+  static RequestPage finished(Connection connection, Viewer viewer, Place after, int most)
       throws SQLException {
     try (var question = connection.prepareStatement(FINISHED)) {
-      question.setObject(1, now.atOffset(ZoneOffset.UTC));
-      question.setObject(2, now.atOffset(ZoneOffset.UTC));
-      question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setObject(4, now.atOffset(ZoneOffset.UTC));
-      question.setObject(5, idOf(after), java.sql.Types.OTHER);
-      question.setObject(6, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
-      question.setObject(7, idOf(after), java.sql.Types.OTHER);
-      question.setInt(8, most + 1);
-      return page(connection, rows(question, now, zone, today, today, false), most);
+      var waited = setMoments(connection, question, viewer);
+      question.setObject(FIRST, idOf(after), java.sql.Types.OTHER);
+      question.setObject(FIRST + 1, sinceOf(after), java.sql.Types.TIMESTAMP_WITH_TIMEZONE);
+      question.setObject(FIRST + 2, idOf(after), java.sql.Types.OTHER);
+      question.setInt(FIRST + 3, most + 1);
+      return page(connection, viewer, rows(question, viewer, waited, viewer.today(), false), most);
     }
   }
 
@@ -312,15 +473,12 @@ final class RequestRows {
    * @param ids of this practice
    */
   static Map<UUID, ListedRequest> withIds(
-      Connection connection, Instant now, ZoneId zone, LocalDate today, List<UUID> ids)
-      throws SQLException {
+      Connection connection, Viewer viewer, Collection<UUID> ids) throws SQLException {
     try (var question = connection.prepareStatement(SELECT + " WHERE r.id = ANY (?)")) {
-      question.setObject(1, now.atOffset(ZoneOffset.UTC));
-      question.setObject(2, now.atOffset(ZoneOffset.UTC));
-      question.setObject(3, now.atOffset(ZoneOffset.UTC));
-      question.setObject(4, now.atOffset(ZoneOffset.UTC));
-      question.setArray(5, connection.createArrayOf("uuid", ids.toArray()));
-      return shown(connection, rows(question, now, zone, today, today, true)).stream()
+      var waited = setMoments(connection, question, viewer);
+      question.setArray(FIRST, connection.createArrayOf("uuid", ids.toArray()));
+      return shown(connection, viewer, rows(question, viewer, waited, viewer.today(), true))
+          .stream()
           .collect(Collectors.toMap(ListedRequest::id, Function.identity()));
     }
   }
@@ -335,22 +493,23 @@ final class RequestRows {
 
   /**
    * @param namedAs the entry that its form names, when that is another one, or null
-   * @param make with both, which are read apart
+   * @param unsigned its form when that waits for a signature, or null
+   * @param make with all three, which are read apart
    */
-  private record Row(
-      UUID entry,
-      UUID namedAs,
-      Place place,
-      BiFunction<DirectoryEntry, DirectoryEntry, ListedRequest> make) {}
+  private record Row(UUID entry, UUID namedAs, UUID unsigned, Place place, Make make) {}
+
+  /** What is read apart, for many at once. */
+  @FunctionalInterface
+  private interface Make {
+    ListedRequest of(DirectoryEntry oldPractice, DirectoryEntry namedAs, FormNews form);
+  }
 
   private static List<Row> rows(
-      PreparedStatement question,
-      Instant now,
-      ZoneId zone,
-      LocalDate today,
-      LocalDate day,
-      boolean isOpen)
+      PreparedStatement question, Viewer viewer, Instant waited, LocalDate day, boolean isOpen)
       throws SQLException {
+    var now = viewer.now();
+    var zone = viewer.zone();
+    var today = viewer.today();
     var rows = new ArrayList<Row>();
     try (var answer = question.executeQuery()) {
       while (answer.next()) {
@@ -363,7 +522,7 @@ final class RequestRows {
         var appointment = answer.getObject(8, LocalDate.class);
         var isAboutToLeave = answer.getBoolean(10);
         var email = Known.of(EmailState.class, answer.getString(11));
-        var isLocked = answer.getBoolean(12);
+        var lockedAt = momentOf(answer.getObject(12, OffsetDateTime.class));
         var isOnHold = answer.getBoolean(13);
         var hasNotes = answer.getBoolean(14);
         var addressNews = Known.of(AddressNews.class, answer.getString(15));
@@ -372,41 +531,114 @@ final class RequestRows {
         var isTwice = answer.getBoolean(18);
         var pausedUntil = answer.getObject(19, LocalDate.class);
         var askedOn = answer.getObject(20, LocalDate.class);
+        var linkEnd = momentOf(answer.getObject(21, OffsetDateTime.class));
+        var createdAt = answer.getObject(9, OffsetDateTime.class).toInstant();
+        var pack = answer.getObject(22, UUID.class);
+        var isUrgent = answer.getBoolean(23);
+        var ranOutAt = momentOf(answer.getObject(24, OffsetDateTime.class));
+        var isFormReturned = answer.getBoolean(25);
+        var mark = answer.getObject(26, UUID.class);
+        var heldSince = momentOf(answer.getObject(27, OffsetDateTime.class));
+        var waitedUntil = momentOf(answer.getObject(28, OffsetDateTime.class));
+        var waitsForOthers = answer.getBoolean(29);
+        var calls = PatientCalls.read(answer.getArray(30));
+        var hasRecord = answer.getBoolean(31);
+        var aboutAnother = reasons(answer.getArray(32));
+        var oldPracticeLater = putOff(answer, 33);
+        var patientLater = putOff(answer, 35);
+        var linkEndsOn = linkEnd == null ? null : LocalDate.ofInstant(linkEnd, zone);
+        var isLinkOver = linkEnd != null && !linkEnd.isAfter(now);
         var isComing = isOpen && appointment != null && !appointment.isBefore(day);
         rows.add(
             new Row(
                 answer.getObject(4, UUID.class),
                 answer.getObject(17, UUID.class),
-                new Place(
-                    day,
-                    isComing ? appointment : null,
-                    isOpen ? answer.getObject(9, OffsetDateTime.class).toInstant() : since,
-                    id),
-                (oldPractice, namedAs) ->
-                    new ListedRequest(
-                        id,
-                        reference,
-                        patient,
-                        oldPractice,
-                        namedAs,
-                        status,
-                        reason,
-                        since,
-                        days(since, zone, today),
-                        appointment,
-                        isAboutToLeave,
-                        email,
-                        isLocked,
-                        isOnHold,
-                        hasNotes,
-                        addressNews,
-                        isToSendAgain,
-                        isTwice,
-                        whileAhead(pausedUntil, oldPractice, now),
-                        askedOn)));
+                status == Status.WAITING_FOR_SIGNATURE ? pack : null,
+                new Place(day, isComing ? appointment : null, isOpen ? createdAt : since, id),
+                (oldPractice, namedAs, form) -> {
+                  var paused = whileAhead(pausedUntil, oldPractice, now);
+                  var facts =
+                      new TaskReasons.Facts(
+                          status,
+                          since,
+                          isAboutToLeave,
+                          lockedAt,
+                          addressNews,
+                          mark,
+                          heldSince,
+                          email,
+                          ranOutAt,
+                          paused != null,
+                          waitedUntil == null
+                              ? null
+                              : since.plus(Duration.between(now, waitedUntil)),
+                          waited,
+                          linkEndsOn,
+                          isLinkOver,
+                          waitsForOthers,
+                          isFormReturned,
+                          form,
+                          aboutAnother,
+                          hasRecord,
+                          calls);
+                  return new ListedRequest(
+                      id,
+                      pack,
+                      reference,
+                      patient,
+                      oldPractice,
+                      namedAs,
+                      status,
+                      reason,
+                      since,
+                      days(since, zone, today),
+                      createdAt,
+                      appointment,
+                      isUrgent,
+                      isAboutToLeave,
+                      email,
+                      lockedAt != null,
+                      isOnHold,
+                      hasNotes,
+                      addressNews,
+                      isToSendAgain,
+                      isTwice,
+                      paused,
+                      askedOn,
+                      linkEndsOn,
+                      isLinkOver,
+                      Needs.of(
+                          TaskReasons.of(facts, viewer.allowed()),
+                          oldPracticeLater,
+                          patientLater,
+                          today));
+                }));
       }
     }
     return rows;
+  }
+
+  private static Set<RefusedWhy> reasons(Array stored) throws SQLException {
+    return stored == null
+        ? Set.of()
+        : Stream.of((String[]) stored.getArray())
+            .map(why -> Known.of(RefusedWhy.class, why))
+            .filter(Objects::nonNull)
+            .collect(Collectors.toSet());
+  }
+
+  /**
+   * @param place of the day, and the keys come after it
+   */
+  private static Needs.PutOff putOff(ResultSet answer, int place) throws SQLException {
+    var until = answer.getObject(place, LocalDate.class);
+    return until == null
+        ? null
+        : new Needs.PutOff(until, Set.of((String[]) answer.getArray(place + 1).getArray()));
+  }
+
+  private static Instant momentOf(OffsetDateTime stored) {
+    return stored == null ? null : stored.toInstant();
   }
 
   /** The day of a pause that still lasts, by the calendar of the Old Practice, or null. */
@@ -422,18 +654,18 @@ final class RequestRows {
   /**
    * @param rows one more than fit in the part when there are others after it
    */
-  private static RequestPage page(Connection connection, List<Row> rows, int most)
+  private static RequestPage page(Connection connection, Viewer viewer, List<Row> rows, int most)
       throws SQLException {
     var shown = rows.subList(0, Math.min(rows.size(), most));
     return new RequestPage(
-        shown(connection, shown),
+        shown(connection, viewer, shown),
         rows.size() > most ? shown.getLast().place() : null,
         List.of(),
         null,
         null);
   }
 
-  private static List<ListedRequest> shown(Connection connection, List<Row> rows)
+  private static List<ListedRequest> shown(Connection connection, Viewer viewer, List<Row> rows)
       throws SQLException {
     var entries =
         Directory.entries(
@@ -442,8 +674,18 @@ final class RequestRows {
                 .flatMap(row -> Stream.of(row.entry(), row.namedAs()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet()));
+    var forms =
+        FormEmailRows.news(
+            connection,
+            rows.stream().map(Row::unsigned).filter(Objects::nonNull).collect(Collectors.toSet()),
+            viewer.now());
     return rows.stream()
-        .map(row -> row.make().apply(entries.get(row.entry()), entries.get(row.namedAs())))
+        .map(row ->
+            row.make()
+                .of(
+                    entries.get(row.entry()),
+                    entries.get(row.namedAs()),
+                    forms.getOrDefault(row.unsigned(), FormNews.NONE)))
         .toList();
   }
 
@@ -499,11 +741,28 @@ final class RequestRows {
     return Known.of(Status.class, textOf(connection, request, "status"));
   }
 
+  /** Why it is closed, or null. Also when only a later release knows it. */
+  static ClosedReason closedReasonOf(Connection connection, UUID request) throws SQLException {
+    return Known.of(ClosedReason.class, textOf(connection, request, "closed_reason"));
+  }
+
   /**
    * Whether somebody pressed "Send" and it hasn't left. Whoever wants it to stay so holds the pack.
    */
   static boolean isAboutToLeave(Connection connection, UUID request) throws SQLException {
     return textOf(connection, request, "sending_at") != null;
+  }
+
+  /** When it got the status that it has. */
+  static Instant sinceOf(Connection connection, UUID request) throws SQLException {
+    try (var question =
+        connection.prepareStatement("SELECT status_since FROM transfers.request WHERE id = ?")) {
+      question.setObject(1, request);
+      try (var answer = question.executeQuery()) {
+        answer.next();
+        return answer.getObject(1, OffsetDateTime.class).toInstant();
+      }
+    }
   }
 
   /** For people, such as 7KQ-4TX. It never changes. */

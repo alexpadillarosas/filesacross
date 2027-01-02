@@ -69,6 +69,7 @@ public enum Running {
           SUSPENSION_REMINDER,
           TIME_TO_UNDO,
           SENDINGS_PER_DAY,
+          SENT_PER_DAY,
           SHARED_ENTRIES_PER_DAY,
           SHARED_ENTRY_CALLS_PER_DAY,
           UNFINISHED_FILES,
@@ -111,16 +112,26 @@ public enum Running {
           FORM_EMAILS_PER_DAY,
           FORM_EMAILS_PER_PRACTICE,
           SEARCHED_PAGES,
-          SEARCHED_LETTERS ->
+          SEARCHED_LETTERS,
+          UPLOAD_LINK_EXTENSION,
+          UPLOAD_LINK_WARNING,
+          PAGE_SEARCHES_PER_BROWSER,
+          PAGE_SEARCHES_PER_NETWORK,
+          PAGE_SEARCHES_PER_WIDE_NETWORK,
+          DOWNLOADS_PER_DAY,
+          NOT_OPENED_CALL,
+          LATEST_CALL_AGAIN ->
           NOTHING;
     };
   }
 
   /**
    * Whether a person can choose that a new value counts for what is open, too. When something that
-   * is closed is deleted stays as it was said, and so does the end of a link that was sent.
+   * is closed is deleted stays as it was said.
    */
   public static boolean canCountForOpenWork(Setting setting) {
-    return setting == Setting.REQUEST_TO_SIGN || setting == Setting.REQUEST_TO_SEND;
+    return setting == Setting.REQUEST_TO_SIGN
+        || setting == Setting.REQUEST_TO_SEND
+        || setting == Setting.UPLOAD_LINK;
   }
 }

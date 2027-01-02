@@ -29,7 +29,8 @@ interface SendFormProps {
 export function SendForm({ view, store, people }: SendFormProps) {
   const { t } = useTranslation();
   const { practice } = people;
-  const { sending, problems, kind } = view;
+  const { sending, problems, kind, known } = view;
+  const isTimeOver = typeof known !== 'string' && known.timeOver;
   const id = useId();
   const confirmed = view.files.filter(({ state }) => state === 'confirmed');
   return (
@@ -107,7 +108,17 @@ export function SendForm({ view, store, people }: SendFormProps) {
         </p>
       )}
       {ABOUT_ALL.map(
-        (one) => problems.includes(one) && <Notice key={one} text={t(`upload.problem.${one}`)} />,
+        (one) =>
+          problems.includes(one) && (
+            <Notice
+              key={one}
+              text={t(
+                one === 'refused' && isTimeOver
+                  ? 'upload.problem.refusedOver'
+                  : `upload.problem.${one}`,
+              )}
+            />
+          ),
       )}
       {problems.includes('send-limit') && (
         <Notice

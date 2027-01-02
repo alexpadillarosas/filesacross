@@ -114,6 +114,52 @@ public class Calls {
         });
   }
 
+  /**
+   * SQL: whether a call of the practice about an entry waits for somebody's decision.
+   *
+   * @param entry as SQL
+   */
+  public static String isWaiting(String entry) {
+    return CallRows.isWaiting(entry);
+  }
+
+  /**
+   * Every call that this person can decide about now, the oldest first. Not their own, whatever
+   * role or account they had then, and not one that only the Super Admin can confirm.
+   *
+   * @param caller the same person with the condition of the practice
+   */
+  public static List<AddressTask> toDecide(
+      Connection connection, Gate gate, Caller.Person caller, UUID person) throws SQLException {
+    var mayDecide =
+        isAllowed(gate, caller, Action.DECIDE_SHARED_ENTRY_CALL, Action.CONFIRM_SHARED_ENTRY);
+    var mayDecideAgain =
+        isAllowed(gate, caller, Action.DECIDE_ADDRESS_AGAIN, Action.TAKE_ADDRESS_AGAIN);
+    if (!mayDecide && !mayDecideAgain || onlySuperAdminConfirms(connection)) {
+      return List.of();
+    }
+    var rows =
+        CallRows.toDecide(connection).stream()
+            .filter(row -> row.aboutMark() == null ? mayDecide : mayDecideAgain)
+            .toList();
+    var own =
+        SamePerson.among(connection, rows.stream().map(Row::calledBy).distinct().toList(), person);
+    var others = rows.stream().filter(row -> !own.contains(row.calledBy())).toList();
+    var entries = DirectoryRows.withIds(connection, others.stream().map(Row::entry).toList());
+    return others.stream()
+        .map(row -> new AddressTask(row.id(), entries.get(row.entry()), row.calledAt()))
+        .toList();
+  }
+
+  /**
+   * @param byPerson what the person does
+   * @param forEverybody what follows from it, which needs more of the practice
+   */
+  static boolean isAllowed(Gate gate, Caller.Person caller, Action byPerson, Action forEverybody) {
+    return gate.decide(caller, byPerson) == Decision.ALLOWED
+        && gate.decide(new Caller.Worker(caller.practice()), forEverybody) == Decision.ALLOWED;
+  }
+
   /** A choice of the Super Admin. Calls that wait because of it still wait when it changes back. */
   static boolean onlySuperAdminConfirms(Connection connection) throws SQLException {
     return SettingValues.choice(connection, Setting.WHO_MAY_CONFIRM) == ONLY_SUPER_ADMIN;

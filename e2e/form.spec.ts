@@ -1784,7 +1784,11 @@ const END = 'End this Request';
 const WITHDRAW = 'Withdraw it, because the patient changed their mind';
 const CLOSE = 'Close it for another reason';
 const KEEP = 'Keep it as it is';
+const REOPEN = 'Open this Request again';
 const NO_UNDO = "You can't undo this. If the Request is needed after all, prepare a new one.";
+/** Only what is closed can be opened again. */
+const UNDO =
+  'You can open it again until it is deleted, but not once the form is signed for the others.';
 
 for (const mode of MODES) {
   // Once on each device.
@@ -1828,7 +1832,7 @@ for (const mode of MODES) {
       await expect(button(staff, WITHDRAW)).toBeFocused();
       await button(staff, CLOSE).press('Enter');
       await expect(heading('Close this Request?')).toBeFocused();
-      await expect(staff.getByText(NO_UNDO, { exact: true })).toBeVisible();
+      await expect(staff.getByText(UNDO, { exact: true })).toBeVisible();
       await expect(staff.getByText(/30 days after it ends, it is deleted for good/)).toBeVisible();
       await expectReadableWhenNarrow(staff);
       await button(staff, KEEP).press('Enter');
@@ -1867,6 +1871,10 @@ for (const mode of MODES) {
         staff.getByText('The Request ended. Closed by your practice: Another reason.'),
       ).toBeVisible();
       await expect(heading(END)).toHaveCount(0);
+      await expect(heading(REOPEN)).toBeVisible();
+      await expect(
+        staff.getByText(/^The same form is still waiting for a signature/),
+      ).toBeVisible();
       await expectScreen(staff, 'Request', mode);
       await expect(page.getByText('The staff changed something on this form.')).toBeVisible();
       await expect(page.getByText(platypus)).toHaveCount(0);
@@ -1891,6 +1899,17 @@ for (const mode of MODES) {
       await expectScreen(page, 'This form is closed', mode);
       await expect(page.getByText('Nothing was signed. Please speak to the staff.')).toBeVisible();
       await expectNothingLeft(tablet.context, page, about);
+      // What a patient withdrew is never opened again.
+      await expect(heading("This Request can't be opened again")).toBeVisible();
+      await expect(button(staff, 'Open it again')).toHaveCount(0);
+    });
+
+    await test.step('once the form is signed, the one that is closed stays closed', async () => {
+      inDatabase(`UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}'`);
+      await staff.goto(`${STAFF}/requests/${pack.request}`);
+      await expect(staff.getByText(/^It was closed before the form was signed/)).toBeVisible();
+      await expect(button(staff, 'Open it again')).toHaveCount(0);
+      await expectScreen(staff, 'Request', mode);
     });
 
     await end();
@@ -1906,15 +1925,16 @@ for (const mode of MODES) {
     const says = (name: string) => question(name).locator(':scope > p:not(:empty)');
     /** The patient, the Old Practice and the Reference. */
     const which = /^.+, .+, [2-9A-Z]{3}-[2-9A-Z]{3}$/;
+    const noUndo =
+      "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.";
     const signed = [
-      "You can't undo this. If the Request is needed after all, prepare a new one, which needs a new signature.",
       'This Request is signed, so it stays in your finished Requests, with the signed form. Nothing about the patient is deleted.',
       'The same signature is for 1 other Request too. That one goes on unchanged.',
     ];
 
     await test.step('it changes while the question is open', async () => {
       await button(staff, CLOSE).press('Enter');
-      await expect(says('Close this Request?').nth(2)).toHaveText(NO_UNDO);
+      await expect(says('Close this Request?').nth(2)).toHaveText(UNDO);
       await staff.getByRole('combobox', { name: 'Reason' }).selectOption({ index: 1 });
       inDatabase(
         `UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '${pack.id}';` +
@@ -1937,6 +1957,7 @@ for (const mode of MODES) {
       await expect(says('Withdraw this Request?')).toHaveText([
         which,
         "Withdraw it only if the patient changed their mind and doesn't give permission any more. If your practice has another reason, close the Request instead.",
+        noUndo,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);
@@ -1945,6 +1966,7 @@ for (const mode of MODES) {
       await expect(says('Close this Request?')).toHaveText([
         which,
         'Close it if your practice has a reason of its own. If the patient changed their mind, withdraw the Request instead.',
+        /^You can open it again before \d+ \w+ \d{4}, without a new signature\.$/,
         ...signed,
       ]);
       await expectReadableWhenNarrow(staff);

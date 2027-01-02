@@ -81,6 +81,20 @@ final class CallRows {
       """
           .formatted(IS_OVER);
 
+  /**
+   * SQL: whether a call of the practice about an entry waits for somebody's decision.
+   *
+   * @param entry as SQL
+   */
+  static String isWaiting(String entry) {
+    return """
+    EXISTS (SELECT FROM transfers.directory_call c
+        LEFT JOIN transfers.directory_address a ON a.entry_id = c.entry_id
+      WHERE c.entry_id = %s AND c.state = 'WAITING' AND NOT (%s))\
+    """
+        .formatted(entry, IS_OVER);
+  }
+
   private CallRows() {}
 
   static Optional<Row> ofForm(Connection connection, UUID form) throws SQLException {
@@ -126,6 +140,30 @@ final class CallRows {
       question.setObject(1, before, Types.OTHER);
       question.setObject(2, before, Types.OTHER);
       question.setInt(3, most);
+      return read(question);
+    }
+  }
+
+  /**
+   * Those that a second person of the practice can decide about now, the oldest first: the entry is
+   * one that can be used, and nobody at the Old Practice marked our emails as spam. {@link
+   * Calls#decide} has the same rules.
+   */
+  static List<Row> toDecide(Connection connection) throws SQLException {
+    try (var question =
+        connection.prepareStatement(
+            SELECT
+                + """
+                WHERE c.state = 'WAITING' AND NOT (%s)
+                  AND NOT e.needs_approval AND e.same_as IS NULL AND NOT e.is_rejected
+                  AND (c.about_mark IS NULL OR NOT EXISTS (
+                    SELECT FROM transfers.directory_address b
+                    WHERE b.address = a.address AND b.problem = 'COMPLAINT')
+                    AND NOT EXISTS (SELECT FROM transfers.stopped_mailbox s
+                      WHERE s.address = a.address AND s.problem = 'COMPLAINT'))
+                ORDER BY c.called_at, c.id\
+                """
+                    .formatted(IS_OVER))) {
       return read(question);
     }
   }

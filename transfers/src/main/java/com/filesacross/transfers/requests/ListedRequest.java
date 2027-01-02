@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param since when it got its status
  * @param days since then, by the calendar of the practice
  * @param appointment or null
+ * @param isUrgent whether somebody chose that, the last time that it was sent
  * @param isAboutToLeave whether somebody pressed "Send" and it hasn't left
  * @param email what is known of the newest email, only while it is sent and nobody opened it, or
  *     null
@@ -31,9 +32,15 @@ import java.util.UUID;
  * @param pausedUntil the day at the Old Practice on which its reminders go on, or null when they
  *     aren't paused. Never why
  * @param askedOn the day on which the Old Practice wants to be reminded, or null once that is done
+ * @param linkEndsOn the day at the practice on which the time of its link is over, or null as long
+ *     as the practice isn't told of it: see {@link LinkDeadlines}
+ * @param isLinkOver whether that moment has come, so that the Request closes soon. Not while the
+ *     Old Practice still finishes
+ * @param needs what it needs from whoever asks. Another person can see something else
  */
 public record ListedRequest(
     UUID id,
+    UUID pack,
     String reference,
     String patient,
     DirectoryEntry oldPractice,
@@ -42,7 +49,9 @@ public record ListedRequest(
     ClosedReason reason,
     Instant since,
     long days,
+    Instant createdAt,
     LocalDate appointment,
+    boolean isUrgent,
     boolean isAboutToLeave,
     EmailState email,
     boolean isLocked,
@@ -52,4 +61,7 @@ public record ListedRequest(
     boolean isToSendAgain,
     boolean isTwice,
     LocalDate pausedUntil,
-    LocalDate askedOn) {}
+    LocalDate askedOn,
+    LocalDate linkEndsOn,
+    boolean isLinkOver,
+    Needs needs) {}

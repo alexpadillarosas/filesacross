@@ -309,6 +309,11 @@ public enum Setting {
   SENDINGS_PER_DAY(
       "request.sendings-per-day", Type.COUNT, 20, 5, 100, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
   /**
+   * Of one request, whatever the reason for each was. One whose email surely never left doesn't
+   * count. So nobody fills the mailbox of another business.
+   */
+  SENT_PER_DAY("request.sent-per-day", Type.COUNT, 3, 1, 10, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
    * For the link with which somebody sends files to the practice. The clock starts when it is sent.
    */
   UPLOAD_LINK(
@@ -546,7 +551,66 @@ public enum Setting {
       5_000,
       50_000,
       ChangedBy.SUPER_ADMIN,
-      Behaviour.LIVE);
+      Behaviour.LIVE),
+  /** So much longer a link works when somebody gives it more time, up to {@link #LONGEST_LINK}. */
+  UPLOAD_LINK_EXTENSION(
+      "upload-link.extension", Type.DAYS, 30, 7, 60, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How long before the end of such a link the practice is told. Halfway through its life, when
+   * that is later.
+   */
+  UPLOAD_LINK_WARNING(
+      "upload-link.warning", Type.DAYS, 7, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /**
+   * How often one browser can search the Old Practices from a public page within an hour (G-10).
+   * Whoever can't search any more types the name instead. It is never more than the next one.
+   */
+  PAGE_SEARCHES_PER_BROWSER(
+      "page.searches-per-browser-per-hour",
+      Type.COUNT,
+      100,
+      30,
+      300,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /** The same for everybody on one internet connection, over all public pages. */
+  PAGE_SEARCHES_PER_NETWORK(
+      "page.searches-per-network-per-hour",
+      Type.COUNT,
+      1000,
+      300,
+      5000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * The same for 65,536 neighbouring networks of IPv6, because one customer can have so many. It is
+   * never less than the one before.
+   */
+  PAGE_SEARCHES_PER_WIDE_NETWORK(
+      "page.searches-per-wide-network-per-hour",
+      Type.COUNT,
+      5000,
+      5000,
+      50_000,
+      ChangedBy.SUPER_ADMIN,
+      Behaviour.LIVE),
+  /**
+   * Of the received files of one request, all together. One person gets at most half of them, so
+   * that nobody can use up what the others need. That is three times as many as {@link
+   * #UPLOAD_FILES}, and far more than anybody needs, so it stops only programs. It doesn't limit
+   * how many different files somebody can take with a session that isn't theirs.
+   */
+  DOWNLOADS_PER_DAY(
+      "download.per-day", Type.COUNT, 600, 100, 3000, ChangedBy.SUPER_ADMIN, Behaviour.LIVE),
+  /**
+   * After so many full weekdays, somebody phones an Old Practice that hasn't opened a request. It
+   * is a number and no time, because weekends don't count.
+   */
+  NOT_OPENED_CALL(
+      "call.not-opened", Type.COUNT, 3, 1, 10, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE),
+  /** For so long at most somebody can put off a call. A day that was chosen before stays. */
+  LATEST_CALL_AGAIN(
+      "call.latest-again", Type.DAYS, 14, 1, 30, ChangedBy.PRACTICE_ADMIN, Behaviour.LIVE);
 
   public enum Type {
     COUNT,

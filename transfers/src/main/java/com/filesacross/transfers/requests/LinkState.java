@@ -10,10 +10,17 @@ public enum LinkState {
   /** Never again, because the practice doesn't want the Record any more. */
   STOPPED,
   /** After too many wrong codes, until Staff unlock it. */
-  LOCKED;
+  LOCKED,
+  /** Never again, because its time is over, or was when the Request ended. */
+  EXPIRED,
+  /**
+   * Its time is over too, but whoever began to send files before that can finish: see {@link
+   * Finishing}. Nothing new can begin.
+   */
+  FINISHING;
 
   /** Whether it can't work again, whatever happens. */
   boolean isOver() {
-    return this == ENDED || this == STOPPED;
+    return this == ENDED || this == STOPPED || this == EXPIRED;
   }
 }

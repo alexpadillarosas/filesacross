@@ -5,6 +5,7 @@ import com.filesacross.core.database.PracticeScope;
 import com.filesacross.core.database.Transactions;
 import com.filesacross.core.gate.Action;
 import com.filesacross.core.history.Actor;
+import com.filesacross.core.history.History;
 import com.filesacross.core.names.TypedName;
 import com.filesacross.core.practices.PracticeLock;
 import com.filesacross.core.signin.SignedIn;
@@ -12,6 +13,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,9 +45,10 @@ public class RequestStops {
   /**
    * What the page showed when the person decided.
    *
+   * @param since when it got that status
    * @param telling what the Old Practice would hear
    */
-  public record Shown(Status status, EndNotices.Telling telling) {}
+  public record Shown(Status status, Instant since, EndNotices.Telling telling) {}
 
   /** Because the Patient changed their mind. Nobody can open it again. */
   public StopResult withdraw(PracticeScope scope, SignedIn who, UUID request, Shown shown) {
@@ -122,7 +126,7 @@ public class RequestStops {
             return new StopResult.Received();
           }
           if (!canBeStopped(now.status(), reasonOf(why))
-              || !isAsShown(now.status(), shown.status(), why)
+              || !isAsShown(connection, request, now, shown, why)
               // Otherwise nobody would phone an Old Practice that no email tells.
               || notices.tellingOf(connection, request) != shown.telling()) {
             return new StopResult.ChangedMeanwhile();
@@ -160,19 +164,25 @@ public class RequestStops {
   /**
    * Whether the person has read what is so now. After sending, the question is the same whatever
    * the Old Practice does meanwhile, so its answer never stops a withdrawal. But files that arrived
-   * would be deleted, and somebody who closes it must know that.
+   * would be deleted, and somebody who closes it must know that. And when somebody opened it again
+   * since then, an old page doesn't undo that.
    */
-  private static boolean isAsShown(Status now, Status shown, StaffClosing why) {
-    return now == shown
-        || now.isAfterSending()
-            && shown.isAfterSending()
-            && (why == null || now != Status.BEING_CHECKED);
+  private static boolean isAsShown(
+      Connection connection, UUID request, Held now, Shown shown, StaffClosing why)
+      throws SQLException {
+    if (!now.status().isAfterSending()) {
+      return now.status() == shown.status() && now.since().equals(shown.since());
+    }
+    return (now.status() == shown.status()
+            || shown.status().isAfterSending()
+                && (why == null || now.status() != Status.BEING_CHECKED))
+        && History.turns(connection, request, Status.CLOSED, shown.since()).outOf() == 0;
   }
 
   /**
    * @param why null unless Staff closed it and said why
    */
-  private record Held(Status status, ClosedReason reason, StaffClosing why) {
+  private record Held(Status status, Instant since, ClosedReason reason, StaffClosing why) {
 
     private boolean isFor(StaffClosing wanted) {
       return wanted == null
@@ -190,8 +200,8 @@ public class RequestStops {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT status, closed_reason, closed_choice, closed_note FROM transfers.request
-            WHERE id = ? FOR NO KEY UPDATE\
+            SELECT status, closed_reason, closed_choice, closed_note, status_since
+            FROM transfers.request WHERE id = ? FOR NO KEY UPDATE\
             """)) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
@@ -199,6 +209,7 @@ public class RequestStops {
             ? Optional.of(
                 new Held(
                     Known.of(Status.class, answer.getString(1)),
+                    answer.getObject(5, OffsetDateTime.class).toInstant(),
                     Known.of(ClosedReason.class, answer.getString(2)),
                     RequestRows.closing(answer.getString(3), answer.getString(4))))
             : Optional.empty();
