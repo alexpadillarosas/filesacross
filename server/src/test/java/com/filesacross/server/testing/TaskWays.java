@@ -227,19 +227,15 @@ public class TaskWays {
         var which = all.opened();
         receive(which, "record.pdf");
         block(which, 1);
-        // Nobody can confirm them, so only their time ends it. That is a reason of its own.
-        yield waiting(
-            which,
-            () -> {
-              letFilesEnd(which);
-              all.close(which);
-            });
+        // Nobody can confirm them, so without this only their time ends it, which is another
+        // reason.
+        yield waiting(which, () -> askForMore(which));
       }
       case NOT_COLLECTED -> {
         var which = all.opened();
         receive(which, "record.pdf");
         letFilesEnd(which);
-        yield waiting(which, () -> all.close(which));
+        yield waiting(which, () -> askForMore(which));
       }
       case TELL_PATIENT -> {
         var which = all.opened();
@@ -557,6 +553,28 @@ public class TaskWays {
     releases.runDue();
     assertThat(all.statusOf(which)).isEqualTo("RECEIVED");
     return files;
+  }
+
+  /** Something is missing, so the Old Practice gets a new link at once, whose email waits alone. */
+  public void askForMore(Sent which) {
+    emails.sendDue();
+    var page = all.page(which);
+    var staff = practices.person(which.practice(), "STAFF");
+    var body = new HashMap<String, Object>();
+    body.put("pressedBy", staff.email());
+    body.put("press", UUID.randomUUID());
+    body.put("status", page.getString("status"));
+    body.put("address", page.getString("moreFiles.address"));
+    body.put("newest", page.getString("moreFiles.newest"));
+    body.put("message", remember("Invented: what is missing"));
+    post(which.practice(), staff, "requests/%s/more-files".formatted(which.request()), body);
+    assertThat(all.statusOf(which)).isEqualTo("SENT");
+  }
+
+  /** The same Request with the link that its Old Practice got for more files. */
+  public Sent openedForMore(Sent which) {
+    var link = requests.openNewest(which.link());
+    return new Sent(which.practice(), which.entry(), which.request(), which.address(), link);
   }
 
   /** Somebody downloads each one that isn't blocked, and then says that they are the right ones. */

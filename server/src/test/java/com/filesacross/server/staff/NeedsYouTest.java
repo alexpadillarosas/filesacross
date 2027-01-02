@@ -440,6 +440,43 @@ class NeedsYouTest {
   }
 
   /**
+   * Whoever asked for the blocked files again needn't phone for them, also once others are here.
+   */
+  @Test
+  void blockedFilesThatWereAskedForAgainNeedNobody() {
+    ways.begin();
+    var which = all.opened();
+    ways.receive(which, "record.pdf", "letter.pdf");
+    ways.block(which, 1);
+    assertThat(reasonsOf(which)).containsExactly("RECORD_ARRIVED", "FILE_BLOCKED");
+    clock.forward(Duration.ofMinutes(1));
+    ways.askForMore(which);
+    assertThat(reasonsOf(which)).isEmpty();
+    clock.forward(Duration.ofMinutes(1));
+    ways.receive(ways.openedForMore(which), "again.pdf");
+    assertThat(reasonsOf(which)).containsExactly("RECORD_ARRIVED");
+    // Of the first time, but found only now, so nobody knew of it when they asked.
+    clock.forward(Duration.ofMinutes(1));
+    ways.block(which, 1);
+    assertThat(reasonsOf(which)).containsExactly("RECORD_ARRIVED", "FILE_BLOCKED");
+    sameEverywhere(which.practice());
+  }
+
+  /** The reminders and the days of waiting are about the new link from then on. */
+  @Test
+  void theTimeBeforeMoreFilesWereAskedForIsNoReasonToPhone() {
+    ways.begin();
+    var which = all.opened();
+    ways.ranOut(which);
+    assertThat(reasonsOf(which)).contains("RAN_OUT");
+    all.openAgain(which);
+    ways.receive(which, "record.pdf");
+    ways.askForMore(which);
+    assertThat(reasonsOf(which)).isEmpty();
+    sameEverywhere(which.practice());
+  }
+
+  /**
    * Somebody phoned already, so the next step is the one of the second person. It is about what
    * went out before, so a practice that may send nothing new can do it too.
    */
@@ -558,7 +595,7 @@ class NeedsYouTest {
               "DELETE FROM transfers.signing_pack WHERE id = '%s'"
                   .formatted(all.one().signingPack());
         };
-    var before = what.equals("goes") ? "FROM transfers.signing_pack p LEFT JOIN" : "DISTINCT";
+    var before = what.equals("goes") ? "LEFT JOIN transfers.signer s" : "DISTINCT";
     var staff = practices.person(all.one(), "STAFF");
     var hasChanged = new AtomicBoolean();
     var tasks =
@@ -1144,17 +1181,114 @@ class NeedsYouTest {
     assertThat(statements(staff.id(), session)).isEqualTo(statements);
   }
 
+  /** A call to somebody about each of 5,000, and every second one was signed on its own paper. */
+  @Test
+  void whoSignedEachOfManyIsOneQuestion() {
+    helper.makeTablesNew();
+    ways.begin();
+    var practice = all.one();
+    var entry = all.entry("NSW");
+    practices.confirmAddress(practice, entry, "records.%s@old.example".formatted(entry));
+    addMany(practice, entry);
+    change(
+        """
+        INSERT INTO transfers.patient_call (id, practice_id, request_id, about, made_at)
+          SELECT gen_random_uuid(), practice_id, id, 'PROBLEM', '2026-12-23T01:00:00Z'
+          FROM transfers.request WHERE practice_id = '%1$s' AND id = pack_id;
+        INSERT INTO transfers.paper_form (request_id, practice_id, print_id, file_id, kind, signed_on,
+            signer_name, signer_phone, authority, confirmed_by, confirmed_at)
+          SELECT r.id, r.practice_id, gen_random_uuid(), gen_random_uuid(), 'PDF', '2026-12-09',
+            'Pia Invented-Many', '0491570157', 'PARENT', '%2$s', '2026-12-09T01:00:00Z'
+          FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+          WHERE r.practice_id = '%1$s' AND r.id = p.id
+            AND substring(p.patient_name FROM '[0-9]+$')::int %% 2 = 0;
+        UPDATE transfers.signing_pack SET someone_else_signs = true
+          WHERE id IN (SELECT request_id FROM transfers.paper_form)\
+        """
+            .formatted(practice.id(), practice.practiceAdmin()));
+    helper.asAdministrator(ANALYZE + ", transfers.paper_form");
+    var staff = practices.person(practice, "STAFF");
+    var session = practices.sessionOf(staff);
+    var tasks = seen.of(practice, staff);
+    assertThat(tasks.getList("tasks.findAll { it.step == 'PHONE_PATIENT' }.phone"))
+        .hasSize(5000)
+        .filteredOn("0491570157"::equals)
+        .hasSize(2500);
+    isFast(session, "needs-you", "needs-you/mark");
+  }
+
+  /**
+   * The same when files have arrived for nearly half of them, each with one that has a virus, and
+   * somebody has asked for more once. So each row asks when that was.
+   */
+  @Test
+  void amongManyWithBlockedFilesItIsFast() {
+    helper.makeTablesNew();
+    ways.begin();
+    var which = all.opened();
+    ways.receive(which, "record.pdf", "letter.pdf");
+    ways.block(which, 1);
+    var practice = which.practice();
+    addMany(practice, which.entry());
+    change(
+        """
+        CREATE TEMP TABLE arrived AS
+          SELECT id FROM transfers.request WHERE practice_id = '%1$s' AND status = 'SENT';
+        UPDATE transfers.request SET status = 'RECEIVED', paused_until = NULL
+          WHERE id IN (SELECT id FROM arrived);
+        INSERT INTO transfers.delivery SELECT copy.* FROM arrived, transfers.delivery v
+          CROSS JOIN LATERAL jsonb_populate_record(v, jsonb_build_object('id', arrived.id,
+            'request_id', arrived.id)) copy
+          WHERE v.request_id = '%2$s';
+        INSERT INTO core.incoming_file SELECT copy.* FROM arrived, transfers.delivery v
+          JOIN core.incoming_file f ON f.subject_id = v.id
+          CROSS JOIN LATERAL jsonb_populate_record(f, jsonb_build_object('id', gen_random_uuid(),
+            'stored_name', gen_random_uuid(), 'subject_id', arrived.id)) copy
+          WHERE v.request_id = '%2$s';
+        INSERT INTO transfers.files_asked (id, practice_id, request_id, after_round, message,
+          asked_by, press, asked_at)
+        SELECT gen_random_uuid(), '%1$s', id, 0, 'Invented', '%3$s', gen_random_uuid(), '%4$s'
+        FROM arrived;
+        DROP TABLE arrived\
+        """
+            .formatted(
+                practice.id(),
+                which.request(),
+                practice.practiceAdmin(),
+                clock.instant().plusSeconds(60)));
+    helper.asAdministrator(
+        ANALYZE + ", transfers.delivery, transfers.files_asked, core.incoming_file");
+    var session = practices.sessionOf(practices.person(practice, "STAFF"));
+    var tasks = getIn(session, here(practice, "needs-you")).jsonPath();
+    // Nobody asked for the blocked one of the Request that was there first.
+    assertThat(
+            tasks.getList("tasks.findAll { it.reasons.reason.contains('FILE_BLOCKED') }.request"))
+        .isEqualTo(List.of(which.request()));
+    assertThat(
+            tasks.getList("tasks.findAll { it.reasons.reason.contains('RECORD_ARRIVED') }.request"))
+        .hasSize(2351);
+    isFast(practice, session, "needs-you", "needs-you/mark", "requests/list");
+  }
+
   private String here(String what) {
-    return "/api/staff/practices/%s/%s".formatted(all.one().id(), what);
+    return here(all.one(), what);
+  }
+
+  private static String here(Practice practice, String what) {
+    return "/api/staff/practices/%s/%s".formatted(practice.id(), what);
   }
 
   private void isFast(String session, String... pages) {
+    isFast(all.one(), session, pages);
+  }
+
+  private static void isFast(Practice practice, String session, String... pages) {
     for (var what : pages) {
       var start = System.nanoTime();
       var answer =
           what.endsWith("list")
-              ? postIn(session, here(what), Map.of("list", "OPEN"))
-              : getIn(session, here(what));
+              ? postIn(session, here(practice, what), Map.of("list", "OPEN"))
+              : getIn(session, here(practice, what));
       var time = Duration.ofNanos(System.nanoTime() - start);
       answer.then().statusCode(200);
       LOG.infof("%s took %d ms", what, time.toMillis());
@@ -1162,13 +1296,19 @@ class NeedsYouTest {
     }
   }
 
+  /** With References that no other Request has. */
   private void addMany(Practice practice, UUID entry) {
     change(
         """
-        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS link, n,
-            '%4$s' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1), ''
-              ORDER BY digit) AS digits
-          FROM generate_series(1, 5000) n, generate_series(0, 4) digit GROUP BY n;
+        CREATE TEMP TABLE many AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS link,
+            (row_number() OVER (ORDER BY free.n))::int AS n, digits
+          FROM (SELECT n, '%4$s' || string_agg(substr('23456789', ((n / (8 ^ digit)::int) %% 8) + 1, 1),
+                '' ORDER BY digit) AS digits
+              FROM generate_series(1, 5000 + (SELECT count(*) FROM transfers.request)::int) n,
+                generate_series(0, 4) digit GROUP BY n) free
+          WHERE NOT EXISTS (SELECT FROM transfers.request r
+            WHERE r.reference = left(digits, 3) || '-' || right(digits, 3))
+          ORDER BY free.n LIMIT 5000;
         INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
           patient_phone, someone_else_signs, form_id, prepared_by, prepared_at, practice_id)
         SELECT id, 'Mia Invented-Many ' || n, '1970-02-03', 'mia@patient.example', '0491570006',

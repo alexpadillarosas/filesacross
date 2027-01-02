@@ -70,7 +70,27 @@ class Services(BaseHTTPRequestHandler):
         (HERE / "changes" / entry[1]).parent.mkdir(parents=True, exist_ok=True)
         return HERE / "changes" / entry[1]
 
+    def is_signed(self, asked):
+        return asked.get("X-Amz-Security-Token") == "invented-role-token" and "X-Amz-Signature" in asked
+
+    # The store of signed forms, as paper-one asks it: with a signature in the address.
+    def evidence(self):
+        address = urlsplit(self.path)
+        asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
+        if not self.is_signed(asked):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            return self.xml_problem(403, "AccessDenied")
+        self.path = address.path
+        if self.command == "PUT":
+            return self.do_PUT()
+        if file := self.file():
+            if not file.exists():
+                return self.xml_problem(404, "NoSuchKey")
+            self.send(200, file.read_bytes(), [("ETag", '"invented"')])
+
     def do_PUT(self):
+        if self.path.startswith("/invented-evidence/") and "X-Amz-Signature" in self.path:
+            return self.evidence()
         if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         content = self.rfile.read(int(self.headers["Content-Length"]))
@@ -99,6 +119,8 @@ class Services(BaseHTTPRequestHandler):
             self.send(200, b"")
 
     def do_GET(self):
+        if self.path.startswith("/invented-evidence/") and "X-Amz-Signature" in self.path:
+            return self.evidence()
         if self.path.startswith(("/invented-incoming/", "/invented-records/")):
             return self.incoming()
         if file := self.file():
@@ -131,7 +153,7 @@ class Services(BaseHTTPRequestHandler):
             return self.xml_problem(int(status), name)
         address = urlsplit(self.path)
         asked = {one: found[0] for one, found in parse_qs(address.query, keep_blank_values=True).items()}
-        if asked.get("X-Amz-Security-Token") != "invented-role-token" or "X-Amz-Signature" not in asked:
+        if not self.is_signed(asked):
             return self.xml_problem(403, "AccessDenied")
         if address.path.startswith("/invented-records/"):
             return self.records(address.path.removeprefix("/invented-records/"), asked)

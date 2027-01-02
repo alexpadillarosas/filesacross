@@ -13,7 +13,7 @@ import './i18n';
 import words from './i18n/en-AU.json';
 import { forgetOpenedPage, startOpenedPage } from './shared/openedPage';
 import { PRIMEREACT } from './shared/primereact';
-import { waiting } from './testing/inventedRequests';
+import { scanIn, waiting } from './testing/inventedRequests';
 
 const nothing = () => new Response(null, { status: 204 });
 const problem = (status: number, code: string) => () =>
@@ -6480,6 +6480,18 @@ describe('a Request', () => {
     expect(bodies(PREPARE)[0]).toMatchObject({ oldPractices: ['harbour'] });
   });
 
+  it('of which one is signed on paper says what to do instead of correcting it', async () => {
+    const requests = [requestTo(HARBOUR, 'WAITING_FOR_SIGNATURE')];
+    answers[FIND] = saved({ state: 'SIGNED', requests });
+    await open(`/prepare/${PACK}`);
+    expect(text()).toContain("The form is signed, so these details can't change any more.");
+    expect(text()).toContain('If something is wrong, prepare a new Request');
+    expect(screen.queryByLabelText('Full name')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Prepare a new Request with these details' }),
+    ).toBeTruthy();
+  });
+
   it('that is signed can still get another appointment', async () => {
     const SIGNED = { state: 'SIGNED', requests: [requestTo(HARBOUR, 'SENT')] };
     answers[FIND] = saved({ ...SIGNED, appointment: '2027-02-03' });
@@ -6508,11 +6520,16 @@ describe('a Request', () => {
 
   it('that has ended can only be prepared again', async () => {
     const closed = { ...requestTo(HILL, 'CLOSED', '222-222'), closedReason: 'EXPIRED' };
-    answers[FIND] = saved({ state: 'ENDED', requests: [requestTo(HARBOUR, 'COMPLETE'), closed] });
+    answers[FIND] = saved({
+      ...{ state: 'ENDED', canCheckPatient: true, patientCheck: undefined },
+      requests: [requestTo(HARBOUR, 'COMPLETE'), closed],
+    });
     await open(`/prepare/${PACK}`);
     expect(text()).toContain('Closed: the link for the Old Practice expired');
     expect(text()).toContain('This Request has ended');
     expect(screen.queryByLabelText(WHEN)).toBeNull();
+    // Only the page of the Request says what a check is for now.
+    expect(text()).not.toContain(words.patientCheck.field);
     await press('Prepare a new Request with these details');
     expect(valueOf('Full name')).toBe('Zoë Invented');
     expect(screen.getAllByRole('listitem').map((one) => one.textContent)).toEqual([
@@ -6945,6 +6962,7 @@ describe('the Requests', () => {
     sentOthers: [],
     filesDeleted: false,
     perhapsWrong: [],
+    askedFiles: [],
     rounds: [],
     ended: [],
     refusedToo: [],
@@ -7475,6 +7493,17 @@ describe('the Requests', () => {
         ...{ ...change, from: 'READY_TO_SEND', to: 'CLOSED', closedReason: 'CLOSED_BY_STAFF' },
         choice: 'NOT_BELIEVED',
       }),
+      // On paper.
+      ...['FORM_PRINTED', 'PAPER_FORM_CONFIRMED'].flatMap((event) => [
+        entry(`47 ${event}`, { event, version: 2 }),
+        entry(`48 ${event}`, { event }),
+      ]),
+      entry('49', { event: 'PAPER_FORM_ATTACHED' }),
+      entry('50', { event: 'PAPER_FORM_OPENED' }),
+      ...['PHONE', 'EMAIL'].map((device) =>
+        entry(`51 ${device}`, { event: 'SIGNING_ENDED', device, formEnded: 'SIGNED_ON_PAPER' }),
+      ),
+      entry('52', { event: 'SIGNED_FORM_COPY_SAVED', actor: 'VISITOR', name: null }),
     ];
     answers[OPEN] = one({ history });
     await open('/requests/one');
@@ -7549,6 +7578,15 @@ describe('the Requests', () => {
       `The patient signed the form on a device, from a link that was emailed, with a drawn signature.${when}Kim Invented`,
       `The form was sent back, from a link that was emailed. ${words.signing.correction.NAME}${when}Kim Invented`,
       `The Request ended. Closed by your practice: We don't believe that this person is the patient.${when}Kim Invented`,
+      `Version 2 of the form was opened to print it.${when}Kim Invented`,
+      `The form was opened to print it.${when}Kim Invented`,
+      `The scan of version 2 was confirmed as the signed form.${when}Kim Invented`,
+      `The scan was confirmed as the signed form.${when}Kim Invented`,
+      `A scan of the form on paper was attached.${when}Kim Invented`,
+      `The scan of the form on paper was opened.${when}Kim Invented`,
+      `The form was closed on a personal phone, because one of its Requests was signed on paper.${when}Kim Invented`,
+      `The link to the emailed form ended, because one of its Requests was signed on paper.${when}Kim Invented`,
+      `The signed form was given to the old practice.${when}somebody who wasn't signed in`,
     ]);
   });
 
@@ -10955,6 +10993,7 @@ describe('the Requests', () => {
       answers[OPEN] = one({ status: 'WAITING_FOR_SIGNATURE' });
       answers[FORM] = stage('NOT_OPEN');
       answers[CODE] = code();
+      answers[`GET practices/${PRACTICE}/requests/one/paper-form`] = () => Response.json(scanIn());
     });
 
     async function show() {

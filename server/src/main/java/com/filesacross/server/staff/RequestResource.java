@@ -14,6 +14,7 @@ import com.filesacross.server.access.SignIn;
 import com.filesacross.server.staff.DirectoryResource.AskedOldPracticeAnswer;
 import com.filesacross.server.staff.DirectoryResource.OldPracticeAnswer;
 import com.filesacross.server.staff.NeedsYouResource.NeedAnswer;
+import com.filesacross.server.staff.PaperFormResource.PaperFormAnswer;
 import com.filesacross.server.staff.PatientCheckResource.PatientCheckAnswer;
 import com.filesacross.server.staff.RequestNoteResource.NoteAnswer;
 import com.filesacross.server.staff.SignedFormResource.SignedFormAnswer;
@@ -31,6 +32,7 @@ import com.filesacross.transfers.requests.DeliveryKind;
 import com.filesacross.transfers.requests.EndNotices.Telling;
 import com.filesacross.transfers.requests.EndNotices.Told;
 import com.filesacross.transfers.requests.EndedMeanwhile;
+import com.filesacross.transfers.requests.ExistingRequest;
 import com.filesacross.transfers.requests.FormEmailProblem;
 import com.filesacross.transfers.requests.FormProblem;
 import com.filesacross.transfers.requests.FoundRequests;
@@ -589,6 +591,7 @@ public class RequestResource {
    * @param told what somebody told the Patient, or whoever signed, on the phone, or what an email
    *     to them said or was to say, or null
    * @param notTold why that email told nobody, or null
+   * @param version that stands on the form on paper that it is about, or null
    */
   @Schema(
       name = "RequestHistoryEntry",
@@ -631,7 +634,8 @@ public class RequestResource {
       Integer blocked,
       CallAbout callTo,
       PatientMessage told,
-      PatientMessages.NotTold notTold) {
+      PatientMessages.NotTold notTold,
+      Integer version) {
 
     /** Never a name, because this can get into a log. */
     @Override
@@ -678,7 +682,8 @@ public class RequestResource {
           entry.blocked(),
           entry.callTo(),
           entry.told(),
-          entry.notTold());
+          entry.notTold(),
+          entry.version());
     }
   }
 
@@ -779,7 +784,14 @@ public class RequestResource {
   @Schema(
       name = "OtherRequest",
       requiredProperties = {"id", "reference", "preparedAt"})
-  public record OtherRequestAnswer(UUID id, String reference, Instant preparedAt) {}
+  public record OtherRequestAnswer(UUID id, String reference, Instant preparedAt) {
+
+    private static List<OtherRequestAnswer> of(List<ExistingRequest> others) {
+      return others.stream()
+          .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
+          .toList();
+    }
+  }
 
   /**
    * Somebody pressed "Send", and it hasn't left.
@@ -840,9 +852,7 @@ public class RequestResource {
               ? null
               : new PendingAnswer(pending.by(), pending.address(), pending.left().toMillis()),
           sending.notSent(),
-          sending.others().stream()
-              .map(one -> new OtherRequestAnswer(one.id(), one.reference(), one.preparedAt()))
-              .toList(),
+          OtherRequestAnswer.of(sending.others()),
           sending.isUploadOn());
     }
   }
@@ -1021,6 +1031,8 @@ public class RequestResource {
    * @param senderName as somebody of the Old Practice typed it
    * @param round which sending it was, as the History says it, too
    * @param kind left out when this version doesn't know it
+   * @param forMore whether it came after somebody asked for more files. Then the kind is about what
+   *     was asked for, and not about the whole record
    * @param leftOut how many the Old Practice left out of it, for each reason. Never the name of a
    *     file
    * @param deletedOn the day on which its files are deleted that nobody confirmed until then, by
@@ -1033,6 +1045,7 @@ public class RequestResource {
         "round",
         "receivedAt",
         "senderName",
+        "forMore",
         "leftOut",
         "deletedOn",
         "files"
@@ -1043,6 +1056,7 @@ public class RequestResource {
       Instant receivedAt,
       String senderName,
       DeliveryKind kind,
+      boolean forMore,
       List<RefusedCountAnswer> leftOut,
       LocalDate deletedOn,
       List<ReceivedFileAnswer> files) {
@@ -1060,6 +1074,7 @@ public class RequestResource {
           round.at(),
           round.senderName(),
           round.kind(),
+          round.isForMore(),
           RefusedCountAnswer.of(round.leftOut()),
           round.deletedOn(),
           round.files().stream().map(ReceivedFileAnswer::of).toList());
@@ -1138,6 +1153,67 @@ public class RequestResource {
 
     static EndedAnswer of(History.EndedFiles ended) {
       return new EndedAnswer(ended.at(), ended.round(), ended.files(), ended.blocked());
+    }
+  }
+
+  /**
+   * What the page must show before somebody asks for more files, and must send back.
+   *
+   * @param newest the newest of the times that files came, by its ID. Left out when none ever did
+   * @param address the confirmed one of the Old Practice. Left out without one that can be used
+   * @param confirmedOn when somebody called for it, as above. Left out when it isn't known
+   * @param missing why nobody can ask now. Empty when they can
+   * @param others open ones to the same Old Practice, the newest first
+   * @param lastTime whether nobody can open the Request again when it is closed because nothing
+   *     came. Its signature is too old by then
+   */
+  @Schema(
+      name = "AskingForMoreFiles",
+      requiredProperties = {"missing", "others", "lastTime"})
+  public record AskingForMoreAnswer(
+      UUID newest,
+      String address,
+      LocalDate confirmedOn,
+      List<NotSent> missing,
+      List<OtherRequestAnswer> others,
+      boolean lastTime) {
+
+    static AskingForMoreAnswer of(OpenedRequest.AskingForMore asking) {
+      return asking == null
+          ? null
+          : new AskingForMoreAnswer(
+              asking.newest(),
+              asking.address(),
+              asking.confirmedOn(),
+              asking.missing(),
+              OtherRequestAnswer.of(asking.others()),
+              asking.isLastTime());
+    }
+  }
+
+  /**
+   * Somebody asked for more files.
+   *
+   * @param press that the page made before it asked, so that it finds its own after a lost answer
+   * @param by the name of that person, also when they have left since. Left out without one
+   * @param message what was missing, in their words
+   * @param open whether nothing has come for it yet
+   */
+  @Schema(
+      name = "AskedForFiles",
+      requiredProperties = {"id", "press", "at", "message", "open"})
+  public record AskedFilesAnswer(
+      UUID id, UUID press, String by, Instant at, String message, boolean open) {
+
+    static AskedFilesAnswer of(OpenedRequest.AskedFiles asked) {
+      return new AskedFilesAnswer(
+          asked.id(), asked.press(), asked.by(), asked.at(), asked.message(), asked.isOpen());
+    }
+
+    /** Never the message, because this can get into a log. */
+    @Override
+    public String toString() {
+      return "Asked " + id;
     }
   }
 
@@ -1275,6 +1351,8 @@ public class RequestResource {
    * @param confirmed who confirmed them, once the Request is Complete
    * @param ended what was deleted because nobody confirmed it in time, the last first. Empty once
    *     the Request is Complete
+   * @param moreFiles left out when nobody can ask for more files in this status
+   * @param askedFiles each time that somebody asked for more, the newest first
    * @param notAccepted left out unless none of the files was accepted that were sent last
    * @param deleted left out unless those that were sent last were deleted for another reason
    * @param takenBack why the Old Practice took back what it had sent last, while it can send again.
@@ -1302,7 +1380,10 @@ public class RequestResource {
    *     practice doesn't believe that this person is the Patient
    * @param missing what must be done before anything of the pack can be sent, apart from the
    *     signature
-   * @param signedForm left out when nobody signed it here
+   * @param frozen whether a form of the pack is signed, so that nobody can change what it says
+   * @param othersWait whether another Request of the pack waits for a signature
+   * @param signedForm left out when nobody signed it here, and for one on paper
+   * @param paperForm left out unless it was signed on paper
    * @param lastEmail where the form was emailed to last. Left out when it never was, and when
    *     nothing waits for a signature
    * @param history the newest first
@@ -1327,12 +1408,15 @@ public class RequestResource {
         "canCheckPatient",
         "notBelieved",
         "missing",
+        "frozen",
+        "othersWait",
         "filesDeleted",
         "refusedToo",
         "perhapsWrong",
         "sentOthers",
         "rounds",
         "ended",
+        "askedFiles",
         "answers",
         "history",
         "moreHistory",
@@ -1362,6 +1446,8 @@ public class RequestResource {
       List<RoundAnswer> rounds,
       ConfirmedAnswer confirmed,
       List<EndedAnswer> ended,
+      AskingForMoreAnswer moreFiles,
+      List<AskedFilesAnswer> askedFiles,
       NotAcceptedAnswer notAccepted,
       DeletedAnswer deleted,
       ReturnedWhy takenBack,
@@ -1387,7 +1473,10 @@ public class RequestResource {
       boolean canCheckPatient,
       boolean notBelieved,
       Set<MissingForSending> missing,
+      boolean frozen,
+      boolean othersWait,
       SignedFormAnswer signedForm,
+      PaperFormAnswer paperForm,
       LastEmailAnswer lastEmail,
       List<HistoryEntryAnswer> history,
       boolean moreHistory,
@@ -1425,6 +1514,8 @@ public class RequestResource {
           opened.rounds().stream().map(RoundAnswer::of).toList(),
           ConfirmedAnswer.of(opened.confirmed()),
           opened.ended().stream().map(EndedAnswer::of).toList(),
+          AskingForMoreAnswer.of(opened.askingForMore()),
+          opened.askedFiles().stream().map(AskedFilesAnswer::of).toList(),
           NotAcceptedAnswer.of(opened.notAccepted()),
           DeletedAnswer.of(opened.deleted()),
           opened.takenBack(),
@@ -1451,8 +1542,11 @@ public class RequestResource {
           PatientCheckAnswer.of(opened.pack().patientCheck()),
           opened.pack().canCheckPatient(),
           opened.pack().isNotBelieved(),
-          opened.pack().missing(),
-          SignedFormAnswer.of(opened.pack()),
+          opened.pack().missing(request),
+          opened.pack().isFrozen(),
+          opened.pack().othersWait(request),
+          request.paper() == null ? SignedFormAnswer.of(opened.pack()) : null,
+          PaperFormAnswer.of(opened.pack(), request),
           LastEmailAnswer.of(opened.lastEmail()),
           opened.history().entries().stream().map(HistoryEntryAnswer::of).toList(),
           opened.history().hasMore(),

@@ -127,8 +127,7 @@ public class NeedsYou {
             connection,
             needing.stream()
                 .filter(one -> !ofPatient(one).isEmpty())
-                .map(ListedRequest::pack)
-                .distinct()
+                .map(ListedRequest::id)
                 .toList());
     var urgentForms =
         needing.stream()
@@ -139,7 +138,7 @@ public class NeedsYou {
     var forms = new HashMap<UUID, ListedRequest>();
     for (var one : needing) {
       var toPatient = ofPatient(one);
-      var contact = contacts.get(one.pack());
+      var contact = contacts.get(one.id());
       // Without one, the form was deleted since, and the Request with it.
       if (!toPatient.isEmpty() && contact != null) {
         tasks.add(toPatient(one, toPatient, contact));

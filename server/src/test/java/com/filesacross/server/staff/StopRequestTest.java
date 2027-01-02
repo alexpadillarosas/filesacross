@@ -526,7 +526,9 @@ class StopRequestTest {
     for (var answer : same) {
       assertThat(answer.get().statusCode()).isEqualTo(204);
     }
-    assertThat(entries()).hasSize(2);
+    // Each of the two Requests ended once, and the Patient hears of each once.
+    assertThat(entries()).hasSize(4);
+    assertThat(entries()).filteredOn(one -> one.startsWith("REQUEST_STATUS_CHANGED")).hasSize(2);
   }
 
   /** The page showed that it waits, and then it was signed. Whoever pressed must know that. */
@@ -593,7 +595,9 @@ class StopRequestTest {
 
   /** The rows of the status table aren't what this is about. */
   private void isNow(String request, Status status) {
-    helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
+    helper.asAdministrator(
+        "ALTER TABLE transfers.request DISABLE TRIGGER check_status,"
+            + " DISABLE TRIGGER check_signed_request");
     try {
       helper.asAdministrator(
           """
@@ -602,7 +606,9 @@ class StopRequestTest {
           """
               .formatted(status, status == Status.CLOSED ? "'NOT_SIGNED'" : "NULL", request));
     } finally {
-      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+      helper.asAdministrator(
+          "ALTER TABLE transfers.request ENABLE TRIGGER check_status,"
+              + " ENABLE TRIGGER check_signed_request");
     }
   }
 

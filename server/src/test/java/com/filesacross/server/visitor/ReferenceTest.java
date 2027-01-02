@@ -30,6 +30,7 @@ import com.filesacross.core.email.Outbox;
 import com.filesacross.core.gate.Gate;
 import com.filesacross.core.history.Actor;
 import com.filesacross.core.history.History;
+import com.filesacross.server.testing.PersonEmails;
 import com.filesacross.server.testing.SentEmails;
 import com.filesacross.server.testing.ServerTest;
 import com.filesacross.server.testing.SignInHelper;
@@ -100,6 +101,7 @@ class ReferenceTest {
   @Inject RequestLifecycle lifecycle;
   @Inject Sendings sendings;
   @Inject EmailWorker emails;
+  @Inject PersonEmails people;
   @Inject Outbox outbox;
   @Inject UploadLinks uploadLinks;
   @Inject LinkVisits visits;
@@ -249,12 +251,15 @@ class ReferenceTest {
     }
   }
 
-  /** What the server does by itself within a few seconds. Gives the codes that left. */
+  /**
+   * What the server does by itself within a few seconds. Gives the codes that left. What the
+   * Patient hears of the Request can leave too, and it is no code.
+   */
   private List<String> later() {
     var before = SentEmails.all();
     work.runDue();
     emails.sendDue();
-    return SentEmails.all().stream()
+    return people.others().stream()
         .filter(email -> !before.contains(email))
         .map(SentEmails::codeIn)
         .toList();

@@ -98,7 +98,8 @@ public class PatientMessages implements ModuleEmails {
    * What is known of a Request and its form.
    *
    * @param isOnlyOnPage whether it was signed on the public page and never sent
-   * @param signedAt when the form was signed, or null
+   * @param signedAt when it was signed on a screen, or a form on paper was confirmed for this
+   *     Request alone. Null before that
    * @param isSeveral whether the same form is for other Requests too, whatever became of them
    * @param emails about all of these Requests, the oldest first
    * @param calls about this Request, also those that are done
@@ -377,24 +378,24 @@ public class PatientMessages implements ModuleEmails {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT r.pack_id,
-              ARRAY(SELECT o.id FROM transfers.request o WHERE o.pack_id = r.pack_id),
+            SELECT ARRAY(SELECT o.id FROM transfers.request o WHERE o.pack_id = r.pack_id),
               r.sent_to IS NULL AND EXISTS (SELECT FROM transfers.signed_form f
-                WHERE f.pack_id = r.pack_id AND f.device = 'PUBLIC_PAGE'), p.signed_at
+                WHERE f.pack_id = r.pack_id AND f.device = 'PUBLIC_PAGE'),
+              coalesce((SELECT f.confirmed_at FROM transfers.paper_form f WHERE f.request_id = r.id),
+                p.signed_at)
             FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
             WHERE r.id = ?\
             """)) {
       question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         answer.next();
-        var pack = answer.getObject(1, UUID.class);
-        var requests = List.of((UUID[]) answer.getArray(2).getArray());
-        var signedAt = answer.getObject(4, OffsetDateTime.class);
-        var found = PatientContact.ofAll(connection, List.of(pack)).get(pack);
+        var requests = List.of((UUID[]) answer.getArray(1).getArray());
+        var signedAt = answer.getObject(3, OffsetDateTime.class);
+        var found = PatientContact.ofAll(connection, List.of(request)).get(request);
         var checked = Identities.standing(connection).lastChecked();
         return new Facts(
             request,
-            answer.getBoolean(3),
+            answer.getBoolean(2),
             signedAt == null ? null : signedAt.toInstant(),
             requests.size() > 1,
             found,
@@ -466,8 +467,8 @@ public class PatientMessages implements ModuleEmails {
     if (truth != Validity.YES) {
       return truth;
     }
-    var pack = RequestRows.packOf(connection, email.subject()).orElseThrow();
-    var found = PatientContact.ofAll(connection, List.of(pack)).get(pack);
+    var request = email.subject();
+    var found = PatientContact.ofAll(connection, List.of(request)).get(request);
     return !found.isStillToSign()
             && found.contact() != null
             && recipient.equals(found.contact().email())

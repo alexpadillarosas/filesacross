@@ -123,12 +123,15 @@ final class RequestRows {
   private static final String HAS_ALL_CHECKS =
       """
       r.sending_at IS NULL
-        AND EXISTS (SELECT FROM transfers.signed_recipient n
-          WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id)))
+        AND (EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id)
+          OR EXISTS (SELECT FROM transfers.signed_recipient n
+            WHERE (n.pack_id, n.entry_id) = (r.pack_id, coalesce(r.named_as, r.entry_id))))
         AND EXISTS (SELECT FROM transfers.patient_check k WHERE k.pack_id = p.id AND k.state = 'RECORDED')
         AND (NOT p.someone_else_signs
           OR EXISTS (SELECT FROM transfers.signer s JOIN transfers.signer_check k USING (pack_id)
-            WHERE s.pack_id = p.id))\
+            WHERE s.pack_id = p.id
+              AND NOT EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id))
+          OR EXISTS (SELECT FROM transfers.paper_signer_check k WHERE k.request_id = r.id))\
       """;
 
   /** SQL: the same for one that was sent before, with what an entry needs to be used at all. */
@@ -288,14 +291,17 @@ final class RequestRows {
       """
           .formatted(ReleasedFiles.hasOneToOpen("v.id"));
 
-  /** SQL: how many files the practice has for the Request "r" that nobody gets any more. */
+  /**
+   * SQL: how many files the practice has for the Request "r" that nobody gets any more, and that
+   * nobody has asked for again since. Whoever asks for more has seen the virus on the same page.
+   */
   private static final String BLOCKED =
       """
       CASE WHEN r.status = 'RECEIVED' THEN (
         SELECT coalesce(sum(%s), 0) FROM transfers.delivery v
         WHERE v.request_id = r.id AND v.released_at IS NOT NULL) ELSE 0 END\
       """
-          .formatted(ReleasedFiles.countBlocked("v.id"));
+          .formatted(ReleasedFiles.countBlocked("v.id", FilesAsked.LAST_ASKED_AT));
 
   /**
    * SQL: the reasons of the files that seemed to be about somebody else, of the Delivery that the

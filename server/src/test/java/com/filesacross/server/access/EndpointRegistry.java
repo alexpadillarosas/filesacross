@@ -87,6 +87,7 @@ public final class EndpointRegistry {
           "listed",
           "listing",
           "lockedAt",
+          "message",
           "method",
           "mode",
           "modified",
@@ -167,7 +168,12 @@ public final class EndpointRegistry {
           "details",
           "shownUntil",
           "extendTo",
-          "about");
+          "about",
+          // What somebody typed and ticked about a form on paper.
+          "signedOn",
+          "readable",
+          "signed",
+          "rightForm");
 
   private static final Separation NOTHING = new NamesNothing();
 
@@ -530,6 +536,50 @@ public final class EndpointRegistry {
           // And in SigningForSomeoneElseTest.
           openWorkOfPractice(
               "POST", "signing-packs/{pack}/signer-check", new Id("pack", Practice::signingPack)),
+          // And of all these in PaperFormTest, with a scan that the other practice really has.
+          workOfPractice(
+              "POST",
+              "requests/{request}/paper-form/print",
+              Work.SHOWN_TO_VISITORS,
+              new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "GET", "requests/{request}/paper-form", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/files/add",
+              new Id("request", Practice::request),
+              new Id("press", Practice::upload)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/files/{file}/continue",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/files/{file}/part",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/files/{file}/finish",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/files/{file}/remove",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          openWorkOfPractice(
+              "POST", "requests/{request}/paper-form/look", new Id("request", Practice::request)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/confirm",
+              new Id("request", Practice::request),
+              new Id("file", Practice::upload)),
+          openWorkOfPractice(
+              "POST",
+              "requests/{request}/paper-form/signer-check",
+              new Id("request", Practice::request)),
           // And in PatientChecksTest.
           openWorkOfPractice(
               "POST", "signing-packs/{pack}/patient-check", new Id("pack", Practice::signingPack)),
@@ -551,6 +601,14 @@ public final class EndpointRegistry {
               new Id("newest", Practice::delivery),
               new Id("files", practice -> List.of(practice.upload())),
               new Id("blocked", practice -> List.of(practice.upload()))),
+          // And in MoreFilesTest, as above. From a complete one it is work of another kind.
+          workOfPractice(
+              "POST",
+              "requests/{request}/more-files",
+              Work.SENDING_AGAIN,
+              new Id("request", Practice::request),
+              new Id("press", practice -> UUID.randomUUID()),
+              new Id("newest", Practice::delivery)),
           // In the own practice, the IDs of the other one are tried in RequestListTest.
           openWorkOfPractice("POST", "requests/list", new Id("id", Practice::request)),
           // As above, in RequestSearchTest.
@@ -687,6 +745,7 @@ public final class EndpointRegistry {
           link("POST", "/active", SignIn.LINK_VISITOR, 401),
           link("POST", "/request", SignIn.LINK_VISITOR, 401),
           link("POST", "/signed-form", SignIn.LINK_VISITOR, 401),
+          link("POST", "/paper-form", SignIn.LINK_VISITOR, 401),
           // It answers the same, whatever the browser had open.
           link("POST", "/leave", SignIn.NONE, 204),
           link("POST", "/reminder", SignIn.LINK_VISITOR, 401),

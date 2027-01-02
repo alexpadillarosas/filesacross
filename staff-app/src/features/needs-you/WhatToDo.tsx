@@ -33,6 +33,8 @@ interface WhatToDoProps {
    * nor a number of a Patient or Signer is here.
    */
   showFirst: ((place: string) => void) | undefined;
+  /** Whether the button that asks for more files is there, and nothing is in its way. */
+  canAskForMore: boolean;
   onSessionChanged: () => void;
 }
 
@@ -51,7 +53,7 @@ export function WhatToDo(props: WhatToDoProps) {
 
 function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
   const { practice, email, request, status, waiting, onChanged, reload, showFirst } = props;
-  const { onSessionChanged } = props;
+  const { canAskForMore, onSessionChanged } = props;
   const { t, i18n } = useTranslation();
   const limitText = useLimitText('needsYou.limit');
   const { why, help } = useReasonText();
@@ -157,7 +159,7 @@ function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
             {own.map((need, index) => (
               <div key={`${need.reason} ${String(index)}`}>
                 <p className="font-semibold">{why(need)}</p>
-                <p>{help(need)}</p>
+                <p>{help(need, canAskForMore)}</p>
               </div>
             ))}
             {about === 'PATIENT' ? (
@@ -228,7 +230,7 @@ function WhatWaits(props: WhatToDoProps & { waiting: Waiting }) {
       {others.map((need, index) => (
         <div key={`${need.reason} ${String(index)}`}>
           <p className="font-semibold">{why(need)}</p>
-          <p>{help(need)}</p>
+          <p>{help(need, canAskForMore)}</p>
         </div>
       ))}
     </section>

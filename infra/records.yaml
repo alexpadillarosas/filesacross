@@ -2,6 +2,10 @@ AWSTemplateFormatVersion: '2010-09-09'
 Description: FilesAcross, the stores of incoming and of received files, their key, its virus scanner, and what the server may do with it.
 
 Parameters:
+  StaffHost:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
+    Description: The address of the Staff app, without https. The same as in infra/server.yaml.
   VisitorHost:
     Type: String
     AllowedPattern: '[a-z0-9-]+(\.[a-z0-9-]+)+'
@@ -45,11 +49,12 @@ Resources:
               SSEAlgorithm: aws:kms
               KMSMasterKeyID: !GetAtt RecordsKey.Arn
       # Without older versions: what the server deletes is gone at once.
+      # Staff send scans of paper forms, and old practices everything else.
       # The page sends parts and reads no answer but its status. The signed address protects the store,
       # and this only keeps other websites from using it in a browser.
       CorsConfiguration:
         CorsRules:
-          - AllowedOrigins: [!Sub 'https://${VisitorHost}']
+          - AllowedOrigins: [!Sub 'https://${StaffHost}', !Sub 'https://${VisitorHost}']
             AllowedMethods: [PUT]
             AllowedHeaders: [x-amz-checksum-sha256]
             MaxAge: 3000
@@ -267,7 +272,8 @@ Resources:
               - s3:DeleteObject
             Resource: !Sub '${Incoming.Arn}/*'
           # For infra/server/bin/fetch-one, which gives a file to the program that looks into it, and for
-          # record-one, which lets S3 copy it. All programs of the server have the same rights here. What keeps
+          # record-one, which lets S3 copy it. Also for paper-one, which reads the scan of a form on paper, and only
+          # the server asks it, after every check. All programs of the server have the same rights here. What keeps
           # the others from reading is that each has its own unit and socket, and that upload-one and record-one
           # have no question for it.
           - Sid: ReadFilesToCheckThem

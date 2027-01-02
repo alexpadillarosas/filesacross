@@ -23,6 +23,7 @@ public class ServerTestResource implements QuarkusTestResourceLifecycleManager {
         Map.entry("filesacross.link-key-version", "1"),
         Map.entry("filesacross.link-key", "dev-only-link-key"),
         Map.entry("filesacross.form-by-email.enabled", "true"),
+        Map.entry("filesacross.paper-form.enabled", "true"),
         Map.entry("filesacross.public-pages", "open"));
   }
 

@@ -120,6 +120,8 @@ public record FormProgress(
       case ACCESS_ENDED -> newest.isOpened() ? Stage.CLOSED : Stage.NOT_OPEN;
       // Only an emailed link ends because of a change.
       case REPLACED, RETURNED, CHANGED -> Stage.NOT_OPEN;
+      // The page says that the others can still be signed on a screen.
+      case SIGNED_ON_PAPER -> Stage.NOT_OPEN;
     };
   }
 }

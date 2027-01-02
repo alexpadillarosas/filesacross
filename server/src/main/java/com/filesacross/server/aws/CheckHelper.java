@@ -108,7 +108,7 @@ public class CheckHelper implements FileCheck {
     try {
       return read(
           check.ask(
-              "%s %s %s %d %d %d %d %d %d %s"
+              "%s %s %s %d %d %d %d %d %d %d %s"
                   .formatted(
                       question.storedName(),
                       question.kind(),
@@ -119,6 +119,7 @@ public class CheckHelper implements FileCheck {
                       question.time().toSeconds(),
                       question.searchedPages(),
                       question.searchedLetters(),
+                      question.dots(),
                       person(question.wanted()))),
           question.wanted() != null);
     } catch (HelperMissingException e) {

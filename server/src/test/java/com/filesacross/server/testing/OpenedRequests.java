@@ -312,7 +312,17 @@ public class OpenedRequests {
     pressSendAgain(practice, before, address).then().statusCode(204);
     clock.forward(Duration.ofSeconds(10));
     sendings.runDue();
-    var token = remember(SentEmails.tokenIn(newEmail()));
+    return openNewest(before);
+  }
+
+  /** The link that works now, whose email waits alone, in a browser of its own. */
+  public Opened openNewest(Opened before) {
+    return openFrom(before, newEmail());
+  }
+
+  /** The same from an email that has left already. */
+  public Opened openFrom(Opened before, Email email) {
+    var token = remember(SentEmails.tokenIn(email));
     var link =
         helper
             .asAdministrator(

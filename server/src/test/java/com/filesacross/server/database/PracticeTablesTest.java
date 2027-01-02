@@ -69,6 +69,7 @@ class PracticeTablesTest {
     for (var practice : List.of(both.one(), both.other())) {
       practices.confirmAddress(practice, practice.directoryEntry());
       practices.addReceipt(practice);
+      practices.addPaperForm(practice);
     }
   }
 
@@ -526,7 +527,7 @@ class PracticeTablesTest {
           'RECEIPT_NOT_DELIVERED', 'FILE_DOWNLOADED', 'ARRIVAL_EMAIL_NOT_DELIVERED',
           'RECEIVED_FILES_CONFIRMED', 'UNCONFIRMED_FILES_DELETED',
           'DELETION_WARNING_NOT_DELIVERED',
-          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD',
+          'CALL_AGAIN_CHOSEN', 'PERSON_TOLD', 'MORE_FILES_ASKED',
           'PERSON_EMAILED', 'PERSON_NOT_EMAILED']) type\
         """
             .formatted(own));
@@ -948,8 +949,10 @@ class PracticeTablesTest {
             "transfers.check_moved_request()",
             "transfers.check_note()",
             "transfers.check_note_deletion()",
+            "transfers.check_paper_form()",
             "transfers.check_patient_call()",
             "transfers.check_signed_recipient()",
+            "transfers.check_signed_request()",
             "transfers.check_status()",
             "transfers.check_whole_release()",
             "transfers.has_report(text,text)",
@@ -1034,6 +1037,7 @@ class PracticeTablesTest {
             "transfers.directory_call SELECT about_mark address called_at decided_by_platform"
                 + " ended_at entry_id id practice_id state",
             "transfers.directory_entry SELECT id is_rejected needs_approval same_as state",
+            "transfers.paper_form SELECT request_id",
             "transfers.past_hold SELECT began ended entry_id mark",
             "transfers.renewed_mark SELECT earlier_mark later_mark",
             "transfers.request SELECT address_noted delete_at entry_id id is_urgent pack_id paused_until practice_id"
@@ -1223,6 +1227,8 @@ class PracticeTablesTest {
             "DELETE FROM transfers.receipt WHERE practice_id",
             "DELETE FROM core.invitation_answer WHERE practice_id",
             "DELETE FROM transfers.delivery WHERE practice_id",
+            "DELETE FROM transfers.paper_signer_check WHERE practice_id",
+            "DELETE FROM transfers.paper_form WHERE practice_id",
             "DELETE FROM transfers.request WHERE practice_id",
             "DELETE FROM transfers.signer_check WHERE practice_id",
             "DELETE FROM transfers.signer WHERE practice_id",

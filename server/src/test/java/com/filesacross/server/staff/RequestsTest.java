@@ -31,6 +31,7 @@ import com.filesacross.transfers.requests.DraftEnd;
 import com.filesacross.transfers.requests.EndNotices;
 import com.filesacross.transfers.requests.FileNotices;
 import com.filesacross.transfers.requests.NewerRequestException;
+import com.filesacross.transfers.requests.PaperScans;
 import com.filesacross.transfers.requests.PatientMessages;
 import com.filesacross.transfers.requests.References;
 import com.filesacross.transfers.requests.ReminderPlans;
@@ -87,6 +88,7 @@ class RequestsTest {
   @Inject FileNotices fileNotices;
   @Inject OutsideLog outside;
   @Inject DraftEnd drafts;
+  @Inject PaperScans scans;
   @Inject ReminderPlans plans;
   @Inject PatientMessages messages;
 
@@ -114,10 +116,13 @@ class RequestsTest {
     helper.asAdministrator(
         "TRUNCATE core.history, transfers.request_opening, transfers.request_answer,"
             + " transfers.delivery, transfers.receipt, transfers.file_confirmation,"
-            + " transfers.request_note, transfers.request_note_deletion, transfers.call_again, transfers.patient_call, transfers.request,"
+            + " transfers.request_note, transfers.request_note_deletion,"
+            + " transfers.call_again, transfers.patient_call,"
+            + " transfers.files_asked, transfers.request,"
             + " transfers.typed_recipient,"
             + " transfers.request_sending, transfers.request_reminder, transfers.signed_form,"
             + " transfers.signing_pack, transfers.signer, transfers.signer_check,"
+            + " transfers.paper_signer_check, transfers.paper_form, transfers.paper_print,"
             + " transfers.form_email,"
             + " transfers.patient_check, transfers.signed_recipient");
     practices.confirmAddress(both.one(), UUID.fromString(harbour));
@@ -979,6 +984,7 @@ class RequestsTest {
             fileNotices,
             outside,
             drafts,
+            scans,
             plans,
             messages);
     var other = both.other();
@@ -1267,9 +1273,11 @@ class RequestsTest {
             """
             SELECT 1 FROM transfers.signing_pack WHERE id = '%s' FOR NO KEY UPDATE;
             UPDATE transfers.signing_pack SET signed_at = now() WHERE id = '%s';
+            INSERT INTO transfers.signed_recipient (pack_id, entry_id, practice_id)
+              SELECT pack_id, entry_id, practice_id FROM transfers.request WHERE pack_id = '%s';
             UPDATE transfers.request SET status = 'READY_TO_SEND' WHERE pack_id = '%s'\
             """
-                .formatted(id, id, id),
+                .formatted(id, id, id, id),
             () -> change(id, 1, patientWith("phone", PHONE), harbour, hill));
     assertRefused(answer, 409, "pack-signed");
     var now = find(id).jsonPath();

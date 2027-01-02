@@ -1,0 +1,219 @@
+#!/usr/bin/env -S python3 -I
+"""Reads the scan of a form on paper, or keeps one. The server asks for it through filesacross-papers.socket, because
+it can't reach AWS itself. One line comes in:
+  sum <name> <tag>                         gives "ok <size> <sum>" of exactly the file with this tag that arrived, or
+                                           "missing" when the store has no such file any more
+  keep <name> <tag> <new name> <size> <sum>  puts this file, if it has this size and sum, where the signed forms are. It
+                                           never takes the place of another one. Gives "ok"
+  give incoming <name> <tag> <most>        gives "ok <size>" and then the file, when it isn't longer, or "missing"
+  give evidence <name> <sum> <size>        the same for one that was kept. All of it is compared first, and "changed"
+                                           means that it is another one by now
+Every other answer is "failed", and says nothing about whether it happened. A sum is SHA-256, as 64 letters and digits.
+Neither a name nor an address is ever in the log.
+
+No file is ever whole in memory or on a disk here: it goes through in pieces. What is kept is fetched and sent, and not
+copied inside the store, because nobody tried yet whether that satisfies the rule of its bucket against overwriting.
+"""
+
+import hashlib
+import os
+import re
+import signal
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+from types import ModuleType
+from urllib.parse import urlsplit
+
+sys.dont_write_bytecode = True
+# How to ask a store.
+uploads = ModuleType("uploads")
+SourceFileLoader("uploads", str(Path(__file__).resolve().with_name("upload-one"))).exec_module(uploads)
+Failed = uploads.Failed
+
+SIZE = r"[1-9][0-9]{0,8}"
+SUM_OF = re.compile(f"sum ({uploads.NAME}) ({uploads.TAG})")
+KEEP = re.compile(f"keep ({uploads.NAME}) ({uploads.TAG}) ({uploads.NAME}) ({SIZE}) ({uploads.SUM})")
+GIVE_INCOMING = re.compile(f"give incoming ({uploads.NAME}) ({uploads.TAG}) ({SIZE})")
+GIVE_EVIDENCE = re.compile(f"give evidence ({uploads.NAME}) ({uploads.SUM}) ({SIZE})")
+# As the highest value of the setting in the server. Nothing longer is a scan.
+MOST = 30 * 1024 * 1024
+PIECE = 64 * 1024
+# To sum one up or to keep one, which is only between here and the store.
+LONGEST = 30
+# Whoever opens one can have a slow line: 1 Mbit/s is enough, with something to spare. For the longest scan that makes
+# 344 seconds, and filesacross-papers@.service ends it after 346.
+BYTES_A_SECOND = 100_000
+
+
+def longest(question):
+    """In seconds. Only what goes out to a browser takes longer for a longer file, which the question ends with."""
+    if not question.startswith("give "):
+        return LONGEST
+    size = question.rsplit(" ", 1)[1]
+    return LONGEST + (min(int(size), MOST) // BYTES_A_SECOND if re.fullmatch(SIZE, size) else 0)
+
+
+def evidence():
+    """Where the signed forms are. In the tests, a store on this computer."""
+    store = uploads.Store()
+    store.address = os.environ.get("EVIDENCE_ADDRESS") or (
+        f"https://{os.environ['EVIDENCE_BUCKET']}.s3.{store.region}.amazonaws.com")
+    return store
+
+
+class Reading:
+    """One file of a store, as long as somebody reads it."""
+
+    def __init__(self, store, name, tag=None):
+        headers = {"if-match": f'"{tag}"'} if tag else {}
+        parts = urlsplit(store.sign("GET", name, {}, headers, 60))
+        self.line = uploads.connection(parts)
+        self.line.request("GET", f"{parts.path}?{parts.query}", headers=headers)
+        self.answer = self.line.getresponse()
+        self.is_there = self.answer.status not in (404, 412)
+        if not self.is_there:
+            return
+        if self.answer.status != 200:
+            raise uploads.Refused(self.answer.status, "")
+        self.tag = (self.answer.getheader("ETag") or "").strip('"')
+        if not self.tag:
+            # Without it, nobody could ask for exactly this file again.
+            raise Failed("the store gave a file without a tag")
+        if tag and self.tag != tag:
+            raise Failed("the store gave another file")
+        size = self.answer.getheader("Content-Length") or ""
+        if not re.fullmatch("0|[1-9][0-9]{0,12}", size):
+            raise Failed("the store gave a file without a size")
+        self.size = int(size)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.line.close()
+
+    def pieces(self):
+        read = 0
+        while piece := self.answer.read(min(PIECE, self.size - read)):
+            read += len(piece)
+            yield piece
+        if read != self.size:
+            raise Failed("a file didn't arrive whole")
+
+
+def sum_of(name, tag):
+    with Reading(uploads.Store(), name, tag) as scan:
+        if not scan.is_there:
+            return "missing"
+        if not 0 < scan.size <= MOST:
+            raise Failed("a scan has an unusual size")
+        found = hashlib.sha256()
+        for piece in scan.pieces():
+            found.update(piece)
+        return f"ok {scan.size} {found.hexdigest()}"
+
+
+def keep(name, tag, copy, size, checksum):
+    if int(size) > MOST:
+        raise Failed("a scan has an unusual size")
+    store = evidence()
+    with Reading(uploads.Store(), name, tag) as scan:
+        if not scan.is_there or scan.size != int(size):
+            raise Failed("a scan isn't what it was")
+        headers = {
+            "content-length": size,
+            "if-none-match": "*",
+            # The store compares it, and keeps nothing else.
+            "x-amz-checksum-sha256": uploads.in_store(checksum),
+        }
+        parts = urlsplit(store.sign("PUT", copy, {}, headers, 60))
+        line = uploads.connection(parts)
+        try:
+            line.request("PUT", f"{parts.path}?{parts.query}", body=scan.pieces(), headers=headers)
+            answer = line.getresponse()
+            text = answer.read(uploads.LONGEST_ANSWER)
+            if answer.status != 200 or b"<Error>" in text:
+                code = re.search(rb"<Code>([A-Za-z0-9]{1,60})</Code>", text)
+                raise uploads.Refused(answer.status, code.group(1).decode() if code else "")
+        finally:
+            line.close()
+    return "ok"
+
+
+# Whether a part of a file can have gone out. From then on, nothing else is said, or it would be taken for the rest.
+has_begun = False
+
+
+def give(file):
+    global has_begun
+    has_begun = True
+    print(f"ok {file.size}", flush=True)
+    for piece in file.pieces():
+        sys.stdout.buffer.write(piece)
+    sys.stdout.buffer.flush()
+
+
+def give_incoming(name, tag, most):
+    with Reading(uploads.Store(), name, tag) as scan:
+        if not scan.is_there:
+            return "missing"
+        if not 0 < scan.size <= min(int(most), MOST):
+            raise Failed("a scan has an unusual size")
+        give(scan)
+    return None
+
+
+def give_evidence(name, checksum, size):
+    store = evidence()
+    with Reading(store, name) as form:
+        # Nobody reads more of another file than the right one has.
+        if not form.is_there or form.size != int(size):
+            return "changed"
+        found = hashlib.sha256()
+        for piece in form.pieces():
+            found.update(piece)
+        tag = form.tag
+    if found.hexdigest() != checksum:
+        return "changed"
+    # Only exactly the one that was compared.
+    with Reading(store, name, tag) as form:
+        if not form.is_there or form.size != int(size):
+            return "changed"
+        give(form)
+    return None
+
+
+def main():
+    signal.signal(signal.SIGALRM, uploads.took_too_long)
+    # Whoever asks and then says nothing doesn't keep the place.
+    signal.alarm(2)
+    line = sys.stdin.readline(500)
+    signal.alarm(int(os.environ.get("PAPER_SECONDS") or longest(line.removesuffix("\n"))))
+    asked = line.removesuffix("\n")
+    if line.endswith("\n"):
+        for form, work in ((SUM_OF, sum_of), (KEEP, keep), (GIVE_INCOMING, give_incoming),
+                           (GIVE_EVIDENCE, give_evidence)):
+            if question := form.fullmatch(asked):
+                return work(*question.groups())
+    raise Failed("this is not a question")
+
+
+if __name__ == "__main__":
+    said = "failed"
+    try:
+        said = main()
+    except BrokenPipeError:
+        # Whoever wanted it is gone.
+        os._exit(1)
+    except Failed as problem:
+        print(problem, file=sys.stderr)
+    except uploads.Refused as refusal:
+        print(f"Amazon S3 refused: {refusal.status} {refusal.code}", file=sys.stderr)
+    except Exception as problem:  # Its text can hold an address.
+        print(f"a scan could not be handled: {type(problem).__name__}", file=sys.stderr)
+    signal.alarm(0)
+    if has_begun:
+        # Without another try to write what nobody reads.
+        os._exit(0 if said is None else 1)
+    print(said)

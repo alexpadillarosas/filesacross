@@ -939,8 +939,7 @@ test('what a browser could show is saved, also under a long name', async ({ brow
     if (await opened.isVisible()) {
       await opened.press('Enter');
       await button(visitor.page, yes(patient, name)).press('Enter');
-      // The focus goes there with the answer, and would take what is typed until then.
-      await expect(button(visitor.page, `Change: ${name}`)).toBeFocused();
+      // Nobody waits for the answer: it may not take the focus from what comes next.
     }
   }
   await field(visitor.page, 'Your name').fill('Priya Invented');

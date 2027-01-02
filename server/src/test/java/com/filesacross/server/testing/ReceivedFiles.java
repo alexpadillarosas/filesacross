@@ -230,7 +230,8 @@ public class ReceivedFiles {
   }
 
   /**
-   * One file more, as the practice gets it when something is sent again. No program does that yet.
+   * One file more, as the practice gets it after somebody asked for more files, without the way to
+   * it. MoreFilesTest goes that way.
    *
    * @param file whose copy it is
    */

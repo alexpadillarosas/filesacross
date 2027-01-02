@@ -126,7 +126,7 @@ class PatientMessagesTest {
                 FormWords.VERSION));
   }
 
-  /** It is complete, but something is missing. No button does this yet. */
+  /** Something is missing. What that does to the status, whatever it was before. */
   private void askAgain(Sent which) {
     move(which, Status.SENT, null);
   }
@@ -298,9 +298,13 @@ class PatientMessagesTest {
         .singleElement()
         .satisfies(email -> assertThat(email.text()).contains("have arrived"));
 
+    // Staff ask for more, the Old Practice sends it, and somebody confirms that, too.
     clock.forward(Duration.ofDays(1));
-    askAgain(which);
-    all.move(which, Status.COMPLETE);
+    ways.askForMore(which);
+    assertThat(leave()).isEmpty();
+    var again = ways.openedForMore(which);
+    ways.confirmFiles(again, ways.receive(again, "invented two.pdf"));
+    assertThat(all.statusOf(which)).isEqualTo("COMPLETE");
     assertThat(leave()).isEmpty();
     assertThat(history(which)).containsExactly("EMAILED SENT PATIENT", "EMAILED ARRIVED PATIENT");
   }
@@ -583,11 +587,11 @@ class PatientMessagesTest {
     assertThat(calls(which)).containsExactly("PROBLEM");
     var isThere =
         "SELECT count(*) FROM transfers.request WHERE id = '%s'".formatted(which.request());
-    // The database trusts only its own clock for how long ago it was closed.
+    // A week earlier, because the database also asks its own clock, which no test moves.
     behindTheDatabase(
-        "UPDATE transfers.request SET closed_at = now() - interval '7 days', only_waited = true WHERE id = '%s'"
+        "UPDATE transfers.request SET closed_at = closed_at - interval '7 days', only_waited = true WHERE id = '%s'"
             .formatted(which.request()));
-    clock.forward(Duration.ofDays(29));
+    clock.forward(Duration.ofDays(22));
     all.cleanUp();
     assertThat(all.ask(isThere)).isEqualTo("1");
     clock.forward(Duration.ofDays(2));

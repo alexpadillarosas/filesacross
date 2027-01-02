@@ -46,8 +46,9 @@ import org.jboss.logging.Logger;
  *
  * <p>The status table says what is possible at all. Two things depend on the signature too, which
  * is the moment when the first Request of a pack becomes ready to send: only what is signed is
- * ready to be sent or was sent, and only what isn't signed can wait for the signature again.
- * Whether a closed one can be opened again, and to where, only {@link Reopening} says.
+ * ready to be sent or was sent, and only what isn't signed can wait for the signature again. A
+ * signature on paper is for one Request alone, and the others of its pack still wait. Whether a
+ * closed one can be opened again, and to where, only {@link Reopening} says.
  *
  * <p>The end of each clock is stored when the clock starts (AD-11). {@link Deadlines} looks for
  * those that are over.
@@ -80,6 +81,7 @@ public class RequestLifecycle {
   private final FileNotices fileNotices;
   private final OutsideLog log;
   private final DraftEnd drafts;
+  private final PaperScans scans;
   private final ReminderPlans plans;
   private final PatientMessages messages;
 
@@ -95,11 +97,13 @@ public class RequestLifecycle {
       FileNotices fileNotices,
       OutsideLog log,
       DraftEnd drafts,
+      PaperScans scans,
       ReminderPlans plans,
       PatientMessages messages) {
     this.messages = messages;
     this.plans = plans;
     this.drafts = drafts;
+    this.scans = scans;
     this.notices = notices;
     this.fileNotices = fileNotices;
     this.log = log;
@@ -149,7 +153,10 @@ public class RequestLifecycle {
     }
     PackRows.hold(connection, pack);
     // What was signed names no other Old Practice. One from the website is signed already.
-    if (isSigned(connection, pack) == (first == Status.WAITING_FOR_SIGNATURE)) {
+    // No form on paper names one that is added afterwards either.
+    if (first == Status.WAITING_FOR_SIGNATURE
+        ? isFrozen(connection, pack)
+        : !isSigned(connection, pack)) {
       throw new StatusRefusedException(null, first);
     }
     for (var entry : entries) {
@@ -317,7 +324,8 @@ public class RequestLifecycle {
       throw new StatusRefusedException(before.status(), to);
     }
     var isReopened = before.status() == Status.CLOSED;
-    var isSigned = isSigned(connection, pack);
+    var isOnPaper = PaperFormRows.has(connection, request);
+    var isSigned = isOnPaper || isSigned(connection, pack);
     if (before.status() == Status.COMPLETE && !isSigned) {
       throw new StatusRefusedException(before.status(), to);
     }
@@ -337,6 +345,7 @@ public class RequestLifecycle {
       sign(connection, pack, clock.instant());
     }
     if (to == Status.READY_TO_SEND
+        && !isOnPaper
         && (before.status() == Status.WAITING_FOR_SIGNATURE
             || before.status() == Status.NEW_FROM_WEBSITE)) {
       nameOnForm(connection, request);
@@ -381,7 +390,7 @@ public class RequestLifecycle {
       change.setObject(
           7,
           to == Status.READY_TO_SEND && before.sendBy() == null
-              ? sendBy(connection, pack)
+              ? sendBy(connection, request)
               : before.sendBy(),
           Types.TIMESTAMP_WITH_TIMEZONE);
       change.setObject(
@@ -465,6 +474,10 @@ public class RequestLifecycle {
         details.toArray(Detail[]::new));
     if (to == Status.SENT || to == Status.REFUSED || to.isFinished()) {
       drafts.end(connection, actor, request);
+    }
+    if (wasWaiting && !stays) {
+      // Nobody can confirm it any more. What was confirmed is another file.
+      scans.end(connection, request);
     }
     if (wasWaiting && to.isFinished() && holdWaiting(connection, pack).isEmpty()) {
       // Nothing is left to sign.
@@ -661,11 +674,13 @@ public class RequestLifecycle {
   void moveTo(Connection connection, UUID pack, UUID from, UUID to) throws SQLException {
     PackRows.hold(connection, pack);
     var isSigned = isSigned(connection, pack);
-    if (isSigned && !isNamed(connection, pack, from)) {
-      return;
-    }
+    var isNamed = isNamed(connection, pack, from);
     var changesForm = false;
     for (var one : holdForMove(connection, pack, from)) {
+      var hasForm = one.isOnPaper() || isSigned;
+      if (hasForm && !one.isOnPaper() && !isNamed) {
+        continue;
+      }
       if (one.wasSent()) {
         // Nothing is ever sent to an entry that waits, and the database refuses to move it.
         LOG.errorf("Request %s was sent to an entry that was merged, so it isn't moved", one.id());
@@ -682,30 +697,31 @@ public class RequestLifecycle {
               WHERE id = ?\
               """)) {
         change.setObject(1, to);
-        change.setObject(2, isSigned ? from : null, Types.OTHER);
+        change.setObject(2, hasForm ? from : null, Types.OTHER);
         change.setObject(3, one.id());
         change.executeUpdate();
       }
       history.record(connection, HistoryEvent.RECIPIENT_MERGED, Actor.JOB, one.id());
       // The form doesn't name one that was closed.
-      changesForm |= one.isOpen();
+      changesForm |= one.isOpen() && !hasForm;
     }
-    if (changesForm && !isSigned) {
+    if (changesForm) {
       // A form that is open names the old entry.
       PackRows.raiseVersion(connection, pack);
     }
   }
 
-  private record ToMove(UUID id, boolean isOpen, boolean wasSent) {}
+  private record ToMove(UUID id, boolean isOpen, boolean wasSent, boolean isOnPaper) {}
 
   private static List<ToMove> holdForMove(Connection connection, UUID pack, UUID from)
       throws SQLException {
     try (var question =
         connection.prepareStatement(
             """
-            SELECT id, status <> 'CLOSED', num_nonnulls(sent_to, sending_at) > 0
-            FROM transfers.request WHERE (pack_id, entry_id) = (?, ?)
-            ORDER BY id FOR NO KEY UPDATE\
+            SELECT r.id, r.status <> 'CLOSED', num_nonnulls(r.sent_to, r.sending_at) > 0,
+              EXISTS (SELECT FROM transfers.paper_form f WHERE f.request_id = r.id)
+            FROM transfers.request r WHERE (r.pack_id, r.entry_id) = (?, ?)
+            ORDER BY r.id FOR NO KEY UPDATE OF r\
             """)) {
       question.setObject(1, pack);
       question.setObject(2, from);
@@ -714,7 +730,10 @@ public class RequestLifecycle {
         while (answer.next()) {
           found.add(
               new ToMove(
-                  answer.getObject(1, UUID.class), answer.getBoolean(2), answer.getBoolean(3)));
+                  answer.getObject(1, UUID.class),
+                  answer.getBoolean(2),
+                  answer.getBoolean(3),
+                  answer.getBoolean(4)));
         }
         return found;
       }
@@ -862,11 +881,18 @@ public class RequestLifecycle {
     return after(connection, start, Setting.REQUEST_TO_SIGN);
   }
 
-  /** Of a pack that was signed. */
-  static OffsetDateTime sendBy(Connection connection, UUID pack) throws SQLException {
+  /** Of a Request that was signed, on a screen or on paper. */
+  static OffsetDateTime sendBy(Connection connection, UUID request) throws SQLException {
     try (var question =
-        connection.prepareStatement("SELECT signed_at FROM transfers.signing_pack WHERE id = ?")) {
-      question.setObject(1, pack);
+        connection.prepareStatement(
+            "SELECT coalesce("
+                + PaperFormRows.SIGNED_AT
+                + """
+                , p.signed_at)
+                FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
+                WHERE r.id = ?\
+                """)) {
+      question.setObject(1, request);
       try (var answer = question.executeQuery()) {
         answer.next();
         var signedAt = answer.getObject(1, OffsetDateTime.class).toInstant();
@@ -914,10 +940,11 @@ public class RequestLifecycle {
           """;
       case REQUEST_TO_SEND ->
           """
-          SELECT r.id, r.pack_id, p.signed_at, r.send_by, r.send_by
+          SELECT r.id, r.pack_id, coalesce(%s, p.signed_at), r.send_by, r.send_by
           FROM transfers.request r JOIN transfers.signing_pack p ON p.id = r.pack_id
           WHERE r.status = 'READY_TO_SEND' AND r.send_by > ?\
-          """;
+          """
+              .formatted(PaperFormRows.SIGNED_AT);
       // Its newest one, which works or can again. Not one that the next sending is about to end.
       case UPLOAD_LINK ->
           """
@@ -1548,6 +1575,38 @@ public class RequestLifecycle {
     }
   }
 
+  /**
+   * One Request was signed on paper, so this one is ready to be sent, and nothing else of its pack
+   * changes. Every way to sign the others on a screen ends, because the form that is open there
+   * names this one, too. Staff then show another code, or email another link. The pack is held, and
+   * so are its Requests.
+   *
+   * @param form that is the only one of this Request from now on
+   */
+  void signOnPaper(
+      Connection connection, Actor actor, UUID pack, UUID request, PaperFormRows.Confirmed form)
+      throws SQLException {
+    try (var change =
+        connection.prepareStatement(
+            "UPDATE transfers.signing_pack SET frozen_at = ? WHERE id = ? AND frozen_at IS NULL")) {
+      change.setObject(1, form.at().atOffset(ZoneOffset.UTC));
+      change.setObject(2, pack);
+      change.executeUpdate();
+    }
+    PaperFormRows.add(connection, request, form);
+    change(connection, actor, request, Status.READY_TO_SEND, null);
+    // A form that is open names it.
+    PackRows.raiseVersion(connection, pack);
+    grants.endFor(connection, pack, Grants.EndReason.SIGNED_ON_PAPER, actor);
+    outbox.removeWaiting(connection, Outbox.Subject.formToSign(pack));
+  }
+
+  private static boolean isFrozen(Connection connection, UUID pack) throws SQLException {
+    return isTrue(
+        connection, "SELECT frozen_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?", pack);
+  }
+
+  /** On a screen. */
   private static boolean isSigned(Connection connection, UUID pack) throws SQLException {
     return isTrue(
         connection, "SELECT signed_at IS NOT NULL FROM transfers.signing_pack WHERE id = ?", pack);

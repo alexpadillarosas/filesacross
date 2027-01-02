@@ -43,23 +43,23 @@ public class LateAlert {
   /** What can go wrong with files. The names are stored. */
   public enum Kind {
     SCAN_LATE(
-        "1 file that an Old Practice uploaded waits for the virus scanner, which gives no result."
+        "1 uploaded file waits for the virus scanner, which gives no result."
             + " Until it is checked, nobody can open it. FilesAcross asks again by itself, but not"
             + " without an end.",
-        "%d files that Old Practices uploaded wait for the virus scanner, which gives no result."
+        "%d uploaded files wait for the virus scanner, which gives no result."
             + " Until they are checked, nobody can open them. FilesAcross asks again by itself, but"
             + " not without an end."),
     CHECK_LATE(
-        "1 file that an Old Practice uploaded waits for our own check of its contents, which gives"
+        "1 uploaded file waits for our own check of its contents, which gives"
             + " no answer. Until it is checked, nobody can open it. FilesAcross tries again by"
             + " itself, but not without an end.",
-        "%d files that Old Practices uploaded wait for our own check of their contents, which gives"
+        "%d uploaded files wait for our own check of their contents, which gives"
             + " no answer. Until they are checked, nobody can open them. FilesAcross tries again by"
             + " itself, but not without an end."),
     REMOVAL_LATE(
-        "1 file that an Old Practice uploaded should have been deleted more than a day ago, and is"
+        "1 uploaded file should have been deleted more than a day ago, and is"
             + " still there. Nobody can open it. FilesAcross tries again by itself.",
-        "%d files that Old Practices uploaded should have been deleted more than a day ago, and are"
+        "%d uploaded files should have been deleted more than a day ago, and are"
             + " still there. Nobody can open them. FilesAcross tries again by itself."),
     RELEASE_LATE(
         "1 set of files that an Old Practice sent passed every check, and has waited for more than an"

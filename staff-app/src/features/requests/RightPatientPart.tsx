@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   confirmRightPatient,
@@ -203,10 +203,8 @@ function Question({ asked, arrival, patient, problem, busy, onYes, onNo }: Quest
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
   const here = useRef<HTMLDivElement>(null);
+  // Before the title gets the focus, because somebody can press Escape at once.
   useLayoutEffect(() => {
-    title.current?.focus();
-  }, []);
-  useEffect(() => {
     const part = here.current;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
@@ -222,6 +220,9 @@ function Question({ asked, arrival, patient, problem, busy, onYes, onNo }: Quest
       part?.removeEventListener('keydown', onKey);
     };
   }, [busy, onNo]);
+  useLayoutEffect(() => {
+    title.current?.focus();
+  }, []);
   return (
     <div
       ref={here}

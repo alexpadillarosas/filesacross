@@ -900,8 +900,11 @@ class AnsweredRequestTest {
   private boolean emailSentWith() {
     // The rows of the status table aren't what this is about.
     helper.asAdministrator("ALTER TABLE transfers.request DISABLE TRIGGER check_status");
-    helper.asAdministrator("UPDATE transfers.request SET status = 'REFUSED'");
-    helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    try {
+      helper.asAdministrator("UPDATE transfers.request SET status = 'REFUSED'");
+    } finally {
+      helper.asAdministrator("ALTER TABLE transfers.request ENABLE TRIGGER check_status");
+    }
     sendAgain(version()).then().statusCode(204);
     afterTheSeconds();
     SentEmails.clear();

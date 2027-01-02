@@ -412,6 +412,7 @@ class GateTest {
           entry(Action.CONFIRM_FILES, PERSON_OF_PRACTICE),
           entry(Action.END_UNCONFIRMED_RECORDS, WORKER),
           entry(Action.EMAIL_ABOUT_RECORDS, WORKER),
+          entry(Action.ASK_FOR_FILES_AFTER_COMPLETE, PERSON_OF_PRACTICE),
           entry(Action.SEE_RELEASE, ANYONE),
           entry(Action.ANSWER_INVITATION, ANYONE),
           entry(Action.LEAVE_OUT_UPLOAD, LINK_HOLDER),
@@ -459,6 +460,8 @@ class GateTest {
           entry(Action.SIGN_ON_PUBLIC_PAGE, LINK_HOLDER),
           entry(Action.SEND_PAGE_CODE, WORKER),
           entry(Action.SEND_PAGE_FORM_SIGNED, WORKER),
+          entry(Action.PRINT_FORM, PERSON_OF_PRACTICE),
+          entry(Action.ATTACH_PAPER_FORM, PERSON_OF_PRACTICE),
           entry(Action.EMAIL_PRIVATE_PERSON, WORKER));
 
   private static PracticeState practice(boolean suspended, Product... switchedOn) {

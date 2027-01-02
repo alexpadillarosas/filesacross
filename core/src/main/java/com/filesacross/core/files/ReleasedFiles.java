@@ -207,13 +207,15 @@ public class ReleasedFiles {
    * found in them since.
    *
    * @param subject as SQL
+   * @param after as SQL: only those in which it was found later than this, or all when it is null
    */
-  public static String countBlocked(String subject) {
+  public static String countBlocked(String subject, String after) {
     return """
     (SELECT count(*) FROM core.incoming_file f
-      WHERE f.subject_id = %s AND f.state = 'PASSED' AND f.virus_found_at IS NOT NULL)\
+      WHERE f.subject_id = %s AND f.state = 'PASSED'
+        AND f.virus_found_at > coalesce((%s), '-infinity'))\
     """
-        .formatted(subject);
+        .formatted(subject, after);
   }
 
   /** Only a hint, so one file with an unknown one never keeps anybody from the others. */

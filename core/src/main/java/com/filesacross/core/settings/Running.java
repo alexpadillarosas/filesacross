@@ -86,6 +86,8 @@ public enum Running {
           UPLOAD_FILES,
           UPLOAD_SIZE_PER_DAY,
           UPLOADS_PER_DAY,
+          PAPER_SIZE,
+          PAPER_SCANS_PER_DAY,
           ACCEPT_PDF,
           ACCEPT_PNG,
           ACCEPT_JPG,

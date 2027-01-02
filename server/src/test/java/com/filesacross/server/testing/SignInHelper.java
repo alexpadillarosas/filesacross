@@ -132,12 +132,16 @@ public class SignInHelper {
           "transfers.signed_form",
           "transfers.signer",
           "transfers.signer_check",
+          "transfers.paper_signer_check",
+          "transfers.paper_form",
+          "transfers.paper_print",
           "transfers.patient_check",
           "transfers.signed_recipient",
           "transfers.form_email",
           "transfers.form_spam_report",
           "transfers.call_again",
-          "transfers.patient_call");
+          "transfers.patient_call",
+          "transfers.files_asked");
 
   /**
    * After so many tests, the tables are made new. In between only their rows go, because most are

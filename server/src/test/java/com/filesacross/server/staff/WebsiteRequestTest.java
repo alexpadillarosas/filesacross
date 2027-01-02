@@ -468,9 +468,9 @@ class WebsiteRequestTest {
         SET session_replication_role = replica;
         WITH packs AS (
           INSERT INTO transfers.signing_pack (id, patient_name, date_of_birth, patient_email,
-            someone_else_signs, form_id, prepared_at, signed_at, practice_id)
+            someone_else_signs, form_id, prepared_at, signed_at, frozen_at, practice_id)
           SELECT gen_random_uuid(), patient_name, date_of_birth, patient_email, false,
-            gen_random_uuid(), prepared_at, signed_at, practice_id
+            gen_random_uuid(), prepared_at, signed_at, frozen_at, practice_id
           FROM transfers.signing_pack, generate_series(1, 500) WHERE id = '%s'
           RETURNING id, practice_id, signed_at)
         INSERT INTO transfers.request (id, pack_id, entry_id, reference, status, status_since,
