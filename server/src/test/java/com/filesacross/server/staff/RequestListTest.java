@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -314,7 +315,7 @@ class RequestListTest {
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("name", "suburb", "state")
         .containsEntry("suburb", "Invented Town");
-    assertThat(answer.asString()).doesNotContain(EMAIL, "1970");
+    assertThat(withoutIds(answer.asString())).doesNotContain(EMAIL, "1970");
   }
 
   /**

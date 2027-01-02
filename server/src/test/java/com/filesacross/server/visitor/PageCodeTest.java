@@ -1028,11 +1028,10 @@ class PageCodeTest {
     another().ask().then().statusCode(200);
     assertThat(helper.placesOf(PageVisitor.ADDRESS)).containsExactly("core.email.recipient");
     emails.sendDue();
-    for (var word :
-        List.of(
-            PageVisitor.ADDRESS, code, code.replace(" ", ""), "Quillfeather", "Typed Rooms P")) {
+    for (var word : List.of(PageVisitor.ADDRESS, code, "Quillfeather", "Typed Rooms P")) {
       assertThat(helper.placesOf(word)).as(word).isEmpty();
     }
+    assertThat(helper.placesOfDigits(code.replace(" ", ""))).isEmpty();
     assertThat(helper.history()).isEqualTo(history);
 
     clock.forward(Duration.ofHours(2));

@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -197,18 +198,14 @@ class DirectoryTest {
     var answer = search(remember(typed));
     answer.then().statusCode(200).body("more", equalTo(false)).body("tooShort", equalTo(false));
     var entry =
-        new HashMap<String, Object>(
-            Map.of(
-                "id", id,
-                "name", "Harbour Medical",
-                "suburb", "Nowra",
-                "state", "NSW",
-                "phone", "0255501234",
-                "listing", "https://harbour.example/contact",
-                "emailState", "NOT_CONFIRMED"));
-    entry.put("email", null);
-    entry.put("sameAs", null);
-    entry.put("rejected", null);
+        Map.of(
+            "id", id,
+            "name", "Harbour Medical",
+            "suburb", "Nowra",
+            "state", "NSW",
+            "phone", "0255501234",
+            "listing", "https://harbour.example/contact",
+            "emailState", "NOT_CONFIRMED");
     assertThat(answer.jsonPath().getList("entries")).isEqualTo(List.of(entry));
   }
 
@@ -781,11 +778,8 @@ class DirectoryTest {
     for (var answer : List.of(own, checkedByOther.asString(), refused.asString())) {
       assertThat(answer)
           .doesNotContain(
-              both.one().id().toString(),
-              both.one().name(),
-              staff.id().toString(),
-              staff.email(),
-              "2026-");
+              both.one().id().toString(), both.one().name(), staff.id().toString(), staff.email());
+      assertThat(withoutIds(answer)).doesNotContain("2026-");
     }
 
     // The database itself shows who did it only to that practice.

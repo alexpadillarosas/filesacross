@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -311,7 +312,7 @@ class OpenRequestsTest {
             "needsAction");
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("id", "name", "suburb", "state");
-    assertThat(answer.asString()).doesNotContain("1970", "patient.example", ADDRESS);
+    assertThat(withoutIds(answer.asString())).doesNotContain("1970", "patient.example", ADDRESS);
     var question = getIn(session, path(both.one(), "open/mark"));
     assertThat(question.jsonPath().getMap("")).containsOnlyKeys("mark", "askAgainSeconds");
     assertThat(question.asString()).doesNotContain(PATIENT, id);

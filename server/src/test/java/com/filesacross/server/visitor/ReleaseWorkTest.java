@@ -22,6 +22,7 @@ import com.filesacross.core.files.Compared;
 import com.filesacross.core.files.FileCheck.Answer;
 import com.filesacross.core.files.FileStore;
 import com.filesacross.core.files.FileVault;
+import com.filesacross.core.files.IncomingFiles;
 import com.filesacross.core.files.LateAlert;
 import com.filesacross.core.files.RefusedWhy;
 import com.filesacross.core.files.ReleasedFiles;
@@ -129,6 +130,7 @@ class ReleaseWorkTest {
   @Inject LinkDeadlines deadlines;
   @Inject ReleaseWork releases;
   @Inject ReleasedFiles releasedFiles;
+  @Inject IncomingFiles incoming;
   @Inject Receipts receipts;
   @Inject ArrivalNotices arrivals;
   @Inject History events;
@@ -1697,6 +1699,22 @@ class ReleaseWorkTest {
     assertThat(files).allSatisfy(file -> assertThat(stateOf(file)).isEqualTo("PASSED"));
     assertThat(records.names()).containsExactlyInAnyOrderElementsOf(storedNames(files));
     assertThat(status(opened)).isEqualTo("RECEIVED");
+  }
+
+  /** Whoever asks for it. Every other way that gives up files leaves these out before. */
+  @Test
+  void whatThePracticeHasIsNotGivenUpByItselfEither() {
+    var file = ready(1).getFirst();
+    releases.runDue();
+    transactions.run(
+        PracticeScope.of(practice.id()),
+        connection -> {
+          var delivery = UUID.fromString(deliveryOf(opened));
+          var released = IncomingFiles.find(connection, delivery, UUID.fromString(file));
+          incoming.remove(connection, released.orElseThrow());
+          return null;
+        });
+    assertReleased(opened, List.of(file), "");
   }
 
   /** Each rule by itself: the practice is looked at because of something else that is over. */

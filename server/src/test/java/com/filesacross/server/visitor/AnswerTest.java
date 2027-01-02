@@ -1,6 +1,7 @@
 package com.filesacross.server.visitor;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static com.filesacross.server.testing.Sites.VISITOR_HOST;
 import static com.filesacross.server.testing.Sites.VISITOR_ORIGIN;
@@ -144,7 +145,7 @@ class AnswerTest {
     Logger.getLogger("").removeHandler(recorder);
     helper.asAdministrator("DROP FUNCTION IF EXISTS transfers.invented_failure CASCADE");
     clock.runNormally();
-    assertThat(String.join("\n", log)).doesNotContain(REASON, "Zoë", "1961");
+    assertThat(withoutIds(String.join("\n", log))).doesNotContain(REASON, "Zoë", "1961");
   }
 
   private static Response answer(Opened by, AnswerKind kind, String reason, UUID press) {

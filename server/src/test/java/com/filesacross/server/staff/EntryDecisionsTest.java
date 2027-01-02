@@ -4,6 +4,7 @@ import static com.filesacross.server.testing.DoubleEntries.PHONE;
 import static com.filesacross.server.testing.DoubleEntries.decide;
 import static com.filesacross.server.testing.DoubleEntries.holding;
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -659,10 +660,11 @@ class EntryDecisionsTest {
     var after = seenBy(both.one());
     assertThat(after).isEqualTo(seenBy(both.other()));
     assertThat(after)
-        .allSatisfy(answer ->
-            assertThat(answer)
-                .doesNotContain(
-                    both.other().id().toString(), both.other().name(), "typed.example", "2026-"));
+        .allSatisfy(answer -> {
+          assertThat(answer)
+              .doesNotContain(both.other().id().toString(), both.other().name(), "typed.example");
+          assertThat(withoutIds(answer)).doesNotContain("2026-");
+        });
   }
 
   /** LOOKS_LIKE: one like a merged one is shown as the one that stays. */
