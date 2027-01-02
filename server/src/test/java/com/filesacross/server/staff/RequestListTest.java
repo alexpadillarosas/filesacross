@@ -1,6 +1,7 @@
 package com.filesacross.server.staff;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.deleteIn;
 import static com.filesacross.server.testing.SignInHelper.getIn;
 import static com.filesacross.server.testing.SignInHelper.postIn;
@@ -291,44 +292,22 @@ class RequestListTest {
             "patient",
             "oldPractice",
             "status",
-            "closedReason",
             "since",
             "days",
             "appointment",
             "aboutToLeave",
-            "emailState",
             "locked",
             "onHold",
             "hasNotes",
-            "addressNews",
             "toSendAgain",
-            "namedAs",
-            "rejected",
-            "twice",
-            "pausedUntil",
-            "askedOn",
-            "linkEndsOn",
-            "linkOver",
-            "callAgainOn",
             "needsAction")
-        .containsEntry("callAgainOn", null)
         .containsEntry("needsAction", false)
-        .containsEntry("linkEndsOn", null)
-        .containsEntry("linkOver", null)
-        .containsEntry("askedOn", null)
-        .containsEntry("pausedUntil", null)
-        .containsEntry("twice", null)
-        .containsEntry("namedAs", null)
-        .containsEntry("rejected", null)
         .containsEntry("toSendAgain", false)
-        .containsEntry("addressNews", null)
         .containsEntry("hasNotes", false)
         .containsEntry("onHold", false)
         .containsEntry("locked", false)
         .containsEntry("aboutToLeave", false)
-        .containsEntry("emailState", null)
         .containsEntry("id", id)
-        .containsEntry("closedReason", null)
         .containsEntry("patient", PATIENT)
         .containsEntry("status", "WAITING_FOR_SIGNATURE")
         .containsEntry("days", 4)
@@ -336,7 +315,7 @@ class RequestListTest {
     assertThat(answer.jsonPath().getMap("requests[0].oldPractice"))
         .containsOnlyKeys("name", "suburb", "state")
         .containsEntry("suburb", "Invented Town");
-    assertThat(answer.asString()).doesNotContain(EMAIL, "1970");
+    assertThat(withoutIds(answer.asString())).doesNotContain(EMAIL, "1970");
   }
 
   /**
@@ -363,6 +342,15 @@ class RequestListTest {
     var id = addOne(PATIENT, null, since);
     assertThat(ok(list("OPEN", null)).getInt("requests[0].days")).isEqualTo(days);
     assertThat(ok(open(id)).getInt("days")).isEqualTo(days);
+  }
+
+  /** The page waits for the signature as long as there is no form, and a null would be one. */
+  @Test
+  void aRequestThatNobodySignedHasNoSignedForm() {
+    var id = addOne(PATIENT, null, "2026-12-20T01:00:00Z");
+    assertThat(ok(open(id)).getMap(""))
+        .containsEntry("status", "WAITING_FOR_SIGNATURE")
+        .doesNotContainKeys("signedForm", "confirmed");
   }
 
   @Test

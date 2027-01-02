@@ -1,6 +1,7 @@
 package com.filesacross.server.disposal;
 
 import static com.filesacross.server.testing.KnownSecrets.remember;
+import static com.filesacross.server.testing.RandomParts.withoutIds;
 import static com.filesacross.server.testing.SignInHelper.postIn;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -190,7 +191,7 @@ class DisposalTest {
             .run();
     said = output.toString(UTF_8);
     // Never whom it is about.
-    assertThat(said).doesNotContain("Zo", "Neversigned", "1961", PHONE, REFERENCE);
+    assertThat(withoutIds(said)).doesNotContain("Zo", "Neversigned", "1961", PHONE, REFERENCE);
     return isFine;
   }
 

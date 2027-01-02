@@ -52,7 +52,8 @@ class ArchitectureTest {
     assertViolations(ArchitectureRules.oneWayFromTheWeb(BROKEN), 2);
     assertViolations(ArchitectureRules.noOtherKindOfEndpoint(BROKEN), 4);
     assertViolations(ArchitectureRules.oneWayToSendEmail(BROKEN), 2);
-    assertViolations(ArchitectureRules.oneWayToFiles(BROKEN), 4);
+    assertViolations(ArchitectureRules.oneWayToFiles(BROKEN), 6);
+    assertViolations(ArchitectureRules.nobodyElseUsesTheStandInForScans(BROKEN), 1);
     assertViolations(ArchitectureRules.oneWayToUploads(BROKEN), 2);
     assertViolations(ArchitectureRules.oneWriterOfRequests(BROKEN), 11);
     assertViolations(ArchitectureRules.onlyTheDeletionForgets(BROKEN), 3);

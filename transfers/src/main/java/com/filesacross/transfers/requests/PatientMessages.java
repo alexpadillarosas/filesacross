@@ -224,7 +224,7 @@ public class PatientMessages implements ModuleEmails {
     var telling =
         facts == null ? PersonTelling.NOBODY : tellingOf(connection, facts, message).telling();
     var isNews = telling == PersonTelling.EMAIL || telling == PersonTelling.CALL;
-    endWaiting(connection, request, other -> !PatientNews.canBeTrue(other, to, reason));
+    endWaiting(connection, request, other -> isNews || !PatientNews.canBeTrue(other, to, reason));
     if (telling == PersonTelling.CALL) {
       calls.add(connection, request, message);
     } else if (telling == PersonTelling.EMAIL) {

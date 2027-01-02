@@ -93,7 +93,8 @@ for (const mode of MODES) {
       helper: secret(`Invented Helping${tail}`),
     };
     const expectNothingKept = async (page: Page) => {
-      const all = await kept(page);
+      // An ID can have the same digits.
+      const all = (await kept(page)).replaceAll(/[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}/g, '');
       for (const one of [...Object.values(typed), '1961', word]) {
         expect(all.toLowerCase()).not.toContain(one.toLowerCase());
       }

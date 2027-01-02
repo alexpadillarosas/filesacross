@@ -89,7 +89,7 @@ for (const mode of MODES) {
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.reference)).toBeVisible();
       const html = await page.evaluate(() => document.documentElement.outerHTML);
-      expect(html).not.toMatch(/Omar|Lina|0491/);
+      expect(html).not.toMatch(/Omar|Lina|0491 ?570 ?159/);
       await expectAccessible(page);
       await button(page, 'Hide names').press('Enter');
       await expect(page.getByText(told.patient).first()).toBeVisible();
