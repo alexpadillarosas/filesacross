@@ -718,6 +718,7 @@ class ArrivedAnotherWayTest {
     if (havePassed) {
       sender.check(file, Compared.MATCHED);
     }
+    clock.forward(Duration.ofMinutes(1));
     // That page never said that files are deleted.
     assertChangesNothing(old, 409, "request-changed");
     assertDone(arrive("USB"));
@@ -1456,6 +1457,21 @@ class ArrivedAnotherWayTest {
             () -> helper.asAdministrator("DELETE FROM core.session"));
     assertRefused(answer, 401, "not-signed-in");
     assertThat(everything()).isEqualTo(before);
+  }
+
+  /** The other order: it was allowed once everything was asked, and then it counts as a whole. */
+  @Test
+  void whoseSessionEndsAfterThatHasRecordedIt() throws Exception {
+    var answer =
+        helper.whileOneWaits(
+            "SELECT id FROM core.access_grant WHERE id = '%s' FOR UPDATE"
+                .formatted(all.opened().link()),
+            toArrive("PAPER"),
+            () -> helper.asAdministrator("DELETE FROM core.session"));
+    assertDone(answer);
+    assertThat(arrival()).isEqualTo("PAPER t");
+    assertThat(all.outside()).containsExactly("REQUEST_ARRIVED " + all.opened().request());
+    assertThat(leaving()).singleElement().satisfies(this::isTheNotice);
   }
 
   // NO_ADDRESS

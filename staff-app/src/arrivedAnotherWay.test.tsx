@@ -151,6 +151,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a Request that cannot arrive another way', () => {
+  // The server says null, and the description of its answers says that it is left out.
+  it.each([null, undefined])('is shown without any of it, with %s', async (nothing) => {
+    for (const situation of ['toSign', 'finished'] as const) {
+      await open({ arriving: nothing, otherArrival: nothing, told: nothing }, situation);
+      expect(headings()).toContain('History');
+      expect(text()).not.toContain(TITLE);
+      cleanup();
+    }
+  });
+});
+
 describe('the question', () => {
   it('says what stops, what is deleted and who hears of it, and sends what the page showed', async () => {
     await open({
